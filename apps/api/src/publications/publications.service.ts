@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ContentVariantRepository,
+  completeCampaignIfReady,
   DomainEventRepository,
   FacebookPageRepository,
   IdempotencyKeyRepository,
   PageGrantRepository,
   PublicationAttemptRepository,
   PublicationRepository,
+  PublicationSystemRepository,
   withTenantTx,
   type Publication,
   type PublicationListQuery,
@@ -20,6 +22,8 @@ import {
   AppError,
   ErrorCodes,
   publicationFingerprint,
+  systemContext,
+  tenantContext,
   type AuditAction,
   type TenantContext,
 } from '@phobo/shared';
@@ -330,10 +334,12 @@ export class PublicationService {
     return { ...result, warning: 'MAY_DUPLICATE' as const };
   }
 
-  /** Hook for CAMPAIGN-01. Campaign tables/services are not available on this base yet. */
   async onPublicationFinal(publicationId: string): Promise<void> {
-    void publicationId;
-    // TODO(CAMPAIGN-01): emit campaign.completed when no publication in that campaign is still running.
+    const publication = await new PublicationSystemRepository(systemContext('publication-final-campaign')).findById(
+      publicationId,
+    );
+    if (!publication?.campaignId) return;
+    await completeCampaignIfReady(tenantContext(publication.organizationId, null), publication.campaignId);
   }
 
   private async transition(
@@ -343,7 +349,7 @@ export class PublicationService {
     req: FastifyRequest | undefined,
     options: TransitionOptions,
   ) {
-    return withTenantTx(ctx, async (tx) => {
+    const result = await withTenantTx(ctx, async (tx) => {
       const repo = new PublicationRepository(ctx, tx);
       const current = await repo.findById(publicationId);
       if (!current) throw notFound();
@@ -391,9 +397,10 @@ export class PublicationService {
           ['notify'],
         );
       }
-      if (FINAL_STATUSES.has(updated.status)) await this.onPublicationFinal(updated.id);
       return { data: updated };
     });
+    if (FINAL_STATUSES.has(result.data.status)) await this.onPublicationFinal(result.data.id);
+    return result;
   }
 
   private async emitScheduled(ctx: TenantContext, tx: TenantDb, publication: Publication): Promise<void> {

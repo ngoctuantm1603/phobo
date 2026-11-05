@@ -25,6 +25,7 @@ interface TestPublication {
   lastErrorMessage: string | null;
   needsReviewReason: string | null;
   updatedAt: Date;
+  campaignId: string | null;
 }
 
 interface TestPage {
@@ -122,15 +123,22 @@ vi.mock('@phobo/database', () => {
     }
   }
   class FacebookPageRepository {
+    async findById(id: string) {
+      return memory.page?.id === id ? memory.page : null;
+    }
     async update(_id: string, input: Record<string, unknown>) {
       Object.assign(memory.page!, input);
       return memory.page;
     }
   }
   class MetaConnectionRepository {
-    async setStatus(_id: string, status: string) {
-      memory.connectionStatus = status;
-      return { status };
+    async findById(_id: string) {
+      return { status: memory.connectionStatus, lastError: null };
+    }
+    async transitionStatus(_id: string, from: string[], to: string) {
+      if (!from.includes(memory.connectionStatus)) return false;
+      memory.connectionStatus = to;
+      return true;
     }
   }
   class SeedCommentRepository {
@@ -167,6 +175,7 @@ vi.mock('@phobo/database', () => {
     }
   }
   return {
+    completeCampaignIfReady: vi.fn(async () => false),
     PublicationRepository,
     PublicationAttemptRepository,
     JobOutboxRepository,
@@ -295,21 +304,60 @@ describe('PUBLISH-01 processor acceptance', () => {
     expect(adapter.callCount('listPublishedPosts')).toBe(1);
   });
 
-  it('marks page and connection limited on PERMISSION and emits both failure events', async () => {
+  it('marks code 190 page disconnected, connection reconnect once, and emits no processing-start event', async () => {
     const adapter = adapterWithPage();
     adapter.failNext('publish', 'PERMISSION', undefined, 190);
 
     await processPublish(publishJob(1), processorContext(adapter));
 
     expect(memory.publication!.status).toBe('failed_permanent');
-    expect(memory.page!.status).toBe('limited');
+    expect(memory.page!.status).toBe('disconnected');
     expect(memory.connectionStatus).toBe('needs_reconnect');
     expect(memory.events.map((event) => event.type)).toEqual([
-      'publication.processing_started',
       'publication.failed',
       'connection.needs_reconnect',
     ]);
     expect(memory.attempts[0]).toMatchObject({ outcome: 'permission', providerErrorCode: '190' });
+
+    memory.publication = publication({ seed_comments: [] });
+    memory.page!.status = 'active';
+    adapter.failNext('publish', 'PERMISSION');
+    await processPublish(publishJob(1), processorContext(adapter));
+    expect(memory.page!.status).toBe('limited');
+    expect(memory.events.filter((event) => event.type === 'connection.needs_reconnect')).toHaveLength(1);
+  });
+
+  it('moves NOT_SENT seed comments back to pending so a published replay can resume them', async () => {
+    memory.publication = publication({ seed_comments: ['retry comment'] });
+    const adapter = adapterWithPage();
+    adapter.failNext('createComment', 'NOT_SENT');
+    const ctx = processorContext(adapter);
+
+    await processPublish(publishJob(1), ctx);
+    expect(memory.publication!.status).toBe('published');
+    expect(memory.comments).toMatchObject([{ status: 'pending', error: 'NOT_SENT' }]);
+    expect(adapter.callCount('createComment')).toBe(1);
+
+    await processPublish(publishJob(1), ctx);
+    expect(memory.comments).toMatchObject([{ status: 'posted', error: null }]);
+    expect(adapter.callCount('createComment')).toBe(2);
+  });
+
+  it('sends non-text reconcile straight to needs_review without calling Meta or retrying', async () => {
+    memory.publication = publication({ content_type: 'photo', media: [] });
+    memory.publication!.status = 'unknown';
+    const adapter = adapterWithPage();
+
+    await processReconcile(reconcileJob(1), processorContext(adapter));
+
+    expect(memory.publication!.status).toBe('needs_review');
+    expect(memory.publication!.needsReviewReason).toBe('UNVERIFIABLE_FINGERPRINT');
+    expect(adapter.callCount('listPublishedPosts')).toBe(0);
+    expect(memory.outbox).toHaveLength(0);
+    expect(memory.events.at(-1)).toMatchObject({
+      type: 'publication.needs_review',
+      payload: { reason: 'UNVERIFIABLE_FINGERPRINT' },
+    });
   });
 
   it('recovers a stale processing crash to reconcile without publishing again', async () => {
@@ -387,6 +435,7 @@ function publication(payload: Record<string, unknown>) {
     lastErrorMessage: null,
     needsReviewReason: null,
     updatedAt: new Date(NOW.getTime() - 1_000),
+    campaignId: null,
   };
 }
 

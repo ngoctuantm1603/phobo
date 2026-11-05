@@ -90,6 +90,7 @@ export type {
 } from './idempotency-key.repository.js';
 export { CampaignRepository } from './campaign.repository.js';
 export type { CampaignDetail, CreateCampaignInput, UpdateCampaignInput } from './campaign.repository.js';
+export { completeCampaignIfReady } from './campaign-completion.js';
 export { CampaignGenerationRepository } from './campaign-generation.repository.js';
 export type { CreateCampaignGenerationInput } from './campaign-generation.repository.js';
 export {

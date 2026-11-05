@@ -342,21 +342,70 @@ describe('CAMPAIGN-01 API integration', () => {
 
     const processing = await sys.publication.findFirstOrThrow({ where: { campaignId: mainCampaignId } });
     await sys.publication.update({ where: { id: processing.id }, data: { status: 'processing' } });
+    const alreadyFinal = await sys.publication.findFirstOrThrow({
+      where: { campaignId: mainCampaignId, id: { not: processing.id } },
+    });
+    await sys.publication.update({
+      where: { id: alreadyFinal.id },
+      data: { status: 'published', publishedAt: new Date(), providerPostId: `already-final-${stamp}` },
+    });
     const cancel = await mutateCampaign(owner, mainCampaignId, 'cancel');
     expect(cancel.statusCode).toBe(201);
     expect(cancel.json<{ details: { affected: number; skipped: number } }>().details).toMatchObject({
-      affected: 5,
+      affected: 4,
       skipped: 1,
     });
     expect((await sys.publication.findUniqueOrThrow({ where: { id: processing.id } })).status).toBe(
       'processing',
     );
     expect(await sys.publication.count({ where: { campaignId: mainCampaignId, status: 'cancelled' } })).toBe(
-      5,
+      4,
     );
     expect((await sys.campaign.findUniqueOrThrow({ where: { id: mainCampaignId } })).status).toBe(
       'cancelled',
     );
+  });
+
+  it('publication final hook completes campaign and emits event without opening progress', async () => {
+    const owner = await login(ownerEmail, orgSlugA);
+    const hookSettings = {
+      ...settings,
+      schedule: {
+        ...settings.schedule,
+        slots: ['11:00', '12:00'],
+        startAt: '2026-11-12T00:00:00+07:00',
+        endAt: '2026-11-12T23:59:00+07:00',
+      },
+    };
+    const campaignId = await createCampaignRow(
+      'Publication final hook campaign',
+      ownerId,
+      [page1],
+      [content1, content2],
+      hookSettings,
+    );
+    const plan = (await preview(owner, campaignId)).json<PreviewResponse>();
+    const generated = await generate(owner, campaignId, randomUUID(), plan.plan_hash);
+    expect(generated.statusCode).toBe(201);
+    const publications = await sys.publication.findMany({ where: { campaignId }, orderBy: { scheduledAt: 'asc' } });
+    expect(publications).toHaveLength(2);
+    await sys.publication.update({
+      where: { id: publications[0]!.id },
+      data: { status: 'published', publishedAt: new Date(), providerPostId: `hook-published-${stamp}` },
+    });
+
+    const cancelled = await app.inject({
+      method: 'POST',
+      url: `/api/v1/publications/${publications[1]!.id}/cancel`,
+      headers: authHeaders(owner),
+    });
+    expect(cancelled.statusCode).toBe(201);
+    expect((await sys.campaign.findUniqueOrThrow({ where: { id: campaignId } })).status).toBe('completed');
+    expect(
+      await sys.domainEvent.count({
+        where: { organizationId: orgA, type: 'campaign.completed', aggregateId: campaignId },
+      }),
+    ).toBe(1);
   });
 
   it('progress lazily completes an active campaign once all publications are final', async () => {
