@@ -26,6 +26,6 @@ export {
 } from './tenant-client.js';
 export type { TenantClient, SystemClient } from './tenant-client.js';
 export { pingDatabase } from './tooling/ping.js';
-export { withAppendOnlyBypass } from './tooling/append-only-bypass.js';
+// withAppendOnlyBypass KHÔNG export từ root (DB-01-REVIEW SHOULD-1): chỉ testing/ và tooling ops import trực tiếp.
 export * from './repositories/index.js';
 export type { TenantContext, SystemContext, DbContext } from '@phobo/shared';

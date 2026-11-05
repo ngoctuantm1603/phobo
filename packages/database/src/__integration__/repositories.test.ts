@@ -15,6 +15,7 @@ import {
   OrganizationRepository,
   SessionRepository,
   SessionSystemRepository,
+  StaleDeliveryClaimError,
   TenantViolationError,
   UserRepository,
   createSystemClient,
@@ -275,8 +276,40 @@ describe('outbox + deliveries', () => {
     expect(mine?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
     const twice = await sysRepo.claimDeliveries('notify', 500);
     expect(twice.some((d) => d.eventId === ev.id)).toBe(false);
-    const done = await sysRepo.markDelivery(ev.id, 'notify', 'done');
-    expect(done.processedAt).not.toBeNull();
+    await sysRepo.markDelivery(ev.id, 'notify', mine!.attempts, 'done');
+    const after = await repo.listDeliveries(ev.id);
+    expect(after.find((d) => d.consumer === 'notify')).toMatchObject({ status: 'done' });
+    expect(after.find((d) => d.consumer === 'notify')?.processedAt).not.toBeNull();
+  });
+
+  it('fencing: worker A mất lease, B claim attempt 2 → A mark bị từ chối, B mark thành công', async () => {
+    const repo = new DomainEventRepository(tenantCtx(A));
+    const sysRepo = new DomainEventSystemRepository(sysCtx);
+    const ev = await repo.append({ type: 'fence', aggregateType: 'y', aggregateId: 'z' }, ['audit']);
+    const [a] = (await sysRepo.claimDeliveries('audit', 500, 1000)).filter((d) => d.eventId === ev.id);
+    expect(a?.attempts).toBe(1);
+    await new Promise((r) => setTimeout(r, 1100)); // lease 1 s hết hạn
+    const [b] = (await sysRepo.claimDeliveries('audit', 500, 60_000)).filter((d) => d.eventId === ev.id);
+    expect(b?.attempts).toBe(2);
+    await expect(sysRepo.markDelivery(ev.id, 'audit', a!.attempts, 'done')).rejects.toBeInstanceOf(
+      StaleDeliveryClaimError,
+    );
+    await expect(sysRepo.markDelivery(ev.id, 'audit', a!.attempts, 'failed', { error: 'x' })).rejects.toThrow(
+      /Stale/,
+    );
+    await sysRepo.markDelivery(ev.id, 'audit', b!.attempts, 'retry', {
+      error: 'tạm lỗi',
+      retryAt: new Date(Date.now() + 60_000),
+    });
+    const afterRetry = (await repo.listDeliveries(ev.id)).find((d) => d.consumer === 'audit');
+    expect(afterRetry).toMatchObject({ status: 'pending', attempts: 2, lastError: 'tạm lỗi' });
+    // retry giữ pending nhưng attempts không đổi → cùng token vẫn hợp lệ cho lần kết thúc thật
+    await sysRepo.markDelivery(ev.id, 'audit', b!.attempts, 'done');
+    expect((await repo.listDeliveries(ev.id)).find((d) => d.consumer === 'audit')?.status).toBe('done');
+    // đã done → mọi mark tiếp theo đều stale
+    await expect(sysRepo.markDelivery(ev.id, 'audit', b!.attempts, 'done')).rejects.toBeInstanceOf(
+      StaleDeliveryClaimError,
+    );
   });
 });
 

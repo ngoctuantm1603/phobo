@@ -47,8 +47,8 @@ export class JobOutboxRepository extends TenantRepository {
 
 /** System (dispatcher): claim batch an toàn giữa nhiều dispatcher (FOR UPDATE SKIP LOCKED trong tooling). */
 export class JobOutboxSystemRepository extends SystemRepository {
-  claimBatch(limit = 50, now: Date = new Date()): Promise<JobOutbox[]> {
-    return claimOutboxBatch(this.db, limit, now);
+  claimBatch(limit = 50): Promise<JobOutbox[]> {
+    return claimOutboxBatch(this.db, limit);
   }
 
   /** Watchdog: dòng đã claim quá `staleMs` mà chưa xác nhận → thả lại để claim tiếp. */

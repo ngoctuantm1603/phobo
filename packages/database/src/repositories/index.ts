@@ -25,7 +25,11 @@ export { AuditLogRepository, AuditLogSystemRepository } from './audit-log.reposi
 export type { AppendAuditInput, AuditListQuery } from './audit-log.repository.js';
 export { JobOutboxRepository, JobOutboxSystemRepository } from './job-outbox.repository.js';
 export type { EnqueueInput } from './job-outbox.repository.js';
-export { DomainEventRepository, DomainEventSystemRepository } from './domain-event.repository.js';
+export {
+  DomainEventRepository,
+  DomainEventSystemRepository,
+  StaleDeliveryClaimError,
+} from './domain-event.repository.js';
 export type { AppendEventInput } from './domain-event.repository.js';
 export { FeatureFlagRepository, FeatureFlagSystemRepository } from './feature-flag.repository.js';
 export type { FlagValue } from './feature-flag.repository.js';

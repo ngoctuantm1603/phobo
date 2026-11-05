@@ -10,15 +10,16 @@ function assertLimit(limit: number): number {
 }
 
 /** Claim atomically: UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING. Không có outbox vỡ giữa dispatcher. */
-export function claimOutboxBatch(db: SystemDb, limit: number, now: Date): Promise<JobOutbox[]> {
+export function claimOutboxBatch(db: SystemDb, limit: number): Promise<JobOutbox[]> {
   const n = assertLimit(limit);
+  // Dùng now() của Postgres (không phải Date của JS) để so sánh cùng độ phân giải/đồng hồ với default now() lúc insert.
   return db
     .$queryRaw<JobOutboxRow[]>(
       Prisma.sql`
-    UPDATE "job_outbox" SET "dispatched_at" = ${now}, "attempts" = "attempts" + 1
+    UPDATE "job_outbox" SET "dispatched_at" = now(), "attempts" = "attempts" + 1
     WHERE "id" IN (
       SELECT "id" FROM "job_outbox"
-      WHERE "dispatched_at" IS NULL AND "available_at" <= ${now}
+      WHERE "dispatched_at" IS NULL AND "available_at" <= now()
       ORDER BY "available_at" ASC
       LIMIT ${n}
       FOR UPDATE SKIP LOCKED
@@ -36,18 +37,18 @@ export function claimDeliveries(
   consumer: EventConsumer,
   limit: number,
   leaseMs: number,
-  now: Date,
 ): Promise<DomainEventDelivery[]> {
   const n = assertLimit(limit);
-  const leaseUntil = new Date(now.getTime() + Math.max(1000, leaseMs));
+  const leaseSec = Math.max(1, Math.ceil(leaseMs / 1000));
   return db
     .$queryRaw<DeliveryRow[]>(
       Prisma.sql`
-    UPDATE "domain_event_deliveries" d SET "next_attempt_at" = ${leaseUntil}, "attempts" = d."attempts" + 1
+    UPDATE "domain_event_deliveries" d
+      SET "next_attempt_at" = now() + make_interval(secs => ${leaseSec}), "attempts" = d."attempts" + 1
     WHERE ("event_id", "consumer") IN (
       SELECT "event_id", "consumer" FROM "domain_event_deliveries"
       WHERE "consumer" = ${consumer}::"event_consumer" AND "status" = 'pending'::"delivery_status"
-        AND "next_attempt_at" <= ${now}
+        AND "next_attempt_at" <= now()
       ORDER BY "next_attempt_at" ASC
       LIMIT ${n}
       FOR UPDATE SKIP LOCKED

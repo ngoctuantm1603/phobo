@@ -2,6 +2,19 @@ import type { DeliveryStatus, DomainEvent, DomainEventDelivery, EventConsumer, P
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 import { claimDeliveries } from '../tooling/claim.js';
 
+/** Worker đã mất lease (delivery được claim lại với attempts mới) — không được ghi kết quả. */
+export class StaleDeliveryClaimError extends Error {
+  readonly code = 'STALE_DELIVERY_CLAIM';
+  constructor(
+    readonly eventId: string,
+    readonly consumer: EventConsumer,
+    readonly expectedAttempt: number,
+  ) {
+    super(`Stale delivery claim: ${consumer} event=${eventId} attempt=${expectedAttempt}`);
+    this.name = 'StaleDeliveryClaimError';
+  }
+}
+
 export interface AppendEventInput {
   type: string;
   aggregateType: string;
@@ -52,30 +65,36 @@ export class DomainEventRepository extends TenantRepository {
 
 /** System (consumer processors): claim theo consumer với lease; mark done/failed. */
 export class DomainEventSystemRepository extends SystemRepository {
-  claimDeliveries(
-    consumer: EventConsumer,
-    limit = 50,
-    leaseMs = 5 * 60_000,
-    now: Date = new Date(),
-  ): Promise<DomainEventDelivery[]> {
-    return claimDeliveries(this.db, consumer, limit, leaseMs, now);
+  claimDeliveries(consumer: EventConsumer, limit = 50, leaseMs = 5 * 60_000): Promise<DomainEventDelivery[]> {
+    return claimDeliveries(this.db, consumer, limit, leaseMs);
   }
 
-  markDelivery(
+  /**
+   * Ghi kết quả xử lý với fencing token = `attempts` trả về lúc claim (DB-01-REVIEW MUST-1):
+   * chỉ update khi `attempts = expectedAttempt` và `status = pending`; worker đã mất lease (bị claim lại,
+   * attempts đã tăng) → `StaleDeliveryClaimError`, không được commit kết quả.
+   * `status='retry'`: giữ pending, đặt `nextAttemptAt = retryAt` (policy backoff do consumer/OUTBOX-01 quyết).
+   */
+  async markDelivery(
     eventId: string,
     consumer: EventConsumer,
-    status: DeliveryStatus,
-    error?: string,
-    now: Date = new Date(),
-  ): Promise<DomainEventDelivery> {
-    return this.db.domainEventDelivery.update({
-      where: { eventId_consumer: { eventId, consumer } },
-      data: {
-        status,
-        lastError: error ? error.slice(0, 2000) : null,
-        ...(status === 'done' ? { processedAt: now } : {}),
-      },
+    expectedAttempt: number,
+    status: DeliveryStatus | 'retry',
+    opts: { error?: string; retryAt?: Date; now?: Date } = {},
+  ): Promise<void> {
+    const now = opts.now ?? new Date();
+    const lastError = opts.error ? opts.error.slice(0, 2000) : null;
+    const data =
+      status === 'retry'
+        ? { status: 'pending' as const, lastError, nextAttemptAt: opts.retryAt ?? now }
+        : status === 'done'
+          ? { status, lastError, processedAt: now }
+          : { status, lastError };
+    const r = await this.db.domainEventDelivery.updateMany({
+      where: { eventId, consumer, attempts: expectedAttempt, status: 'pending' },
+      data,
     });
+    if (r.count !== 1) throw new StaleDeliveryClaimError(eventId, consumer, expectedAttempt);
   }
 
   findEvent(id: string): Promise<DomainEvent | null> {
