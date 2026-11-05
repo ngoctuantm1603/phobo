@@ -1,6 +1,19 @@
-import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { AppError, ErrorCodes, campaignSettingsSchema, type TenantContext } from '@phobo/shared';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { CurrentActor, CurrentTenant } from '../auth/auth.decorators.js';
 import type { RequestActor } from '../auth/auth.types.js';
@@ -104,16 +117,17 @@ export class CampaignsController {
 
   @Can('campaign.manage')
   @Post(':id/generate')
-  generate(
+  async generate(
     @Param('id') id: string,
     @Body() raw: unknown,
     @Headers('idempotency-key') key: string | undefined,
     @CurrentTenant() ctx: TenantContext,
     @CurrentActor() actor: RequestActor,
     @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const value = parse(z.string().trim().min(1).max(255), key);
-    return this.service.generate(
+    const result = await this.service.generate(
       ctx,
       actor,
       parse(uuid, id),
@@ -121,6 +135,8 @@ export class CampaignsController {
       parse(generateInput, raw).plan_hash,
       req,
     );
+    reply.status('replay' in result.data && result.data.replay === true ? 200 : 201);
+    return result;
   }
 
   @Can('campaign.manage')

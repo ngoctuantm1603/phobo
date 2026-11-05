@@ -12,6 +12,7 @@ import {
   PublicationRepository,
   withTenantTx,
   type Prisma,
+  type TenantDb,
 } from '@phobo/database';
 import { can } from '@phobo/permissions';
 import {
@@ -28,7 +29,6 @@ import {
 import type { FastifyRequest } from 'fastify';
 import type { RequestActor } from '../auth/auth.types.js';
 import { AuditService } from '../audit/audit.service.js';
-import { ContentService } from '../content/content.service.js';
 
 const DUPLICATE_WINDOW_MS = 15 * 60_000;
 const PENDING_STATUSES = new Set([
@@ -62,6 +62,17 @@ interface CampaignPreview {
   counts: { pages: number; contents: number; planned: number; excluded: number; warnings: number };
 }
 
+interface ResolvedCampaignContent {
+  versionId: string;
+  approvalId: string;
+  contentType: string;
+  body: string | null;
+  link: string | null;
+  media: Array<{ mediaId: string; storageKey: string; sha256: string }>;
+  seedComments: string[];
+  variantId: string | null;
+}
+
 type CampaignMutation = {
   name?: string;
   brand_id?: string | null;
@@ -72,10 +83,7 @@ type CampaignMutation = {
 
 @Injectable()
 export class CampaignsService {
-  constructor(
-    @Inject(ContentService) private readonly content: ContentService,
-    @Inject(AuditService) private readonly audit: AuditService,
-  ) {}
+  constructor(@Inject(AuditService) private readonly audit: AuditService) {}
 
   async list(ctx: TenantContext, query: { cursor?: string; limit?: number }) {
     const page = await new CampaignRepository(ctx).list(query);
@@ -213,14 +221,24 @@ export class CampaignsService {
 
   /** Pure-read preview. Does not create domain events, audit logs, or mutate campaign. */
   async preview(ctx: TenantContext, actor: RequestActor, id: string): Promise<CampaignPreview> {
-    const campaign = await new CampaignRepository(ctx).findWithRelations(id);
+    return this.buildPreview(ctx, actor, id, undefined, campaignPlanningBoundary());
+  }
+
+  private async buildPreview(
+    ctx: TenantContext,
+    actor: RequestActor,
+    id: string,
+    db: TenantDb | undefined,
+    planningNow: Date,
+  ): Promise<CampaignPreview> {
+    const campaign = await new CampaignRepository(ctx, db).findWithRelations(id);
     if (!campaign) throw notFound();
     if (campaign.status === 'cancelled' || campaign.status === 'completed') {
       throw conflict('Campaign đã kết thúc');
     }
     const settings = campaignSettingsSchema.parse(campaign.settings);
     if (actor.role !== 'owner' && actor.role !== 'admin') {
-      actor.pageGrants ??= await new PageGrantRepository(ctx).mapForUser(actor.userId);
+      actor.pageGrants ??= await new PageGrantRepository(ctx, db).mapForUser(actor.userId);
     }
     const excluded: PlanWarning[] = [];
     const warnings: PlanWarning[] = [];
@@ -259,16 +277,16 @@ export class CampaignsService {
       targets: pages.map((page) => ({ pageId: page.id })),
       contents: contentRows.map((content) => ({ contentItemId: content.id })),
       settings,
-      now: new Date(Date.now() + 60_000),
+      now: planningNow,
     });
     const pageNames = new Map(pages.map((page) => [page.id, page.name]));
     const contentTitles = new Map(contentRows.map((item) => [item.id, item.title]));
     const plan: PreviewPlanItem[] = [];
     const inPlan = new Map<string, number[]>();
-    const publications = new PublicationRepository(ctx);
+    const publications = new PublicationRepository(ctx, db);
     for (const item of planned) {
       try {
-        const resolved = await this.content.resolveForPage(ctx, item.contentItemId, item.pageId);
+        const resolved = await this.resolveForPage(ctx, db, item.contentItemId, item.pageId);
         if (['video', 'reel', 'story'].includes(resolved.contentType)) {
           excluded.push({
             code: 'UNSUPPORTED_IN_V1',
@@ -350,25 +368,26 @@ export class CampaignsService {
     const keys = new CampaignGenerationRepository(ctx);
     const existing = await keys.findByIdempotencyKey(idempotencyKey);
     if (existing) return this.replayGeneration(existing, campaignId);
-    const preview = await this.preview(ctx, actor, campaignId);
-    if (preview.plan_hash !== planHash) {
-      throw new AppError('PLAN_CHANGED' as never, 'Plan đã thay đổi, hãy preview lại', 409, {
-        current_plan_hash: preview.plan_hash,
-        plan: preview.plan,
-        warnings: preview.warnings,
-        excluded: preview.excluded,
-      });
-    }
+    const planningNow = campaignPlanningBoundary();
     const now = new Date();
     try {
       return await withTenantTx(ctx, async (tx) => {
+        const generations = new CampaignGenerationRepository(ctx, tx);
+        const duplicate = await generations.findByIdempotencyKey(idempotencyKey);
+        if (duplicate) return this.replayGeneration(duplicate, campaignId);
+        const preview = await this.buildPreview(ctx, actor, campaignId, tx, planningNow);
+        if (preview.plan_hash !== planHash) {
+          throw new AppError(ErrorCodes.PLAN_CHANGED, 'Plan đã thay đổi, hãy preview lại', 409, {
+            current_plan_hash: preview.plan_hash,
+            plan: preview.plan,
+            warnings: preview.warnings,
+            excluded: preview.excluded,
+          });
+        }
         const campaigns = new CampaignRepository(ctx, tx);
         const campaign = await campaigns.findById(campaignId);
         if (!campaign) throw notFound();
         if (!['draft', 'active', 'paused'].includes(campaign.status)) throw conflict('Campaign đã đóng');
-        const generations = new CampaignGenerationRepository(ctx, tx);
-        const duplicate = await generations.findByIdempotencyKey(idempotencyKey);
-        if (duplicate) return this.replayGeneration(duplicate, campaignId);
         const generation = await generations.create({
           campaignId,
           planHash,
@@ -382,20 +401,21 @@ export class CampaignsService {
         for (const item of preview.plan) {
           const current = await new ContentItemRepository(ctx, tx).findById(item.contentItemId);
           if (!current || current.status !== 'approved' || current.currentVersionId !== item.versionId) {
-            throw new AppError('PLAN_CHANGED' as never, 'Content version đã thay đổi', 409);
+            throw new AppError(ErrorCodes.PLAN_CHANGED, 'Content version đã thay đổi', 409);
           }
           const approval = await new ApprovalRepository(ctx, tx).latestForVersion(item.versionId);
           if (!approval || approval.id !== item.approvalId || approval.decision !== 'approved') {
-            throw new AppError('PLAN_CHANGED' as never, 'Approval đã thay đổi', 409);
+            throw new AppError(ErrorCodes.PLAN_CHANGED, 'Approval đã thay đổi', 409);
           }
           const page = await new FacebookPageRepository(ctx, tx).findById(item.pageId);
           if (
             !page ||
             page.status !== 'active' ||
+            page.archivedAt ||
             (page.capabilities as { canPublish?: boolean } | null)?.canPublish !== true ||
             !can(actor, 'publication.schedule', { pageId: item.pageId })
           ) {
-            throw new AppError('PLAN_CHANGED' as never, 'Page permission/capability đã thay đổi', 409);
+            throw new AppError(ErrorCodes.PLAN_CHANGED, 'Page permission/capability đã thay đổi', 409);
           }
           const at = new Date(item.scheduledAtUtc);
           const exact = await publications.findConflicts(item.pageId, item.versionId, at, 0);
@@ -407,14 +427,10 @@ export class CampaignsService {
             });
             continue;
           }
-          const resolved = await this.content.resolveForPage(ctx, item.contentItemId, item.pageId);
+          const resolved = await this.resolveForPage(ctx, tx, item.contentItemId, item.pageId);
           if (resolved.versionId !== item.versionId || resolved.approvalId !== item.approvalId) {
-            throw new AppError('PLAN_CHANGED' as never, 'Frozen content đã thay đổi', 409);
+            throw new AppError(ErrorCodes.PLAN_CHANGED, 'Frozen content đã thay đổi', 409);
           }
-          const variant = await new ContentVariantRepository(ctx, tx).findForPage(
-            item.contentItemId,
-            item.pageId,
-          );
           const payload = {
             content_type: resolved.contentType,
             body: resolved.body,
@@ -438,7 +454,7 @@ export class CampaignsService {
             campaignGenerationId: generation.id,
             contentItemId: item.contentItemId,
             contentVersionId: item.versionId,
-            contentVariantId: variant?.id ?? null,
+            contentVariantId: resolved.variantId,
             approvalId: item.approvalId,
             facebookPageId: item.pageId,
             scheduledAt: at,
@@ -459,6 +475,16 @@ export class CampaignsService {
               },
             },
             ['notify'],
+          );
+          await this.audit.record(
+            ctx,
+            'publication.create',
+            {
+              targetId: publication.id,
+              payload: { publicationId: publication.id, from: null, to: 'scheduled' },
+            },
+            req,
+            tx,
           );
           created += 1;
         }
@@ -572,7 +598,7 @@ export class CampaignsService {
     campaignId: string,
   ) {
     if (generation.campaignId !== campaignId) {
-      throw new AppError('IDEMPOTENCY_CONFLICT' as never, 'Idempotency-Key đã dùng cho campaign khác', 409);
+      throw new AppError(ErrorCodes.IDEMPOTENCY_CONFLICT, 'Idempotency-Key đã dùng cho campaign khác', 409);
     }
     return {
       data: {
@@ -586,6 +612,40 @@ export class CampaignsService {
       },
     };
   }
+
+  private async resolveForPage(
+    ctx: TenantContext,
+    db: TenantDb | undefined,
+    itemId: string,
+    pageId: string,
+  ): Promise<ResolvedCampaignContent> {
+    const item = await new ContentItemRepository(ctx, db).findById(itemId);
+    if (!item || item.status !== 'approved' || !item.currentVersion) {
+      throw new ContentNotApprovedError(itemId);
+    }
+    const approval = await new ApprovalRepository(ctx, db).latestForVersion(item.currentVersion.id);
+    if (!approval || approval.decision !== 'approved') throw new ContentNotApprovedError(itemId);
+    const variant = await new ContentVariantRepository(ctx, db).findForPage(item.id, pageId);
+    validateVariantOverrides(variant);
+    const mediaRows =
+      variant?.mediaMode === 'override'
+        ? variant.media.map((row) => row.mediaAsset)
+        : item.currentVersion.media.map((row) => row.mediaAsset);
+    return {
+      versionId: item.currentVersion.id,
+      approvalId: approval.id,
+      contentType: item.contentType,
+      body: variant?.bodyOverride ?? item.currentVersion.body,
+      link: variant?.linkOverride ?? item.currentVersion.linkUrl,
+      media: mediaRows.map((media) => ({
+        mediaId: media.id,
+        storageKey: media.storageKey,
+        sha256: media.sha256,
+      })),
+      seedComments: item.currentVersion.seedComments,
+      variantId: variant?.id ?? null,
+    };
+  }
 }
 
 function notFound(message = 'Không tìm thấy campaign'): AppError {
@@ -594,4 +654,35 @@ function notFound(message = 'Không tìm thấy campaign'): AppError {
 
 function conflict(message: string): AppError {
   return new AppError(ErrorCodes.CONFLICT, message, 409);
+}
+
+function campaignPlanningBoundary(now = new Date()): Date {
+  return new Date(Math.ceil((now.getTime() + 60_000) / 60_000) * 60_000);
+}
+
+function validateVariantOverrides(
+  variant: Awaited<ReturnType<ContentVariantRepository['findForPage']>>,
+): void {
+  const fields: Array<{ field: string; message: string }> = [];
+  if (variant?.bodyOverride !== null && variant?.bodyOverride !== undefined && !variant.bodyOverride.trim()) {
+    fields.push({ field: 'body_override', message: 'body_override không được rỗng' });
+  }
+  if (variant?.linkOverride !== null && variant?.linkOverride !== undefined) {
+    const value = variant.linkOverride.trim();
+    let valid = false;
+    if (value) {
+      try {
+        const url = new URL(value);
+        valid = url.protocol === 'http:' || url.protocol === 'https:';
+      } catch {
+        valid = false;
+      }
+    }
+    if (!valid) {
+      fields.push({ field: 'link_override', message: 'link_override phải là URL http/https hợp lệ' });
+    }
+  }
+  if (fields.length) {
+    throw new AppError(ErrorCodes.VALIDATION, 'Variant không hợp lệ để tạo publication', 422, { fields });
+  }
 }

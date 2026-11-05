@@ -1,11 +1,10 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module.js';
-import { ContentModule } from '../content/content.module.js';
 import { CampaignsController } from './campaigns.controller.js';
 import { CampaignsService } from './campaigns.service.js';
 
 @Module({
-  imports: [AuditModule, ContentModule],
+  imports: [AuditModule],
   controllers: [CampaignsController],
   providers: [CampaignsService],
   exports: [CampaignsService],
