@@ -155,6 +155,23 @@ export default function App() {
     <main className="min-h-screen bg-slate-50 text-slate-900 p-8">
       <h1 className="text-2xl font-semibold">PhoBo</h1>
       <p className="text-slate-600 mt-1">TDH Phở Bò Manager — khung DB-00</p>
+      <nav className="mt-4 flex flex-wrap gap-4 text-sm">
+        <a className="underline" href="/pages">
+          Pages
+        </a>
+        <a className="underline" href="/media">
+          Media
+        </a>
+        <a className="underline" href="/content">
+          Nội dung
+        </a>
+        <a className="underline" href="/publications">
+          Lịch đăng
+        </a>
+        <a className="underline" href="/notifications">
+          Thông báo
+        </a>
+      </nav>
       <section className="mt-6 rounded-lg border bg-white p-4 max-w-md">
         <h2 className="font-medium">API health</h2>
         {error && <p className="text-red-600 mt-2">Không gọi được API: {error}</p>}
