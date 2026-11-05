@@ -6,6 +6,7 @@ export interface WorkerSecretMeta {
   capability: string;
   resourceType: string;
   resourceId: string;
+  aadField?: string;
 }
 
 export class WorkerSecrets {
@@ -23,7 +24,7 @@ export class WorkerSecrets {
   }
 
   async reveal(sealed: string, meta: WorkerSecretMeta): Promise<string> {
-    const aad = `${meta.resourceType}:${meta.resourceId}:${meta.capability}`;
+    const aad = `${meta.resourceType}:${meta.resourceId}:${meta.aadField ?? meta.capability}`;
     const { plain, kid } = this.box.open(sealed, aad);
     await new AuditLogSystemRepository(systemContext('worker-secret-reveal')).append(meta.organizationId, {
       actorType: 'worker',

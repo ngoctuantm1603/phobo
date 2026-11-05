@@ -48,8 +48,9 @@ export const AUDIT_ACTIONS = {
   },
   'notification.channel.update': {
     targetType: 'notification_channel',
-    keys: ['channelId', 'enabled', 'changedKeys'],
+    keys: ['channelId', 'enabled', 'changedKeys', 'events'],
   },
+  'notification.test': { targetType: 'notification_channel', keys: ['channelId'] },
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
