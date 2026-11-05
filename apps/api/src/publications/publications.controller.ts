@@ -68,6 +68,7 @@ export class PublicationsController {
         pageId: input.page_id,
         contentItemId: input.content_item_id,
         scheduledAt: input.scheduled_at,
+        timezone: input.timezone,
         actor,
         idempotencyKey,
       },

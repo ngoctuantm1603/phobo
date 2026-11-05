@@ -1,5 +1,11 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PageGrantRepository, PublicationRepository } from '@phobo/database';
+import {
+  FacebookPageRepository,
+  IdempotencyKeyRepository,
+  PageGrantRepository,
+  PublicationRepository,
+} from '@phobo/database';
 import { tenantContext } from '@phobo/shared';
 import type { RequestActor } from '../auth/auth.types.js';
 import { PublicationService } from './publications.service.js';
@@ -51,6 +57,43 @@ describe('PublicationService', () => {
         actor: owner,
       }),
     ).rejects.toMatchObject({ code: 'VALIDATION', status: 422 });
+    expect(content.resolveForPage).not.toHaveBeenCalled();
+  });
+
+  it('replay Idempotency-Key còn hạn trước validation scheduled_at', async () => {
+    const scheduledAt = new Date('2026-11-05T00:00:00.000Z');
+    const input = {
+      pageId: '66666666-6666-4666-8666-666666666666',
+      contentItemId: '77777777-7777-4777-8777-777777777777',
+      scheduledAt,
+      timezone: 'Asia/Ho_Chi_Minh',
+      actor: owner,
+      idempotencyKey: '88888888-8888-4888-8888-888888888888',
+    };
+    const requestHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          page_id: input.pageId,
+          content_item_id: input.contentItemId,
+          scheduled_at: scheduledAt.toISOString(),
+          timezone: input.timezone,
+          campaign_id: null,
+          generation_id: null,
+        }),
+        'utf8',
+      )
+      .digest('hex');
+    const replay = { data: { id: '99999999-9999-4999-8999-999999999999', status: 'scheduled' } };
+    vi.spyOn(IdempotencyKeyRepository.prototype, 'findActive').mockResolvedValue({
+      requestHash,
+      completedAt: new Date(),
+      responseBody: replay,
+    } as never);
+    vi.spyOn(FacebookPageRepository.prototype, 'findById').mockResolvedValue({ id: input.pageId } as never);
+    const content = { resolveForPage: vi.fn() };
+    const service = new PublicationService(content as never, { record: vi.fn() } as never);
+
+    await expect(service.createFrozen(ctx, input)).resolves.toEqual(replay);
     expect(content.resolveForPage).not.toHaveBeenCalled();
   });
 

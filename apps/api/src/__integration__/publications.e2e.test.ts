@@ -13,11 +13,13 @@ const orgSlugA = 'publish-api-a-' + stamp;
 const orgSlugB = 'publish-api-b-' + stamp;
 const emailA = 'publish-api-a-' + stamp + '@test.local';
 const emailB = 'publish-api-b-' + stamp + '@test.local';
+const mediaEditorEmail = 'publish-api-media-editor-' + stamp + '@test.local';
 let app: Awaited<ReturnType<typeof createApp>>;
 let orgA = '';
 let orgB = '';
 let userA = '';
 let userB = '';
+let mediaEditorId = '';
 let pageA = '';
 let hiddenPage = '';
 let contentItem = '';
@@ -36,22 +38,33 @@ beforeAll(async () => {
   orgA = organizationA.id;
   orgB = organizationB.id;
 
-  const [operatorA, operatorB] = await Promise.all([
+  const [operatorA, operatorB, mediaEditor] = await Promise.all([
     sys.user.create({
       data: { email: emailA, passwordHash: await hashPassword(password), displayName: 'Publish Operator A' },
     }),
     sys.user.create({
       data: { email: emailB, passwordHash: await hashPassword(password), displayName: 'Publish Operator B' },
     }),
+    sys.user.create({
+      data: {
+        email: mediaEditorEmail,
+        passwordHash: await hashPassword(password),
+        displayName: 'Publish Media Editor',
+      },
+    }),
   ]);
   userA = operatorA.id;
   userB = operatorB.id;
+  mediaEditorId = mediaEditor.id;
   const [membershipA] = await Promise.all([
     sys.membership.create({
       data: { organizationId: orgA, userId: userA, role: 'operator', acceptedAt: new Date() },
     }),
     sys.membership.create({
       data: { organizationId: orgB, userId: userB, role: 'operator', acceptedAt: new Date() },
+    }),
+    sys.membership.create({
+      data: { organizationId: orgA, userId: mediaEditorId, role: 'editor', acceptedAt: new Date() },
     }),
   ]);
 
@@ -152,7 +165,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app.close();
   await deleteTestOrgs([orgA, orgB]);
-  await deleteTestUsers([userA, userB]);
+  await deleteTestUsers([userA, userB, mediaEditorId]);
   await disconnectPrisma();
 });
 
@@ -210,6 +223,24 @@ describe('PUBLISH-01 API', () => {
     });
     expect(repeated.statusCode).toBe(201);
     expect(repeated.json<{ data: { id: string } }>().data.id).toBe(publicationId);
+    const keyRow = await sys.idempotencyKey.findFirstOrThrow({
+      where: { organizationId: orgA, scope: 'publication.create', key: idempotencyKey },
+    });
+    expect(keyRow.resourceId).toBe(publicationId);
+    expect(keyRow.completedAt).toBeTruthy();
+    expect(keyRow.expiresAt.getTime() - keyRow.createdAt.getTime()).toBeGreaterThanOrEqual(
+      23 * 60 * 60 * 1000,
+    );
+    expect(keyRow.expiresAt.getTime() - keyRow.createdAt.getTime()).toBeLessThanOrEqual(25 * 60 * 60 * 1000);
+
+    const changedRequest = await app.inject({
+      method: 'POST',
+      url: '/api/v1/publications',
+      headers: { ...authHeaders(auth), 'idempotency-key': idempotencyKey },
+      payload: { ...payload, scheduled_at: new Date(Date.now() + 300_000).toISOString() },
+    });
+    expect(changedRequest.statusCode).toBe(409);
+    expect(changedRequest.json<{ error: { code: string } }>().error.code).toBe('IDEMPOTENCY_CONFLICT');
     expect(await sys.publication.count({ where: { organizationId: orgA, id: publicationId } })).toBe(1);
     expect(
       await sys.domainEvent.count({
@@ -320,6 +351,87 @@ describe('PUBLISH-01 API', () => {
       headers: { cookie: authB.cookies },
     });
     expect(cross.statusCode).toBe(404);
+  });
+
+  it('rejects empty bodyOverride and invalid linkOverride when freezing a publication', async () => {
+    const auth = await login(emailA, orgSlugA);
+    const create = async () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/publications',
+        headers: { ...authHeaders(auth), 'idempotency-key': randomUUID() },
+        payload: {
+          page_id: pageA,
+          content_item_id: contentItem,
+          scheduled_at: new Date(Date.now() + 240_000).toISOString(),
+          timezone: 'Asia/Ho_Chi_Minh',
+        },
+      });
+
+    await sys.contentVariant.update({
+      where: { id: contentVariant },
+      data: { bodyOverride: '   ', linkOverride: null },
+    });
+    const emptyBody = await create();
+    expect(emptyBody.statusCode).toBe(422);
+    expect(
+      emptyBody.json<{ error: { code: string; details: { fields: Array<{ field: string }> } } }>().error,
+    ).toMatchObject({
+      code: 'VALIDATION',
+      details: { fields: [{ field: 'body_override' }] },
+    });
+
+    await sys.contentVariant.update({
+      where: { id: contentVariant },
+      data: { bodyOverride: 'Valid body', linkOverride: 'ftp://example.test/not-http' },
+    });
+    const badLink = await create();
+    expect(badLink.statusCode).toBe(422);
+    expect(
+      badLink.json<{ error: { code: string; details: { fields: Array<{ field: string }> } } }>().error,
+    ).toMatchObject({
+      code: 'VALIDATION',
+      details: { fields: [{ field: 'link_override' }] },
+    });
+
+    await sys.contentVariant.update({
+      where: { id: contentVariant },
+      data: { bodyOverride: 'Frozen body for Page A', linkOverride: null },
+    });
+  });
+
+  it('DELETE media trả MEDIA_IN_USE khi content version còn tham chiếu', async () => {
+    const auth = await login(mediaEditorEmail, orgSlugA);
+    const media = await sys.mediaAsset.create({
+      data: {
+        organizationId: orgA,
+        uploadedBy: mediaEditorId,
+        kind: 'image',
+        storageKey: `${orgA}/2026/11/referenced-${stamp}.png`,
+        originalName: 'referenced.png',
+        mime: 'image/png',
+        sizeBytes: 123n,
+        sha256: 'a'.repeat(64),
+        status: 'ready',
+      },
+    });
+    await sys.contentVersionMedia.create({
+      data: {
+        organizationId: orgA,
+        contentVersionId: contentVersion,
+        mediaAssetId: media.id,
+        sortOrder: 0,
+      },
+    });
+
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/media/' + media.id,
+      headers: authHeaders(auth),
+    });
+    expect(deleted.statusCode).toBe(409);
+    expect(deleted.json<{ error: { code: string } }>().error.code).toBe('MEDIA_IN_USE');
+    expect((await sys.mediaAsset.findUniqueOrThrow({ where: { id: media.id } })).deletedAt).toBeNull();
   });
 });
 

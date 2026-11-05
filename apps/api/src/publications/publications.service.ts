@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ContentVariantRepository,
   DomainEventRepository,
   FacebookPageRepository,
+  IdempotencyKeyRepository,
   PageGrantRepository,
   PublicationAttemptRepository,
   PublicationRepository,
@@ -27,6 +29,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { ContentService } from '../content/content.service.js';
 
 const MIN_SCHEDULE_AHEAD_MS = 60_000;
+const PUBLICATION_CREATE_SCOPE = 'publication.create';
 const FINAL_STATUSES = new Set<PublicationStatus>([
   'published',
   'failed_permanent',
@@ -38,6 +41,7 @@ interface CreateFrozenInput {
   pageId: string;
   contentItemId: string;
   scheduledAt: Date;
+  timezone?: string;
   campaignId?: string | null;
   generationId?: string | null;
   actor: RequestActor;
@@ -114,9 +118,25 @@ export class PublicationService {
 
   async createFrozen(ctx: TenantContext, input: CreateFrozenInput, req?: FastifyRequest) {
     const now = new Date();
+    const idempotency = input.idempotencyKey
+      ? {
+          key: input.idempotencyKey,
+          requestHash: publicationCreateRequestHash(input),
+        }
+      : null;
+    if (idempotency) {
+      const page = await new FacebookPageRepository(ctx).findById(input.pageId);
+      if (!page) throw notFound('Không tìm thấy Page');
+      await this.assertPagePermission(ctx, input.actor, 'publication.schedule', page.id);
+      const existing = await new IdempotencyKeyRepository(ctx).findActive(
+        PUBLICATION_CREATE_SCOPE,
+        idempotency.key,
+        now,
+      );
+      const replay = replayIdempotent(existing, idempotency.requestHash);
+      if (replay !== null) return replay;
+    }
     ensureScheduledAt(input.scheduledAt, now);
-    // Header validation happens in the controller. The frozen schema currently has no durable key column/table.
-    void input.idempotencyKey;
 
     const resolved = await this.content.resolveForPage(ctx, input.contentItemId, input.pageId);
     if (
@@ -147,6 +167,21 @@ export class PublicationService {
     });
 
     return withTenantTx(ctx, async (tx) => {
+      let idempotencyRepo: IdempotencyKeyRepository | undefined;
+      if (idempotency) {
+        idempotencyRepo = new IdempotencyKeyRepository(ctx, tx);
+        const reservation = await idempotencyRepo.reserve({
+          scope: PUBLICATION_CREATE_SCOPE,
+          key: idempotency.key,
+          requestHash: idempotency.requestHash,
+          now,
+        });
+        if (!reservation.created) {
+          const replay = replayIdempotent(reservation.record, idempotency.requestHash);
+          if (replay !== null) return replay;
+        }
+      }
+
       const page = await new FacebookPageRepository(ctx, tx).findById(input.pageId);
       if (!page) throw notFound('Không tìm thấy Page');
       if (page.status !== 'active') throw conflict('Page không ở trạng thái active');
@@ -160,7 +195,13 @@ export class PublicationService {
       validateVariantOverrides(variant);
       const exactConflicts = await repo.findConflicts(page.id, resolved.versionId, input.scheduledAt, 0);
       const same = exactConflicts.find((row) => row.fingerprint === fingerprint);
-      if (same) return { data: same };
+      if (same) {
+        const response = { data: same };
+        if (idempotency && idempotencyRepo) {
+          await completeIdempotency(idempotencyRepo, idempotency, response, same.id, now);
+        }
+        return response;
+      }
       if (exactConflicts.length) throw conflict('Đã có publication cùng Page, version và thời điểm');
 
       const created = await repo.createFrozen({
@@ -187,7 +228,11 @@ export class PublicationService {
         req,
         tx,
       );
-      return { data: created };
+      const response = { data: created };
+      if (idempotency && idempotencyRepo) {
+        await completeIdempotency(idempotencyRepo, idempotency, response, created.id, now);
+      }
+      return response;
     });
   }
 
@@ -455,6 +500,63 @@ function validateVariantOverrides(
   }
   if (fields.length) {
     throw new AppError(ErrorCodes.VALIDATION, 'Variant không hợp lệ để tạo publication', 422, { fields });
+  }
+}
+
+function publicationCreateRequestHash(input: CreateFrozenInput): string {
+  const canonical = JSON.stringify({
+    page_id: input.pageId,
+    content_item_id: input.contentItemId,
+    scheduled_at: input.scheduledAt.toISOString(),
+    timezone: input.timezone ?? '',
+    campaign_id: input.campaignId ?? null,
+    generation_id: input.generationId ?? null,
+  });
+  return createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
+
+function replayIdempotent(
+  record: Awaited<ReturnType<IdempotencyKeyRepository['findActive']>>,
+  requestHash: string,
+): unknown | null {
+  if (!record) return null;
+  if (record.requestHash !== requestHash) {
+    throw new AppError(
+      'IDEMPOTENCY_CONFLICT' as never,
+      'Idempotency-Key đã được dùng cho request khác',
+      409,
+      { scope: PUBLICATION_CREATE_SCOPE },
+    );
+  }
+  if (record.completedAt && record.responseBody !== null) return record.responseBody;
+  throw new AppError(
+    'IDEMPOTENCY_CONFLICT' as never,
+    'Request với Idempotency-Key này đang được xử lý',
+    409,
+    { scope: PUBLICATION_CREATE_SCOPE, state: 'in_progress' },
+  );
+}
+
+async function completeIdempotency(
+  repo: IdempotencyKeyRepository,
+  idempotency: { key: string; requestHash: string },
+  response: unknown,
+  resourceId: string,
+  now: Date,
+): Promise<void> {
+  const completed = await repo.complete({
+    scope: PUBLICATION_CREATE_SCOPE,
+    key: idempotency.key,
+    requestHash: idempotency.requestHash,
+    responseStatus: 201,
+    responseBody: JSON.parse(JSON.stringify(response)),
+    resourceId,
+    now,
+  });
+  if (!completed) {
+    throw new AppError('IDEMPOTENCY_CONFLICT' as never, 'Không thể hoàn tất Idempotency-Key', 409, {
+      scope: PUBLICATION_CREATE_SCOPE,
+    });
   }
 }
 
