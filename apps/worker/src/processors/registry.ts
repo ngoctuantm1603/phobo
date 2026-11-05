@@ -99,7 +99,7 @@ export async function startRegisteredProcessors(options: StartProcessorsOptions)
           kind,
         });
         const sysCtx = systemContext(`worker:${kind}`);
-        const events = new EventWriter(new DomainEventSystemRepository(sysCtx));
+        const events = new EventWriter(new DomainEventSystemRepository(sysCtx), jobLogger);
         const ctx: ProcessorContext = {
           systemDb: makeSystemRepositories(sysCtx),
           tenant: makeTenantRepositories,
@@ -158,9 +158,19 @@ export async function scheduleMaintenance(queue: Queue, now = new Date()): Promi
 }
 
 export class EventWriter {
-  constructor(private readonly repo: DomainEventSystemRepository) {}
+  constructor(
+    private readonly repo: DomainEventSystemRepository,
+    private readonly logger?: Logger,
+  ) {}
 
   async jobFailed(job: OutboxJob, error: unknown): Promise<void> {
+    if (job.organizationId === '00000000-0000-0000-0000-000000000000') {
+      this.logger?.warn(
+        { kind: job.kind, aggregateId: job.aggregateId },
+        'worker job failed for non-tenant job; domain event skipped',
+      );
+      return;
+    }
     await this.repo.appendForOrganization(
       job.organizationId,
       {

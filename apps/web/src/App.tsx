@@ -22,6 +22,12 @@ export default function App() {
   if (window.location.pathname === '/notifications') return <NotificationsScreen />;
   if (window.location.pathname === '/meta/connections') return <MetaConnectionsScreen />;
   if (window.location.pathname === '/media') return <MediaScreen />;
+  if (window.location.pathname === '/content') return <ContentListScreen />;
+  if (window.location.pathname.startsWith('/content/')) {
+    return (
+      <ContentDetailScreen itemId={decodeURIComponent(window.location.pathname.slice('/content/'.length))} />
+    );
+  }
   const inviteToken = window.location.pathname.startsWith('/invite/')
     ? window.location.pathname.slice('/invite/'.length)
     : null;
@@ -478,6 +484,678 @@ function NotificationsScreen() {
       </div>
     </main>
   );
+}
+
+type ContentTypeName = 'text' | 'photo' | 'multi_photo' | 'link' | 'video' | 'reel' | 'story';
+
+interface ContentListRow {
+  id: string;
+  title: string;
+  contentType: ContentTypeName;
+  status: string;
+  brandId: string | null;
+  currentVersionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface ContentMediaLink {
+  mediaAsset: {
+    id: string;
+    kind: 'image' | 'video';
+    originalName: string;
+    status: string;
+    storageKey: string;
+    sha256: string;
+  };
+}
+
+interface ContentVersionRow {
+  id: string;
+  versionNo: number;
+  body: string | null;
+  linkUrl: string | null;
+  seedComments: string[];
+  changeNote: string | null;
+  createdBy: string;
+  createdAt: string;
+  media: ContentMediaLink[];
+}
+
+interface ContentVariantRow {
+  id: string;
+  facebookPageId: string;
+  bodyOverride: string | null;
+  linkOverride: string | null;
+  mediaMode: 'inherit' | 'override';
+  facebookPage: { id: string; name: string };
+  media: ContentMediaLink[];
+}
+
+interface ApprovalRow {
+  id: string;
+  contentVersionId: string;
+  decision: 'approved' | 'rejected';
+  note: string | null;
+  decidedBy: string;
+  decidedAt: string;
+}
+
+interface ContentDetailRow extends ContentListRow {
+  currentVersion: ContentVersionRow | null;
+  variants: ContentVariantRow[];
+  versions: ContentVersionRow[];
+  approvals: ApprovalRow[];
+}
+
+function ContentListScreen() {
+  const [rows, setRows] = useState<ContentListRow[]>([]);
+  const [media, setMedia] = useState<MediaRow[]>([]);
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
+  const [contentType, setContentType] = useState('');
+  const [title, setTitle] = useState('');
+  const [newType, setNewType] = useState<ContentTypeName>('text');
+  const [body, setBody] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [seedComments, setSeedComments] = useState('');
+  const [mediaIds, setMediaIds] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void Promise.all([loadContent(), loadReadyMedia()]);
+  }, []);
+
+  async function loadContent(e?: FormEvent) {
+    e?.preventDefault();
+    setError(null);
+    const query = new URLSearchParams();
+    if (q.trim()) query.set('q', q.trim());
+    if (status) query.set('status', status);
+    if (contentType) query.set('content_type', contentType);
+    const response = await fetch('/api/v1/content' + (query.size ? '?' + query.toString() : ''), {
+      credentials: 'include',
+    });
+    const result = (await response.json()) as { data?: ContentListRow[]; error?: { message?: string } };
+    if (!response.ok) return setError(result.error?.message ?? 'Không tải được danh sách nội dung.');
+    setRows(result.data ?? []);
+  }
+
+  async function loadReadyMedia() {
+    const response = await fetch('/api/v1/media?status=ready', { credentials: 'include' });
+    if (!response.ok) return;
+    const result = (await response.json()) as MediaListResponse;
+    setMedia(result.data ?? []);
+  }
+
+  async function createContent(e: FormEvent) {
+    e.preventDefault();
+    const csrf = requireCsrf(setError);
+    if (!csrf) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch('/api/v1/content', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+        body: JSON.stringify({
+          title: title.trim(),
+          content_type: newType,
+          body: body || null,
+          link_url: linkUrl || null,
+          seed_comments: splitLines(seedComments),
+          media_ids: mediaIds,
+        }),
+      });
+      const result = (await response.json()) as {
+        data?: ContentListRow;
+        error?: { message?: string; details?: unknown };
+      };
+      if (!response.ok) {
+        setError(result.error?.message ?? 'Không tạo được nội dung.');
+        return;
+      }
+      setMessage('Đã tạo nội dung và version 1.');
+      setTitle('');
+      setBody('');
+      setLinkUrl('');
+      setSeedComments('');
+      setMediaIds([]);
+      await loadContent();
+      if (result.data?.id) window.location.href = '/content/' + encodeURIComponent(result.data.id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+      <div className="mx-auto max-w-7xl">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold">Nội dung</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Version bất biến, duyệt đúng version và variant theo Page.
+            </p>
+          </div>
+          <div className="flex gap-3 text-sm">
+            <a className="underline" href="/media">
+              Kho media
+            </a>
+            <a className="underline" href="/">
+              Về trang chính
+            </a>
+          </div>
+        </div>
+
+        {error && (
+          <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
+        )}
+        {message && (
+          <p className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm">{message}</p>
+        )}
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <h2 className="font-medium">Tạo nội dung</h2>
+          <form className="mt-4 space-y-4" onSubmit={createContent}>
+            <div className="grid gap-3 md:grid-cols-2">
+              <input
+                className="rounded border p-2"
+                placeholder="Tiêu đề"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
+              <select
+                className="rounded border p-2"
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as ContentTypeName)}
+              >
+                {['text', 'photo', 'multi_photo', 'link', 'video', 'reel', 'story'].map((type) => (
+                  <option key={type}>{type}</option>
+                ))}
+              </select>
+            </div>
+            <textarea
+              className="min-h-28 w-full rounded border p-2"
+              placeholder="Body"
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+            />
+            <input
+              className="w-full rounded border p-2"
+              placeholder="https://..."
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+            />
+            <textarea
+              className="min-h-20 w-full rounded border p-2"
+              placeholder="Seed comments, mỗi dòng một comment"
+              value={seedComments}
+              onChange={(e) => setSeedComments(e.target.value)}
+            />
+            <MediaPicker rows={media} selected={mediaIds} onChange={setMediaIds} />
+            <button className="rounded border px-4 py-2" disabled={busy || !title.trim()} type="submit">
+              {busy ? 'Đang lưu...' : 'Tạo nội dung'}
+            </button>
+          </form>
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <form className="grid gap-3 md:grid-cols-4" onSubmit={loadContent}>
+            <input
+              className="rounded border p-2"
+              placeholder="Tìm tiêu đề"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+            <select className="rounded border p-2" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">Mọi trạng thái</option>
+              {['draft', 'pending_approval', 'approved', 'rejected', 'archived'].map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+            <select
+              className="rounded border p-2"
+              value={contentType}
+              onChange={(e) => setContentType(e.target.value)}
+            >
+              <option value="">Mọi loại</option>
+              {['text', 'photo', 'multi_photo', 'link', 'video', 'reel', 'story'].map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+            <button className="rounded border px-3 py-2" type="submit">
+              Lọc
+            </button>
+          </form>
+          <div className="mt-4 overflow-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b text-left">
+                  <th className="p-3">Tiêu đề</th>
+                  <th className="p-3">Loại</th>
+                  <th className="p-3">Trạng thái</th>
+                  <th className="p-3">Cập nhật</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr className="border-b" key={row.id}>
+                    <td className="p-3">
+                      <a className="font-medium underline" href={'/content/' + encodeURIComponent(row.id)}>
+                        {row.title}
+                      </a>
+                    </td>
+                    <td className="p-3">{row.contentType}</td>
+                    <td className="p-3">{row.status}</td>
+                    <td className="p-3 whitespace-nowrap">{new Date(row.updatedAt).toLocaleString()}</td>
+                  </tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr>
+                    <td className="p-4 text-slate-500" colSpan={4}>
+                      Chưa có nội dung phù hợp.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function ContentDetailScreen({ itemId }: { itemId: string }) {
+  const [item, setItem] = useState<ContentDetailRow | null>(null);
+  const [media, setMedia] = useState<MediaRow[]>([]);
+  const [pages, setPages] = useState<PageRow[]>([]);
+  const [body, setBody] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [seedComments, setSeedComments] = useState('');
+  const [changeNote, setChangeNote] = useState('');
+  const [versionMediaIds, setVersionMediaIds] = useState<string[]>([]);
+  const [pageId, setPageId] = useState('');
+  const [variantBody, setVariantBody] = useState('');
+  const [variantLink, setVariantLink] = useState('');
+  const [variantMediaMode, setVariantMediaMode] = useState<'inherit' | 'override'>('inherit');
+  const [variantMediaIds, setVariantMediaIds] = useState<string[]>([]);
+  const [rejectNote, setRejectNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void loadAll();
+  }, [itemId]);
+
+  async function loadAll() {
+    setError(null);
+    const [contentResponse, mediaResponse, pagesResponse] = await Promise.all([
+      fetch('/api/v1/content/' + encodeURIComponent(itemId), { credentials: 'include' }),
+      fetch('/api/v1/media?status=ready', { credentials: 'include' }),
+      fetch('/api/v1/pages?status=active', { credentials: 'include' }),
+    ]);
+    const contentBody = (await contentResponse.json()) as {
+      data?: ContentDetailRow;
+      error?: { message?: string };
+    };
+    if (!contentResponse.ok || !contentBody.data) {
+      setError(contentBody.error?.message ?? 'Không tải được nội dung.');
+      return;
+    }
+    setItem(contentBody.data);
+    const current = contentBody.data.currentVersion;
+    setBody(current?.body ?? '');
+    setLinkUrl(current?.linkUrl ?? '');
+    setSeedComments((current?.seedComments ?? []).join('\n'));
+    setVersionMediaIds(current?.media.map((row) => row.mediaAsset.id) ?? []);
+    if (mediaResponse.ok) setMedia(((await mediaResponse.json()) as MediaListResponse).data ?? []);
+    if (pagesResponse.ok) {
+      const pageRows = ((await pagesResponse.json()) as { data?: PageRow[] }).data ?? [];
+      setPages(pageRows);
+      setPageId((currentPage) => currentPage || pageRows[0]?.id || '');
+    }
+  }
+
+  useEffect(() => {
+    const variant = item?.variants.find((row) => row.facebookPageId === pageId);
+    setVariantBody(variant?.bodyOverride ?? '');
+    setVariantLink(variant?.linkOverride ?? '');
+    setVariantMediaMode(variant?.mediaMode ?? 'inherit');
+    setVariantMediaIds(variant?.media.map((row) => row.mediaAsset.id) ?? []);
+  }, [item, pageId]);
+
+  async function mutate(url: string, method: string, payload?: unknown, success = 'Đã cập nhật.') {
+    const csrf = requireCsrf(setError);
+    if (!csrf) return false;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch(url, {
+        method,
+        credentials: 'include',
+        headers: {
+          ...(payload !== undefined ? { 'content-type': 'application/json' } : {}),
+          'x-csrf-token': csrf,
+        },
+        ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+      });
+      const result = (await response.json()) as { error?: { code?: string; message?: string } };
+      if (!response.ok) {
+        setError(
+          (result.error?.code ? result.error.code + ': ' : '') +
+            (result.error?.message ?? 'Yêu cầu thất bại.'),
+        );
+        return false;
+      }
+      setMessage(success);
+      await loadAll();
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createVersion(e: FormEvent) {
+    e.preventDefault();
+    await mutate(
+      '/api/v1/content/' + encodeURIComponent(itemId) + '/versions',
+      'POST',
+      {
+        body: body || null,
+        link_url: linkUrl || null,
+        seed_comments: splitLines(seedComments),
+        media_ids: versionMediaIds,
+        change_note: changeNote || null,
+      },
+      'Đã tạo version mới; nội dung quay về draft.',
+    );
+    setChangeNote('');
+  }
+
+  async function saveVariant(e: FormEvent) {
+    e.preventDefault();
+    if (!pageId) return;
+    await mutate(
+      '/api/v1/content/' + encodeURIComponent(itemId) + '/variants/' + encodeURIComponent(pageId),
+      'PUT',
+      {
+        body_override: variantBody || null,
+        link_override: variantLink || null,
+        media_mode: variantMediaMode,
+        media_ids: variantMediaMode === 'override' ? variantMediaIds : [],
+      },
+      'Đã lưu variant cho Page.',
+    );
+  }
+
+  if (!item) {
+    return (
+      <main className="min-h-screen bg-slate-50 p-8">
+        {error ? <p className="text-red-700">{error}</p> : 'Đang tải...'}
+      </main>
+    );
+  }
+
+  const currentVersionId = item.currentVersionId ?? '';
+  return (
+    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+      <div className="mx-auto max-w-7xl">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold">{item.title}</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              {item.contentType} · {item.status} · current v{item.currentVersion?.versionNo ?? '-'}
+            </p>
+          </div>
+          <a className="text-sm underline" href="/content">
+            Về danh sách
+          </a>
+        </div>
+        {error && (
+          <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
+        )}
+        {message && (
+          <p className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm">{message}</p>
+        )}
+
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <section className="rounded-xl border bg-white p-5">
+            <h2 className="font-medium">Tạo version mới</h2>
+            <form className="mt-4 space-y-3" onSubmit={createVersion}>
+              <textarea
+                className="min-h-32 w-full rounded border p-2"
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Body"
+              />
+              <input
+                className="w-full rounded border p-2"
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                placeholder="Link URL"
+              />
+              <textarea
+                className="min-h-20 w-full rounded border p-2"
+                value={seedComments}
+                onChange={(e) => setSeedComments(e.target.value)}
+                placeholder="Seed comments, mỗi dòng một comment"
+              />
+              <MediaPicker rows={media} selected={versionMediaIds} onChange={setVersionMediaIds} />
+              <input
+                className="w-full rounded border p-2"
+                value={changeNote}
+                onChange={(e) => setChangeNote(e.target.value)}
+                placeholder="Ghi chú thay đổi"
+              />
+              <button className="rounded border px-3 py-2" disabled={busy} type="submit">
+                Tạo version
+              </button>
+            </form>
+          </section>
+
+          <section className="rounded-xl border bg-white p-5">
+            <h2 className="font-medium">Variant theo Page</h2>
+            <form className="mt-4 space-y-3" onSubmit={saveVariant}>
+              <select
+                className="w-full rounded border p-2"
+                value={pageId}
+                onChange={(e) => setPageId(e.target.value)}
+              >
+                <option value="">Chọn Page</option>
+                {pages.map((page) => (
+                  <option value={page.id} key={page.id}>
+                    {page.name}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                className="min-h-24 w-full rounded border p-2"
+                value={variantBody}
+                onChange={(e) => setVariantBody(e.target.value)}
+                placeholder="Body override (để trống = inherit body)"
+              />
+              <input
+                className="w-full rounded border p-2"
+                value={variantLink}
+                onChange={(e) => setVariantLink(e.target.value)}
+                placeholder="Link override"
+              />
+              <select
+                className="w-full rounded border p-2"
+                value={variantMediaMode}
+                onChange={(e) => setVariantMediaMode(e.target.value as 'inherit' | 'override')}
+              >
+                <option value="inherit">inherit media</option>
+                <option value="override">override media</option>
+              </select>
+              {variantMediaMode === 'override' && (
+                <MediaPicker rows={media} selected={variantMediaIds} onChange={setVariantMediaIds} />
+              )}
+              <button className="rounded border px-3 py-2" disabled={busy || !pageId} type="submit">
+                Lưu variant
+              </button>
+            </form>
+          </section>
+        </div>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <h2 className="font-medium">Quy trình duyệt</h2>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              className="rounded border px-3 py-2"
+              disabled={busy || item.status !== 'draft'}
+              onClick={() =>
+                void mutate(
+                  '/api/v1/content/' + encodeURIComponent(itemId) + '/submit',
+                  'POST',
+                  undefined,
+                  'Đã gửi duyệt.',
+                )
+              }
+            >
+              Gửi duyệt
+            </button>
+            <button
+              className="rounded border px-3 py-2"
+              disabled={busy || item.status !== 'pending_approval'}
+              onClick={() =>
+                void mutate(
+                  '/api/v1/content/' + encodeURIComponent(itemId) + '/approve',
+                  'POST',
+                  { version_id: currentVersionId },
+                  'Đã duyệt current version.',
+                )
+              }
+            >
+              Duyệt
+            </button>
+            <button
+              className="rounded border px-3 py-2"
+              disabled={busy || item.status !== 'pending_approval' || !rejectNote.trim()}
+              onClick={() =>
+                void mutate(
+                  '/api/v1/content/' + encodeURIComponent(itemId) + '/reject',
+                  'POST',
+                  { version_id: currentVersionId, note: rejectNote.trim() },
+                  'Đã từ chối current version.',
+                )
+              }
+            >
+              Từ chối
+            </button>
+            <input
+              className="min-w-64 flex-1 rounded border p-2"
+              placeholder="Lý do từ chối"
+              value={rejectNote}
+              onChange={(e) => setRejectNote(e.target.value)}
+            />
+            <button
+              className="rounded border px-3 py-2"
+              disabled={busy || item.status === 'archived'}
+              onClick={() =>
+                void mutate(
+                  '/api/v1/content/' + encodeURIComponent(itemId) + '/archive',
+                  'POST',
+                  undefined,
+                  'Đã archive nội dung.',
+                )
+              }
+            >
+              Archive
+            </button>
+          </div>
+        </section>
+
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <section className="rounded-xl border bg-white p-5">
+            <h2 className="font-medium">Lịch sử version</h2>
+            <div className="mt-3 space-y-3">
+              {item.versions.map((version) => (
+                <article className="rounded border p-3 text-sm" key={version.id}>
+                  <div className="font-medium">
+                    v{version.versionNo} {version.id === item.currentVersionId ? '· current' : ''}
+                  </div>
+                  <div className="mt-1 whitespace-pre-wrap text-slate-700">{version.body || '—'}</div>
+                  <div className="mt-1 text-xs text-slate-500">
+                    {new Date(version.createdAt).toLocaleString()} ·{' '}
+                    {version.changeNote || 'không có ghi chú'}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+          <section className="rounded-xl border bg-white p-5">
+            <h2 className="font-medium">Lịch sử duyệt</h2>
+            <div className="mt-3 space-y-3">
+              {item.approvals.map((approval) => (
+                <article className="rounded border p-3 text-sm" key={approval.id}>
+                  <div className="font-medium">{approval.decision}</div>
+                  <div className="font-mono text-xs">{approval.contentVersionId}</div>
+                  <div className="mt-1 text-slate-600">
+                    {approval.note || '—'} · {new Date(approval.decidedAt).toLocaleString()}
+                  </div>
+                </article>
+              ))}
+              {item.approvals.length === 0 && (
+                <p className="text-sm text-slate-500">Chưa có quyết định duyệt.</p>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function MediaPicker({
+  rows,
+  selected,
+  onChange,
+}: {
+  rows: MediaRow[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  return (
+    <div>
+      <div className="text-sm font-medium">Media ready</div>
+      <div className="mt-2 grid max-h-48 gap-2 overflow-auto rounded border p-2 sm:grid-cols-2">
+        {rows.map((row) => (
+          <label className="flex items-center gap-2 text-sm" key={row.id}>
+            <input
+              type="checkbox"
+              checked={selected.includes(row.id)}
+              onChange={() =>
+                onChange(
+                  selected.includes(row.id) ? selected.filter((id) => id !== row.id) : [...selected, row.id],
+                )
+              }
+            />
+            <span className="truncate">
+              {row.kind} · {row.original_name}
+            </span>
+          </label>
+        ))}
+        {rows.length === 0 && <span className="text-sm text-slate-500">Chưa có media ready.</span>}
+      </div>
+    </div>
+  );
+}
+
+function splitLines(value: string): string[] {
+  return value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 interface MediaRow {

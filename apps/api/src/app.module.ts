@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AdminModule } from './admin/admin.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ContentModule } from './content/content.module.js';
 import { MediaModule } from './media/media.module.js';
 import { MetaModule } from './meta/meta.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -15,6 +16,7 @@ import { SecretsModule } from './secrets/secrets.module.js';
     SecretsModule,
     AuditModule,
     AuthModule,
+    ContentModule,
     RbacModule,
     OrgModule,
     PagesModule,

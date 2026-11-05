@@ -27,6 +27,14 @@ export type {
   NotificationChannel,
   NotificationLog,
   NotificationKind,
+  ContentItem,
+  ContentVersion,
+  ContentVariant,
+  Approval,
+  ContentType,
+  ContentStatus,
+  MediaMode,
+  ApprovalDecision,
 } from '@prisma/client';
 export { getBasePrisma, disconnectPrisma } from './client.js';
 export {
