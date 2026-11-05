@@ -1,19 +1,19 @@
 CREATE TYPE "notification_kind" AS ENUM ('telegram');
 
 CREATE TABLE "notification_channels" (
-  "id" UUID NOT NULL DEFAULT uuidv7(),
+  "id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "kind" "notification_kind" NOT NULL DEFAULT 'telegram',
   "config_enc" TEXT NOT NULL,
   "events" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   "enabled" BOOLEAN NOT NULL DEFAULT true,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" TIMESTAMPTZ NOT NULL,
   CONSTRAINT "notification_channels_pkey" PRIMARY KEY ("id")
 );
 
 CREATE TABLE "notification_log" (
-  "id" UUID NOT NULL DEFAULT uuidv7(),
+  "id" UUID NOT NULL,
   "organization_id" UUID NOT NULL,
   "channel_id" UUID NOT NULL,
   "event_id" UUID NOT NULL,
