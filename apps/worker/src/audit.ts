@@ -1,7 +1,9 @@
 import { AuditLogSystemRepository, type SystemDb } from '@phobo/database';
+import pino from 'pino';
 import {
   AUDIT_ACTIONS,
   addAuditRequestId,
+  loggerOptions,
   sanitizeAuditPayload,
   systemContext,
   type AuditAction,
@@ -14,6 +16,13 @@ export interface WorkerAuditInput {
 }
 
 const warnedDroppedKeys = new Set<string>();
+const auditLogger = pino(
+  loggerOptions({
+    service: 'worker',
+    version: process.env.PHOBO_VERSION ?? '0.0.1',
+    level: process.env.LOG_LEVEL ?? 'info',
+  }),
+);
 
 export class AuditWriter {
   async record(organizationId: string, action: AuditAction, input: WorkerAuditInput = {}, db?: SystemDb) {
@@ -37,5 +46,5 @@ function warnDropped(action: AuditAction, key: string): void {
   const token = `${action}:${key}`;
   if (warnedDroppedKeys.has(token)) return;
   warnedDroppedKeys.add(token);
-  console.warn(`Audit payload dropped non-whitelisted key: ${token}`);
+  auditLogger.warn({ action, key }, 'Audit payload dropped non-whitelisted key');
 }

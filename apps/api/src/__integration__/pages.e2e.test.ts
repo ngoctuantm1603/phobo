@@ -293,7 +293,7 @@ describe('RBAC-01 pages e2e', () => {
       headers: { cookie: admin.cookies },
     });
     expect(ok.statusCode).toBe(200);
-    expect(ok.json().db).toBe(true);
+    expect(ok.json().db).toEqual(expect.objectContaining({ ok: true, latencyMs: expect.any(Number) }));
   });
 });
 

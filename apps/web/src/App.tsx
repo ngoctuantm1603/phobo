@@ -1,9 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
 interface Health {
-  status: 'ok' | 'degraded';
-  db: boolean;
-  redis: boolean | null;
+  status: 'ok' | 'degraded' | 'down';
+  db: { ok: boolean; latencyMs: number };
+  redis: { ok: boolean | null; latencyMs: number };
+  worker: {
+    instances: Array<{ workerId: string; lastSeenAt: string; version: string; ageSec: number }>;
+    missing: boolean;
+  };
+  outbox: { pending: number; oldestPendingAgeSec: number | null; claimedStale: number };
+  deliveries: { pending: number; failed: number };
+  disk: { mediaPath: string; freeBytes: number; freePct: number };
   version: string;
   time: string;
 }
@@ -11,6 +18,7 @@ interface Health {
 export default function App() {
   if (window.location.pathname === '/pages') return <PagesScreen />;
   if (window.location.pathname === '/audit') return <AuditScreen />;
+  if (window.location.pathname === '/admin') return <AdminScreen />;
   const inviteToken = window.location.pathname.startsWith('/invite/')
     ? window.location.pathname.slice('/invite/'.length)
     : null;
@@ -146,8 +154,13 @@ export default function App() {
               status:{' '}
               <b className={health.status === 'ok' ? 'text-green-700' : 'text-amber-700'}>{health.status}</b>
             </li>
-            <li>db: {String(health.db)}</li>
-            <li>redis: {health.redis === null ? 'không cấu hình' : String(health.redis)}</li>
+            <li>
+              db: {String(health.db.ok)} ({health.db.latencyMs} ms)
+            </li>
+            <li>
+              redis: {health.redis.ok === null ? 'không cấu hình' : String(health.redis.ok)} (
+              {health.redis.latencyMs} ms)
+            </li>
             <li>version: {health.version}</li>
           </ul>
         ) : (
@@ -335,6 +348,213 @@ function PagesScreen() {
       </section>
     </main>
   );
+}
+
+interface AdminOutboxRow {
+  kind: string;
+  aggregateId: string;
+  generation: number;
+  attempts: number;
+  availableAt: string;
+  lastError: string | null;
+}
+
+interface AdminFlagRow {
+  key: string;
+  enabled: boolean;
+  payload: unknown;
+  scope: 'organization' | 'global' | 'default';
+  globalEnabled: boolean;
+  globalPayload: unknown;
+}
+
+function AdminScreen() {
+  const [health, setHealth] = useState<Health | null>(null);
+  const [outbox, setOutbox] = useState<AdminOutboxRow[]>([]);
+  const [flags, setFlags] = useState<AdminFlagRow[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadAdmin();
+  }, []);
+
+  async function loadAdmin() {
+    setMessage(null);
+    const [healthRes, outboxRes, flagsRes] = await Promise.all([
+      fetch('/api/v1/admin/health', { credentials: 'include' }),
+      fetch('/api/v1/admin/outbox?status=pending&limit=50', { credentials: 'include' }),
+      fetch('/api/v1/admin/flags', { credentials: 'include' }),
+    ]);
+    if (!healthRes.ok || !outboxRes.ok || !flagsRes.ok) {
+      setMessage(
+        healthRes.status === 401
+          ? 'Cần đăng nhập trước khi mở /admin.'
+          : 'Trang admin chỉ dành cho Owner/Admin.',
+      );
+      if (healthRes.ok) setHealth((await healthRes.json()) as Health);
+      return;
+    }
+    setHealth((await healthRes.json()) as Health);
+    setOutbox(((await outboxRes.json()) as { data: AdminOutboxRow[] }).data);
+    setFlags(((await flagsRes.json()) as { data: AdminFlagRow[] }).data);
+  }
+
+  async function toggleFlag(flag: AdminFlagRow, scope: 'organization' | 'global') {
+    const csrf = readCookie('phobo_csrf') ?? '';
+    const enabled = scope === 'global' ? !flag.globalEnabled : !flag.enabled;
+    const payload = scope === 'global' ? flag.globalPayload : flag.payload;
+    const response = await fetch('/api/v1/admin/flags', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+      body: JSON.stringify({ key: flag.key, enabled, payload, scope }),
+    });
+    const body = (await response.json()) as AdminFlagRow & { error?: { message?: string } };
+    if (!response.ok) {
+      setMessage(body.error?.message ?? 'Không cập nhật được feature flag.');
+      return;
+    }
+    setMessage(`Đã cập nhật ${flag.key} ở scope ${scope}.`);
+    await loadAdmin();
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 text-slate-900 p-8">
+      <div className="max-w-6xl">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold">Admin operations</h1>
+            <p className="text-slate-600 mt-1">Health, worker heartbeat, outbox và feature flags.</p>
+          </div>
+          <a className="underline text-sm" href="/">
+            Về trang chính
+          </a>
+        </div>
+        {message && <p className="mt-4 text-sm">{message}</p>}
+        {health && (
+          <>
+            <section className="mt-6 grid gap-3 md:grid-cols-4">
+              <AdminCard title="Status" value={health.status} />
+              <AdminCard title="DB" value={`${health.db.ok ? 'OK' : 'FAIL'} · ${health.db.latencyMs}ms`} />
+              <AdminCard
+                title="Redis"
+                value={
+                  health.redis.ok === null
+                    ? 'N/A'
+                    : `${health.redis.ok ? 'OK' : 'FAIL'} · ${health.redis.latencyMs}ms`
+                }
+              />
+              <AdminCard
+                title="Disk"
+                value={`${health.disk.freePct.toFixed(1)}% · ${formatBytes(health.disk.freeBytes)}`}
+              />
+              <AdminCard title="Outbox pending" value={String(health.outbox.pending)} />
+              <AdminCard title="Claim stale" value={String(health.outbox.claimedStale)} />
+              <AdminCard title="Delivery failed" value={String(health.deliveries.failed)} />
+              <AdminCard title="Worker missing" value={String(health.worker.missing)} />
+            </section>
+            <section className="mt-6 rounded-lg border bg-white p-4">
+              <h2 className="font-medium">Workers</h2>
+              <table className="mt-3 min-w-full text-sm">
+                <thead>
+                  <tr className="text-left">
+                    <th className="p-2">Worker</th>
+                    <th>Version</th>
+                    <th>Last seen</th>
+                    <th>Age</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {health.worker.instances.map((worker) => (
+                    <tr key={worker.workerId} className="border-t">
+                      <td className="p-2 font-mono">{worker.workerId}</td>
+                      <td>{worker.version}</td>
+                      <td>{new Date(worker.lastSeenAt).toLocaleString()}</td>
+                      <td>{worker.ageSec}s</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          </>
+        )}
+        <section className="mt-6 rounded-lg border bg-white p-4 overflow-auto">
+          <h2 className="font-medium">Pending outbox</h2>
+          <table className="mt-3 min-w-full text-sm">
+            <thead>
+              <tr className="text-left">
+                <th className="p-2">Kind</th>
+                <th>Aggregate</th>
+                <th>Gen</th>
+                <th>Attempts</th>
+                <th>Available</th>
+                <th>Error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {outbox.map((row) => (
+                <tr key={`${row.kind}:${row.aggregateId}:${row.generation}`} className="border-t">
+                  <td className="p-2">{row.kind}</td>
+                  <td className="font-mono">{row.aggregateId}</td>
+                  <td>{row.generation}</td>
+                  <td>{row.attempts}</td>
+                  <td>{new Date(row.availableAt).toLocaleString()}</td>
+                  <td>{row.lastError ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <section className="mt-6 rounded-lg border bg-white p-4">
+          <h2 className="font-medium">Feature flags</h2>
+          <div className="mt-3 divide-y">
+            {flags.map((flag) => (
+              <div key={flag.key} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-mono text-sm">{flag.key}</div>
+                  <div className="text-xs text-slate-500">
+                    {flag.scope} · {flag.enabled ? 'enabled' : 'disabled'}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    className="border rounded px-3 py-1 text-sm"
+                    type="button"
+                    onClick={() => void toggleFlag(flag, 'organization')}
+                  >
+                    Toggle org
+                  </button>
+                  <button
+                    className="border rounded px-3 py-1 text-sm"
+                    type="button"
+                    onClick={() => void toggleFlag(flag, 'global')}
+                  >
+                    Toggle global
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function AdminCard({ title, value }: { title: string; value: string }) {
+  return (
+    <div className="rounded-lg border bg-white p-4">
+      <div className="text-xs uppercase text-slate-500">{title}</div>
+      <div className="mt-1 font-medium">{value}</div>
+    </div>
+  );
+}
+
+function formatBytes(value: number): string {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KiB`;
+  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MiB`;
+  return `${(value / 1024 ** 3).toFixed(1)} GiB`;
 }
 
 function readCookie(name: string): string | null {

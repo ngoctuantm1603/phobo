@@ -10,6 +10,15 @@ export interface EnqueueInput {
   availableAt?: Date;
 }
 
+export interface AdminOutboxRow {
+  kind: OutboxKind;
+  aggregateId: string;
+  generation: number;
+  attempts: number;
+  availableAt: Date;
+  lastError: string | null;
+}
+
 /** Tenant: ghi outbox cùng transaction với thay đổi nghiệp vụ (ARCHITECTURE-v0.2 §5). */
 export class JobOutboxRepository extends TenantRepository {
   /**
@@ -47,6 +56,50 @@ export class JobOutboxRepository extends TenantRepository {
 
 /** System (dispatcher): claim batch an toàn giữa nhiều dispatcher (FOR UPDATE SKIP LOCKED trong tooling). */
 export class JobOutboxSystemRepository extends SystemRepository {
+  countPending(now: Date = new Date()): Promise<number> {
+    return this.db.jobOutbox.count({ where: { dispatchedAt: null, availableAt: { lte: now } } });
+  }
+
+  async oldestPending(now: Date = new Date()): Promise<Date | null> {
+    const row = await this.db.jobOutbox.findFirst({
+      where: { dispatchedAt: null, availableAt: { lte: now } },
+      orderBy: { availableAt: 'asc' },
+      select: { availableAt: true },
+    });
+    return row?.availableAt ?? null;
+  }
+
+  countClaimedStale(staleMs = 5 * 60_000, now: Date = new Date()): Promise<number> {
+    const before = new Date(now.getTime() - staleMs);
+    return this.db.jobOutbox.count({ where: { dispatchedAt: { not: null, lt: before } } });
+  }
+
+  listForAdmin(
+    status: 'pending' | 'stale',
+    limit = 50,
+    now: Date = new Date(),
+    staleMs = 5 * 60_000,
+  ): Promise<AdminOutboxRow[]> {
+    const take = Math.min(Math.max(Math.trunc(limit), 1), 200);
+    const where =
+      status === 'pending'
+        ? { dispatchedAt: null, availableAt: { lte: now } }
+        : { dispatchedAt: { not: null, lt: new Date(now.getTime() - staleMs) } };
+    return this.db.jobOutbox.findMany({
+      where,
+      orderBy: status === 'pending' ? { availableAt: 'asc' } : { dispatchedAt: 'asc' },
+      take,
+      select: {
+        kind: true,
+        aggregateId: true,
+        generation: true,
+        attempts: true,
+        availableAt: true,
+        lastError: true,
+      },
+    });
+  }
+
   claimBatch(limit = 50): Promise<JobOutbox[]> {
     return claimOutboxBatch(this.db, limit);
   }

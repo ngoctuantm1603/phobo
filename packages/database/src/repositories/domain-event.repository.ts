@@ -1,4 +1,5 @@
 import type { DomainEvent, DomainEventDelivery, EventConsumer, Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 import { claimDeliveries } from '../tooling/claim.js';
 
@@ -65,6 +66,70 @@ export class DomainEventRepository extends TenantRepository {
 
 /** System (consumer processors): claim theo consumer với lease; mark done/failed. */
 export class DomainEventSystemRepository extends SystemRepository {
+  async appendIdempotentForOrganization(
+    organizationId: string,
+    input: AppendEventInput,
+    consumers: readonly EventConsumer[],
+  ): Promise<DomainEvent> {
+    const eventId = deterministicEventId(organizationId, input);
+    const existing = await this.db.domainEvent.findUnique({ where: { id: eventId } });
+    if (existing) return existing;
+    const event = await this.db.domainEvent.create({
+      data: {
+        id: eventId,
+        organizationId,
+        type: input.type,
+        aggregateType: input.aggregateType,
+        aggregateId: input.aggregateId,
+        payload: input.payload ?? {},
+      },
+    });
+    if (consumers.length > 0) {
+      await this.db.domainEventDelivery.createMany({
+        data: [...new Set(consumers)].map((consumer) => ({
+          eventId: event.id,
+          organizationId,
+          consumer,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    // Concurrent replicas derive the same event UUID. The DB primary key is the durable idempotency fence;
+    // a losing transaction may fail here and will safely retry on the next monitor tick.
+    return event;
+  }
+
+  async appendForOrganization(
+    organizationId: string,
+    input: AppendEventInput,
+    consumers: readonly EventConsumer[],
+  ): Promise<DomainEvent> {
+    const event = await this.db.domainEvent.create({
+      data: {
+        organizationId,
+        type: input.type,
+        aggregateType: input.aggregateType,
+        aggregateId: input.aggregateId,
+        payload: input.payload ?? {},
+      },
+    });
+    if (consumers.length > 0) {
+      await this.db.domainEventDelivery.createMany({
+        data: [...new Set(consumers)].map((consumer) => ({
+          eventId: event.id,
+          organizationId,
+          consumer,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    return event;
+  }
+
+  countByStatus(status: 'pending' | 'failed'): Promise<number> {
+    return this.db.domainEventDelivery.count({ where: { status } });
+  }
+
   claimDeliveries(consumer: EventConsumer, limit = 50, leaseMs = 5 * 60_000): Promise<DomainEventDelivery[]> {
     return claimDeliveries(this.db, consumer, limit, leaseMs);
   }
@@ -106,4 +171,14 @@ export class DomainEventSystemRepository extends SystemRepository {
   findEvent(id: string): Promise<DomainEvent | null> {
     return this.db.domainEvent.findUnique({ where: { id } });
   }
+}
+
+function deterministicEventId(organizationId: string, input: AppendEventInput): string {
+  const hash = createHash('sha256')
+    .update(`${organizationId}\0${input.type}\0${input.aggregateType}\0${input.aggregateId}`)
+    .digest();
+  hash[6] = (hash[6]! & 0x0f) | 0x50;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

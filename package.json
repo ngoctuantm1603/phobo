@@ -23,6 +23,9 @@
     "dev:web": "pnpm --filter @phobo/web dev"
   },
   "pnpm": {
+    "overrides": {
+      "fastify": "5.11.3"
+    },
     "onlyBuiltDependencies": [
       "@node-rs/argon2",
       "@prisma/client",

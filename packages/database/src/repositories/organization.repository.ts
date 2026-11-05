@@ -16,6 +16,14 @@ export interface UpdateOrganizationInput {
 
 /** `organizations` là root tenant → chỉ System repository (login, seed, admin). */
 export class OrganizationRepository extends SystemRepository {
+  listActiveIds(): Promise<Array<{ id: string }>> {
+    return this.db.organization.findMany({
+      where: { status: 'active' },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+  }
+
   findBySlug(slug: string): Promise<Organization | null> {
     return this.db.organization.findUnique({ where: { slug } });
   }

@@ -37,6 +37,7 @@ export const baseEnvSchema = z.object({
 export const apiEnvSchema = baseEnvSchema.extend({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+  MEDIA_PATH: z.string().trim().min(1).default('/var/phobo/media'),
   COOKIE_SECURE: z
     .enum(['true', 'false'])
     .optional()

@@ -1,4 +1,5 @@
 import type { FeatureFlag, Prisma } from '@prisma/client';
+import { getFeatureFlagDefault } from '@phobo/shared';
 import { SystemRepository, TenantRepository } from './base.js';
 import { createSystemClient } from '../tenant-client.js';
 
@@ -9,7 +10,7 @@ export interface FlagValue {
   scope: 'organization' | 'global' | 'default';
 }
 
-/** Tenant: đọc flag của org, fallback global (organization_id IS NULL), fallback default false. */
+/** Tenant: đọc flag của org, fallback global (organization_id IS NULL), fallback registry default. */
 export class FeatureFlagRepository extends TenantRepository {
   async get(key: string): Promise<FlagValue> {
     const own = await this.db.featureFlag.findFirst({ where: { key } });
@@ -22,7 +23,7 @@ export class FeatureFlagRepository extends TenantRepository {
       where: { key, organizationId: null },
     });
     if (global) return { key, enabled: global.enabled, payload: global.payload, scope: 'global' };
-    return { key, enabled: false, payload: {}, scope: 'default' };
+    return { key, enabled: getFeatureFlagDefault(key) ?? false, payload: {}, scope: 'default' };
   }
 
   async set(key: string, enabled: boolean, payload: Prisma.InputJsonValue = {}): Promise<FeatureFlag> {
@@ -38,6 +39,10 @@ export class FeatureFlagRepository extends TenantRepository {
 
 /** System: flag global (organization_id NULL). Partial unique (key) WHERE organization_id IS NULL chặn trùng. */
 export class FeatureFlagSystemRepository extends SystemRepository {
+  getGlobal(key: string): Promise<FeatureFlag | null> {
+    return this.db.featureFlag.findFirst({ where: { key, organizationId: null } });
+  }
+
   async setGlobal(key: string, enabled: boolean, payload: Prisma.InputJsonValue = {}): Promise<FeatureFlag> {
     const existing = await this.db.featureFlag.findFirst({ where: { key, organizationId: null } });
     if (existing) {
