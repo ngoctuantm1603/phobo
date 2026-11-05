@@ -44,12 +44,7 @@ describe('MediaController file hardening', () => {
         return this;
       },
     };
-    await controller.file(
-      ctx,
-      id,
-      { headers: { range: 'bytes=2-5' } } as never,
-      reply as never,
-    );
+    await controller.file(ctx, id, { headers: { range: 'bytes=2-5' } } as never, reply as never);
     expect(reply.statusCode).toBe(206);
     expect(headers.get('x-content-type-options')).toBe('nosniff');
     expect(headers.get('content-disposition')).toBe(`inline; filename="${id}.mp4"`);
