@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '@phobo/auth';
 import { createSystemClient, disconnectPrisma } from '@phobo/database';
 import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
-import { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
+import type { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
 import { systemContext } from '@phobo/shared';
 import { createApp } from '../app.js';
 import { AuditService } from '../audit/audit.service.js';
