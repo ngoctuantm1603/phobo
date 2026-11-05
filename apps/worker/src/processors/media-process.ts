@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import {
   DomainEventSystemRepository,
+  JobOutboxSystemRepository,
   MediaAssetSystemRepository,
   OrganizationRepository,
 } from '@phobo/database';
@@ -15,7 +16,8 @@ import { createStorage } from '@phobo/storage';
 
 const exec = promisify(execFile);
 const storage = createStorage();
-const repo = new MediaAssetSystemRepository(systemContext('media-process'));
+const mediaRepo = new MediaAssetSystemRepository(systemContext('media-process'));
+const outboxRepo = new JobOutboxSystemRepository(systemContext('media-process-outbox'));
 
 type Probe = {
   format?: { duration?: string; format_name?: string };
@@ -28,49 +30,65 @@ type Probe = {
   }>;
 };
 
-export async function processMediaBatch(limit = 10): Promise<number> {
-  const rows = await repo.claimProcessing(limit);
+export async function processMediaBatch(limit = 20): Promise<number> {
+  const jobs = await outboxRepo.claimBatch(limit);
   let finished = 0;
-  for (const row of rows) {
-    if (row.kind !== 'video') continue;
-    const dir = await mkdtemp(join(tmpdir(), 'phobo-probe-'));
-    const file = join(dir, 'video');
+  for (const job of jobs) {
+    if (job.kind !== 'media_process') {
+      await outboxRepo.markFailed(job.id, 'OUTBOX-01 chưa có handler');
+      continue;
+    }
     try {
-      await pipeline(await storage.streamGet(row.storageKey), createWriteStream(file, { flags: 'wx' }));
-      let metadata: Probe;
-      try {
-        const { stdout } = await exec(
-          process.env.FFPROBE_PATH?.trim() || 'ffprobe',
-          ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file],
-          { timeout: 60_000, maxBuffer: 1024 * 1024, windowsHide: true },
-        );
-        metadata = JSON.parse(stdout) as Probe;
-      } catch (error) {
-        if (isMissingExecutable(error)) {
-          await repo.markReady(row.id, { probe: { format: 'video', note: 'ffprobe_missing' } });
-          finished++;
-          continue;
-        }
-        throw error;
+      const row = await mediaRepo.findById(job.aggregateId);
+      if (!row || row.kind !== 'video' || row.status !== 'processing') {
+        await outboxRepo.ack([job.id]);
+        continue;
       }
-      const video = metadata.streams?.find((stream) => stream.codec_type === 'video');
-      if (!video) throw new Error('Không tìm thấy video stream');
-      const seconds = Number(video.duration ?? metadata.format?.duration);
-      await repo.markReady(row.id, {
-        width: video.width ?? null,
-        height: video.height ?? null,
-        durationMs: Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : null,
-        probe: { format: metadata.format?.format_name ?? 'video', codec: video.codec_name ?? null },
-      });
+      await processVideo(row);
+      await outboxRepo.ack([job.id]);
       finished++;
     } catch (error) {
-      await repo.markInvalid(row.id, error instanceof Error ? error.message : String(error));
-      finished++;
-    } finally {
-      await rm(dir, { recursive: true, force: true });
+      await outboxRepo.markFailed(job.id, error instanceof Error ? error.message : String(error));
     }
   }
   return finished;
+}
+
+async function processVideo(row: Awaited<ReturnType<MediaAssetSystemRepository['findById']>>) {
+  if (!row) return;
+  const dir = await mkdtemp(join(tmpdir(), 'phobo-probe-'));
+  const file = join(dir, 'video');
+  try {
+    await pipeline(await storage.streamGet(row.storageKey), createWriteStream(file, { flags: 'wx' }));
+    let metadata: Probe;
+    try {
+      const { stdout } = await exec(
+        process.env.FFPROBE_PATH?.trim() || 'ffprobe',
+        ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file],
+        { timeout: 60_000, maxBuffer: 1024 * 1024, windowsHide: true },
+      );
+      metadata = JSON.parse(stdout) as Probe;
+    } catch (error) {
+      if (isMissingExecutable(error)) {
+        await mediaRepo.markReady(row.id, { probe: { format: 'video', note: 'ffprobe_missing' } });
+        return;
+      }
+      throw error;
+    }
+    const video = metadata.streams?.find((stream) => stream.codec_type === 'video');
+    if (!video) throw new Error('Không tìm thấy video stream');
+    const seconds = Number(video.duration ?? metadata.format?.duration);
+    await mediaRepo.markReady(row.id, {
+      width: video.width ?? null,
+      height: video.height ?? null,
+      durationMs: Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : null,
+      probe: { format: metadata.format?.format_name ?? 'video', codec: video.codec_name ?? null },
+    });
+  } catch (error) {
+    await mediaRepo.markInvalid(row.id, error instanceof Error ? error.message : String(error));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /** Cảnh báo dung lượng dưới 10%: event key theo ngày UTC cho từng organization. */
