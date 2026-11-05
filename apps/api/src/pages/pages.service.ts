@@ -111,7 +111,7 @@ export class PagesService {
         ctx,
         'page.grant.update',
         { actorUserId: actor.userId, targetId: pageId, payload: { pageId, changes } },
-        { ip: meta.ip ?? '', userAgent: meta.userAgent ?? null, requestId: meta.requestId },
+        { ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, requestId: meta.requestId },
         tx,
       );
       return {

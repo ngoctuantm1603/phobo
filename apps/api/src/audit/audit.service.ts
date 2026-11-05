@@ -35,7 +35,7 @@ export interface SystemAuditRecordInput extends AuditRecordBase {
 }
 
 export interface AuditRequestMeta {
-  ip: string;
+  ip: string | null;
   userAgent: string | null;
   requestId?: string;
 }
@@ -110,13 +110,9 @@ export class AuditService {
     const actorIds = [
       ...new Set(page.data.map((row) => row.actorUserId).filter((id): id is string => Boolean(id))),
     ];
+    const actorRows = await users.findByIds(actorIds);
     const actors = new Map(
-      await Promise.all(
-        actorIds.map(async (id) => {
-          const user = await users.findById(id);
-          return [id, user ? { email: user.email, displayName: user.displayName } : null] as const;
-        }),
-      ),
+      actorRows.map((user) => [user.id, { email: user.email, displayName: user.displayName }] as const),
     );
     return {
       data: page.data.map((row) => ({
