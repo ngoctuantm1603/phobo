@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import { MetaApiError } from '@phobo/meta-adapter';
-import { parseRenderedPublication, toMetaPayload } from './publish.js';
+import { parseRenderedPublication, toMetaPayload, verifyMediaIntegrity } from './publish.js';
 
 describe('frozen publication payload', () => {
   it('converts the immutable image payload to the Meta adapter contract', () => {
@@ -25,5 +26,31 @@ describe('frozen publication payload', () => {
     ]) {
       expect(() => parseRenderedPublication(input)).toThrow(MetaApiError);
     }
+  });
+
+  it('fails fatally with MEDIA_CHANGED before provider upload when stored bytes differ', async () => {
+    const expected = createHash('sha256').update('approved').digest('hex');
+    const payload = parseRenderedPublication({
+      content_type: 'photo',
+      media: [{ media_id: 'media-1', storage_key: 'org/asset.png', sha256: expected }],
+    });
+    const storage = { get: vi.fn(async () => Buffer.from('changed')) };
+
+    await expect(verifyMediaIntegrity(payload, storage)).rejects.toMatchObject({
+      name: 'MetaApiError',
+      kind: 'FATAL',
+      message: 'MEDIA_CHANGED',
+    });
+  });
+
+  it('accepts media whose bytes still match the frozen sha256', async () => {
+    const bytes = Buffer.from('approved');
+    const expected = createHash('sha256').update(bytes).digest('hex');
+    const payload = parseRenderedPublication({
+      content_type: 'photo',
+      media: [{ media_id: 'media-1', storage_key: 'org/asset.png', sha256: expected }],
+    });
+
+    await expect(verifyMediaIntegrity(payload, { get: async () => bytes })).resolves.toBeUndefined();
   });
 });

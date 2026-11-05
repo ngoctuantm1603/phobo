@@ -1,39 +1,48 @@
-import {
-  FeatureFlagRepository,
-  JobOutboxRepository,
-  OrganizationRepository,
-  PublicationSystemRepository,
-  withSystemTx,
-} from '@phobo/database';
+import { FeatureFlagRepository, OrganizationRepository, PublicationSystemRepository } from '@phobo/database';
 import { systemContext, tenantContext } from '@phobo/shared';
 import type { Logger } from 'pino';
 
 export const PUBLICATION_POLL_MS = 30_000;
 const SYSTEM = systemContext('worker:publication-scheduler');
 
+export interface PublicationSchedulerDependencies {
+  listActiveOrganizationIds(): Promise<string[]>;
+  publishingEnabled(organizationId: string): Promise<boolean>;
+  claimDueAndEnqueue(organizationId: string, limit: number, now: Date): Promise<readonly { id: string }[]>;
+}
+
+const defaultDependencies: PublicationSchedulerDependencies = {
+  async listActiveOrganizationIds() {
+    return (await new OrganizationRepository(SYSTEM).listActiveIds()).map((organization) => organization.id);
+  },
+  async publishingEnabled(organizationId) {
+    return (await new FeatureFlagRepository(tenantContext(organizationId, null)).get('publishing_enabled'))
+      .enabled;
+  },
+  claimDueAndEnqueue(organizationId, limit, now) {
+    return new PublicationSystemRepository(SYSTEM).claimDueAndEnqueue(organizationId, limit, now);
+  },
+};
+
 /** Claim and enqueue are a single database transaction, including on competing scheduler instances. */
-export async function scheduleDuePublications(logger: Logger, now = new Date()): Promise<number> {
-  const organizations = await new OrganizationRepository(SYSTEM).listActiveIds();
+export async function scheduleDuePublications(
+  logger: Logger,
+  now = new Date(),
+  dependencies: PublicationSchedulerDependencies = defaultDependencies,
+): Promise<number> {
+  const organizations = await dependencies.listActiveOrganizationIds();
   const enabled = new Set<string>();
-  for (const { id } of organizations) {
-    if ((await new FeatureFlagRepository(tenantContext(id, null)).get('publishing_enabled')).enabled)
-      enabled.add(id);
+  for (const organizationId of organizations) {
+    if (await dependencies.publishingEnabled(organizationId)) enabled.add(organizationId);
   }
   if (enabled.size === 0) return 0;
 
-  // claimDue is intentionally bounded so each poll holds only a short DB transaction.
-  // Disabled organizations are never eligible to publish; the claim helper filters by organization.
+  // claimDueAndEnqueue performs scheduled -> queued and outbox insertion in one atomic,
+  // organization-scoped CTE. Disabled organizations never enter the claim.
   let count = 0;
   for (const organizationId of enabled) {
-    const claimed = await withSystemTx(SYSTEM, async (tx) => {
-      const rows = await new PublicationSystemRepository(SYSTEM, tx).claimDue(100, now, organizationId);
-      const outbox = new JobOutboxRepository(tenantContext(organizationId, null), tx);
-      for (const row of rows) {
-        await outbox.enqueue({ kind: 'publish', aggregateId: row.id, generation: row.generation });
-      }
-      return rows.length;
-    });
-    count += claimed;
+    const rows = await dependencies.claimDueAndEnqueue(organizationId, 100, now);
+    count += rows.length;
   }
   if (count > 0) logger.info({ count }, 'publication scheduler queued due posts');
   return count;

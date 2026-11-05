@@ -11,6 +11,7 @@ import {
 } from '@phobo/database';
 import { MetaApiError, type FrozenPayload } from '@phobo/meta-adapter';
 import { publicationRetryDelayMs, tenantContext } from '@phobo/shared';
+import type { StorageAdapter } from '@phobo/storage';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
 import type { ProcessorContext } from './registry.js';
 
@@ -60,11 +61,33 @@ export function toMetaPayload(payload: RenderedPublication): FrozenPayload {
   };
 }
 
+export async function verifyMediaIntegrity(
+  payload: RenderedPublication,
+  storage: Pick<StorageAdapter, 'get'>,
+): Promise<void> {
+  for (const media of payload.media ?? []) {
+    let bytes: Buffer;
+    try {
+      bytes = await storage.get(media.storage_key);
+    } catch {
+      throw new MetaApiError('FATAL', 'MEDIA_UNAVAILABLE');
+    }
+    if (createHash('sha256').update(bytes).digest('hex') !== media.sha256.toLowerCase()) {
+      throw new MetaApiError('FATAL', 'MEDIA_CHANGED');
+    }
+  }
+}
+
 export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Promise<void> {
   const org = tenantContext(job.organizationId, null);
   const publications = new PublicationRepository(org);
   const row = await publications.findById(job.aggregateId);
-  if (!row || row.generation !== job.generation) return;
+  if (!row) return;
+  if (row.status === 'published') {
+    await resumeSeedCommentsForPublished(ctx, row);
+    return;
+  }
+  if (row.generation !== job.generation) return;
   if (row.status === 'failed_retryable') {
     if (!row.nextRetryAt || row.nextRetryAt.getTime() > Date.now()) return;
     if (!(await publications.transition(row.id, ['failed_retryable'], 'queued', { nextRetryAt: null })))
@@ -81,19 +104,14 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
   let payload: RenderedPublication | null = null;
   let page: Awaited<ReturnType<ReturnType<ProcessorContext['tenant']>['pages']['findById']>> = null;
   let token: string | null = null;
+  let providerCallStarted = false;
 
   try {
     payload = parseRenderedPublication(row.renderedPayload);
     page = await ctx.tenant(row.organizationId).pages.findById(row.facebookPageId);
     if (!page || page.status !== 'active') throw new MetaApiError('PERMISSION', 'PAGE_NOT_ACTIVE');
     if (!ctx.adapter) throw new MetaApiError('NOT_SENT', 'META_ADAPTER_UNAVAILABLE');
-    // Verify all media before the first provider write; the adapter loads from storage afterward.
-    for (const media of payload.media ?? []) {
-      const bytes = await ctx.storage.get(media.storage_key);
-      if (createHash('sha256').update(bytes).digest('hex') !== media.sha256.toLowerCase()) {
-        throw new MetaApiError('FATAL', 'MEDIA_CHANGED');
-      }
-    }
+    await verifyMediaIntegrity(payload, ctx.storage);
     token = await ctx.secrets.reveal(page.pageTokenEnc, {
       organizationId: row.organizationId,
       capability: 'publish',
@@ -101,11 +119,12 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
       resourceId: page.id,
       aadField: 'page_token',
     });
+    providerCallStarted = true;
     provider = await ctx.adapter.publish(token, page.providerPageId, toMetaPayload(payload));
     outcome = 'ok';
   } catch (error) {
     failure = error;
-    const kind = error instanceof MetaApiError ? error.kind : 'SENT_UNKNOWN';
+    const kind = error instanceof MetaApiError ? error.kind : providerCallStarted ? 'SENT_UNKNOWN' : 'FATAL';
     outcome =
       kind === 'NOT_SENT'
         ? 'not_sent'
@@ -169,6 +188,10 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
         mediaCount: payload?.media?.length ?? 0,
       },
       responseSummary: { class: errorClass, providerIdPresent: Boolean(provider?.providerPostId) },
+      providerErrorCode:
+        failure instanceof MetaApiError && failure.code !== undefined ? String(failure.code) : null,
+      providerErrorSubcode:
+        failure instanceof MetaApiError && failure.subcode !== undefined ? String(failure.subcode) : null,
       latencyMs: Date.now() - started,
     });
     const events = new DomainEventRepository(org, tx);
@@ -183,10 +206,6 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
         },
         ['notify'],
       );
-      const seeds = new SeedCommentRepository(org, tx);
-      for (const [i, body] of (payload?.seed_comments ?? []).entries()) {
-        await seeds.create({ publicationId: row.id, sortOrder: i, body });
-      }
     } else if (outcome === 'sent_unknown') {
       await outbox.enqueue({
         kind: 'reconcile',
@@ -229,15 +248,78 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
   });
 
   if (updated && outcome === 'ok' && payload && token && provider && page) {
-    await deliverSeedComments(
+    await ensureAndDeliverSeedComments(
       ctx,
       row.organizationId,
       row.id,
-      page.capabilities,
+      payload,
+      page,
       token,
       provider.providerPostId,
     );
   }
+}
+
+async function resumeSeedCommentsForPublished(
+  ctx: ProcessorContext,
+  row: {
+    id: string;
+    organizationId: string;
+    facebookPageId: string;
+    providerPostId: string | null;
+    renderedPayload: unknown;
+  },
+): Promise<void> {
+  if (!row.providerPostId) return;
+  const payload = parseRenderedPublication(row.renderedPayload);
+  if ((payload.seed_comments ?? []).length === 0) return;
+  const page = await ctx.tenant(row.organizationId).pages.findById(row.facebookPageId);
+  if (!page) return;
+  const token = await ctx.secrets.reveal(page.pageTokenEnc, {
+    organizationId: row.organizationId,
+    capability: 'publish',
+    resourceType: 'facebook_pages',
+    resourceId: page.id,
+    aadField: 'page_token',
+  });
+  await ensureAndDeliverSeedComments(
+    ctx,
+    row.organizationId,
+    row.id,
+    payload,
+    page,
+    token,
+    row.providerPostId,
+  );
+}
+
+export async function ensureAndDeliverSeedComments(
+  ctx: ProcessorContext,
+  organizationId: string,
+  publicationId: string,
+  payload: RenderedPublication,
+  page: { capabilities: unknown },
+  token: string,
+  objectId: string,
+): Promise<void> {
+  const comments = payload.seed_comments ?? [];
+  if (comments.length === 0) return;
+  const org = tenantContext(organizationId, null);
+  const repo = new SeedCommentRepository(org);
+  let existing = await repo.list(publicationId);
+  const existingOrders = new Set(existing.map((comment) => comment.sortOrder));
+  for (const [sortOrder, body] of comments.entries()) {
+    if (existingOrders.has(sortOrder)) continue;
+    try {
+      await repo.create({ publicationId, sortOrder, body });
+      existingOrders.add(sortOrder);
+    } catch (error) {
+      existing = await repo.list(publicationId);
+      if (!existing.some((comment) => comment.sortOrder === sortOrder)) throw error;
+      existingOrders.add(sortOrder);
+    }
+  }
+  await deliverSeedComments(ctx, organizationId, publicationId, page.capabilities, token, objectId);
 }
 
 export async function deliverSeedComments(

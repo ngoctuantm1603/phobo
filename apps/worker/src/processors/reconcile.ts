@@ -2,24 +2,76 @@ import {
   DomainEventRepository,
   JobOutboxRepository,
   PublicationRepository,
-  SeedCommentRepository,
   withTenantTx,
 } from '@phobo/database';
-import { MetaApiError } from '@phobo/meta-adapter';
+import { MetaApiError, type PublishedPost } from '@phobo/meta-adapter';
 import { publicationFingerprint, reconcileRetryDelayMs, tenantContext } from '@phobo/shared';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
 import type { ProcessorContext } from './registry.js';
-import { deliverSeedComments, parseRenderedPublication, type RenderedPublication } from './publish.js';
+import {
+  ensureAndDeliverSeedComments,
+  parseRenderedPublication,
+  type RenderedPublication,
+} from './publish.js';
+
+export function matchesPublishedPost(
+  post: PublishedPost,
+  pageId: string,
+  payload: RenderedPublication,
+  expectedFingerprint: string,
+): boolean {
+  const hasPhotoAttachment = post.attachments.some((attachment) => {
+    const kind = `${attachment.type} ${attachment.mediaType ?? ''}`.toLowerCase();
+    return kind.includes('photo') || kind.includes('image');
+  });
+  if ((payload.content_type === 'photo' || payload.content_type === 'multi_photo') !== hasPhotoAttachment) {
+    return false;
+  }
+  if (payload.content_type === 'text' && post.attachments.length > 0) return false;
+  return (
+    publicationFingerprint({
+      pageId,
+      contentType: payload.content_type,
+      body: post.message,
+      link: payload.link,
+      media: payload.media,
+    }) === expectedFingerprint
+  );
+}
 
 /** Reconcile is read-only towards Meta: never call publish again when delivery is uncertain. */
 export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): Promise<void> {
   const org = tenantContext(job.organizationId, null);
   const publications = new PublicationRepository(org);
   const row = await publications.findById(job.aggregateId);
-  if (!row || !['unknown', 'reconciling'].includes(row.status)) return;
+  if (!row) return;
+  if (row.status === 'published' && row.providerPostId) {
+    const payload = parseRenderedPublication(row.renderedPayload);
+    if ((payload.seed_comments ?? []).length === 0) return;
+    const page = await ctx.tenant(row.organizationId).pages.findById(row.facebookPageId);
+    if (!page) return;
+    const token = await ctx.secrets.reveal(page.pageTokenEnc, {
+      organizationId: row.organizationId,
+      capability: 'publish',
+      resourceType: 'facebook_pages',
+      resourceId: page.id,
+      aadField: 'page_token',
+    });
+    await ensureAndDeliverSeedComments(
+      ctx,
+      row.organizationId,
+      row.id,
+      payload,
+      page,
+      token,
+      row.providerPostId,
+    );
+    return;
+  }
+  if (!['unknown', 'reconciling'].includes(row.status)) return;
   if (!(await publications.transition(row.id, ['unknown', 'reconciling'], 'reconciling'))) return;
 
-  let matches: { id: string; permalinkUrl: string | null }[] = [];
+  let matches: PublishedPost[] = [];
   let unavailable = false;
   let pageToken: string | null = null;
   let pageCapabilities: unknown = null;
@@ -46,20 +98,9 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
       new Date().toISOString(),
       100,
     );
-    // Graph's published_posts endpoint does not return original asset sha256. Never
-    // claim an image match based on message alone (would create false positives).
-    if (payload.content_type === 'text') {
-      matches = posts.filter(
-        (post) =>
-          post.attachments.length === 0 &&
-          publicationFingerprint({
-            pageId: row.facebookPageId,
-            contentType: payload.content_type,
-            body: post.message,
-            link: null,
-          }) === row.fingerprint,
-      );
-    }
+    matches = posts.filter((post) =>
+      matchesPublishedPost(post, row.facebookPageId, payload, row.fingerprint),
+    );
   } catch (error) {
     unavailable = true;
     ctx.logger.warn(
@@ -78,7 +119,7 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
         await repo.transition(row.id, ['reconciling'], 'published', {
           providerPostId: match.id,
           providerPermalink: match.permalinkUrl,
-          publishedAt: new Date(),
+          publishedAt: validPublishedAt(match.createdTime),
           needsReviewReason: null,
         })
       ) {
@@ -91,10 +132,6 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
           },
           ['notify'],
         );
-        const comments = new SeedCommentRepository(org, tx);
-        for (const [i, body] of (frozenPayload?.seed_comments ?? []).entries()) {
-          await comments.create({ publicationId: row.id, sortOrder: i, body });
-        }
         return true;
       }
       return false;
@@ -129,6 +166,19 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
     return false;
   });
   if (published && pageToken && matches.length === 1) {
-    await deliverSeedComments(ctx, row.organizationId, row.id, pageCapabilities, pageToken, matches[0]!.id);
+    await ensureAndDeliverSeedComments(
+      ctx,
+      row.organizationId,
+      row.id,
+      frozenPayload!,
+      { capabilities: pageCapabilities },
+      pageToken,
+      matches[0]!.id,
+    );
   }
+}
+
+function validPublishedAt(value: string): Date {
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : new Date();
 }
