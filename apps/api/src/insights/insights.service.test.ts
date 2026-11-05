@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { comparePercent, escapeSpreadsheetCell } from './insights.service.js';
+import { escapeSpreadsheetFormula } from '@phobo/shared';
+import { comparePercent } from './insights.service.js';
 
 describe('INSIGHTS-01 helpers', () => {
   it('escapes all spreadsheet formula prefixes', () => {
-    expect(escapeSpreadsheetCell('=1+1')).toBe("'=1+1");
-    expect(escapeSpreadsheetCell('+SUM(A1:A2)')).toBe("'+SUM(A1:A2)");
-    expect(escapeSpreadsheetCell('-10+20')).toBe("'-10+20");
-    expect(escapeSpreadsheetCell('@SUM(A1:A2)')).toBe("'@SUM(A1:A2)");
-    expect(escapeSpreadsheetCell('safe')).toBe('safe');
+    expect(escapeSpreadsheetFormula('=1+1')).toBe("'=1+1");
+    expect(escapeSpreadsheetFormula('+SUM(A1:A2)')).toBe("'+SUM(A1:A2)");
+    expect(escapeSpreadsheetFormula('-10+20')).toBe("'-10+20");
+    expect(escapeSpreadsheetFormula('@SUM(A1:A2)')).toBe("'@SUM(A1:A2)");
+    expect(escapeSpreadsheetFormula('safe')).toBe('safe');
+    expect(escapeSpreadsheetFormula('\tCMD')).toBe("'\tCMD");
+    expect(escapeSpreadsheetFormula('\rCMD')).toBe("'\rCMD");
   });
 
   it('calculates previous-period percentage safely', () => {

@@ -295,6 +295,14 @@ describe('INSIGHTS-01 API integration', () => {
       headers: { cookie: owner.cookies },
     });
     expect(tooManyPages.statusCode).toBe(413);
+    const excessiveManualSync = await app.inject({
+      method: 'POST',
+      url: '/api/v1/insights/sync',
+      headers: authHeaders(owner),
+      payload: { since: '2026-11-01', until: '2026-11-02' },
+    });
+    expect(excessiveManualSync.statusCode).toBe(422);
+    expect(excessiveManualSync.json<{ error: { message: string } }>().error.message).toContain('cron');
   });
 
   it('manual sync creates durable run/outbox/audit and rate-limits same page for 5 minutes', async () => {

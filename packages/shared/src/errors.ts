@@ -14,6 +14,7 @@ export const ErrorCodes = {
   SELF_APPROVAL: 'SELF_APPROVAL',
   PLAN_CHANGED: 'PLAN_CHANGED',
   IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
+  NOTIFICATION_UNAVAILABLE: 'NOTIFICATION_UNAVAILABLE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

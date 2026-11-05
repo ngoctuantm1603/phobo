@@ -22,7 +22,7 @@ const metricSchema = z.enum(INSIGHT_METRICS);
 const granularitySchema = z.enum(['day', 'week', 'month']);
 const syncBody = z
   .object({
-    page_ids: z.array(uuid).max(200).optional(),
+    page_ids: z.array(uuid).max(50).optional(),
     since: dateOnly.optional(),
     until: dateOnly.optional(),
   })
