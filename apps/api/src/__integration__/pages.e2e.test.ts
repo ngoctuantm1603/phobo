@@ -2,9 +2,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '@phobo/auth';
 import { createSystemClient, disconnectPrisma } from '@phobo/database';
 import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
+import { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
 import { systemContext } from '@phobo/shared';
 import { createApp } from '../app.js';
 import { AuditService } from '../audit/audit.service.js';
+import { META_ADAPTER } from '../meta/meta.tokens.js';
+import { SecretsService } from '../secrets/secrets.service.js';
 
 const sys = createSystemClient(systemContext('pages-e2e-setup'));
 const stamp = Date.now();
@@ -14,6 +17,8 @@ let orgA = '';
 let orgB = '';
 let page1 = '';
 let page2 = '';
+let pageB = '';
+let providerPage1 = '';
 let managerMembership = '';
 let viewerMembership = '';
 let crossMembership = '';
@@ -86,6 +91,30 @@ beforeAll(async () => {
   });
   page1 = p1.id;
   page2 = p2.id;
+  providerPage1 = p1.providerPageId;
+  const cross = await sys.user.findUniqueOrThrow({ where: { email: emails.cross } });
+  const metaB = await sys.metaConnection.create({
+    data: {
+      organizationId: orgB,
+      connectedByUserId: cross.id,
+      providerUserId: 'e2e-provider-b',
+      providerAppId: 'e2e-app',
+      userTokenEnc: 'secret-user-token-b',
+      status: 'active',
+    },
+  });
+  pageB = (
+    await sys.facebookPage.create({
+      data: {
+        organizationId: orgB,
+        metaConnectionId: metaB.id,
+        providerPageId: 'e2e-page-b-' + stamp,
+        name: 'E2E Page B',
+        pageTokenEnc: 'secret-page-token-b',
+        status: 'active',
+      },
+    })
+  ).id;
   const manager = await sys.membership.findUniqueOrThrow({ where: { id: managerMembership } });
   const viewer = await sys.membership.findUniqueOrThrow({ where: { id: viewerMembership } });
   await sys.pageGrant.createMany({
@@ -294,6 +323,136 @@ describe('RBAC-01 pages e2e', () => {
     });
     expect(ok.statusCode).toBe(200);
     expect(ok.json().db).toEqual(expect.objectContaining({ ok: true, latencyMs: expect.any(Number) }));
+  });
+
+  it('PAGES-01 quản lý group/tag, filter đúng và cross-tenant member trả 404', async () => {
+    const admin = await login(emails.admin);
+    const groupResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/page-groups',
+      headers: authHeaders(admin),
+      payload: { name: 'Nhóm PAGES ' + stamp },
+    });
+    expect(groupResponse.statusCode).toBe(201);
+    const groupId = groupResponse.json<{ data: { id: string } }>().data.id;
+
+    const tagResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/page-tags',
+      headers: authHeaders(admin),
+      payload: { name: 'Tag PAGES ' + stamp },
+    });
+    expect(tagResponse.statusCode).toBe(201);
+    const tagId = tagResponse.json<{ data: { id: string } }>().data.id;
+
+    const members = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/page-groups/' + groupId + '/members',
+      headers: authHeaders(admin),
+      payload: { page_ids: [page1] },
+    });
+    expect(members.statusCode).toBe(200);
+
+    const tagged = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/pages/' + page1 + '/tags',
+      headers: authHeaders(admin),
+      payload: { tag_ids: [tagId] },
+    });
+    expect(tagged.statusCode).toBe(200);
+
+    const filtered = await app.inject({
+      method: 'GET',
+      url:
+        '/api/v1/pages?group_id=' +
+        groupId +
+        '&tag_id=' +
+        tagId +
+        '&status=active&q=' +
+        encodeURIComponent('E2E Page 1'),
+      headers: { cookie: admin.cookies },
+    });
+    expect(filtered.statusCode).toBe(200);
+    expect(
+      filtered.json<{
+        data: Array<{ id: string; groups: Array<{ id: string }>; tags: Array<{ id: string }> }>;
+      }>().data,
+    ).toEqual([
+      expect.objectContaining({
+        id: page1,
+        groups: [expect.objectContaining({ id: groupId })],
+        tags: [expect.objectContaining({ id: tagId })],
+      }),
+    ]);
+
+    const crossTenant = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/page-groups/' + groupId + '/members',
+      headers: authHeaders(admin),
+      payload: { page_ids: [pageB] },
+    });
+    expect(crossTenant.statusCode).toBe(404);
+  });
+
+  it('PAGES-01 export CSV có BOM và viewer chỉ xuất Page có view grant', async () => {
+    const viewer = await login(emails.viewer);
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/pages/export.csv',
+      headers: { cookie: viewer.cookies },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.body.charCodeAt(0)).toBe(0xfeff);
+    expect(response.body).toContain('"E2E Page 1"');
+    expect(response.body).not.toContain('"E2E Page 2"');
+    expect(response.headers['content-disposition']).toContain('attachment; filename="pages-' + orgA + '-');
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('PAGES-01 recheck đổi capability thì emit event; lần không đổi không emit thêm', async () => {
+    const admin = await login(emails.admin);
+    const fake = app.get(META_ADAPTER) as FakeMetaAdapter;
+    fake.addPage({
+      id: providerPage1,
+      name: 'E2E Page 1',
+      pageToken: 'fake-recheck-token',
+      capabilities: { canPublish: true, canReadInsights: true, canManageEngagement: true },
+    });
+    await sys.facebookPage.update({
+      where: { id: page1 },
+      data: {
+        capabilities: { canPublish: false, canReadInsights: true, canManageEngagement: true },
+      },
+    });
+    const reveal = vi.spyOn(SecretsService.prototype, 'reveal').mockResolvedValue('fake-recheck-token');
+    try {
+      const first = await app.inject({
+        method: 'POST',
+        url: '/api/v1/pages/' + page1 + '/recheck-capabilities',
+        headers: authHeaders(admin),
+      });
+      expect(first.statusCode).toBe(201);
+      expect(first.json<{ changed: boolean }>().changed).toBe(true);
+      const firstCount = await sys.domainEvent.count({
+        where: { organizationId: orgA, type: 'page.capability_changed', aggregateId: page1 },
+      });
+      expect(firstCount).toBe(1);
+
+      const second = await app.inject({
+        method: 'POST',
+        url: '/api/v1/pages/' + page1 + '/recheck-capabilities',
+        headers: authHeaders(admin),
+      });
+      expect(second.statusCode).toBe(201);
+      expect(second.json<{ changed: boolean }>().changed).toBe(false);
+      expect(
+        await sys.domainEvent.count({
+          where: { organizationId: orgA, type: 'page.capability_changed', aggregateId: page1 },
+        }),
+      ).toBe(firstCount);
+    } finally {
+      reveal.mockRestore();
+    }
   });
 });
 
