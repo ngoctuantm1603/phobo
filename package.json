@@ -45,11 +45,5 @@
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.0",
     "vitest": "^3.0.0"
-  },
-  "dependencies": {
-    "@fastify/multipart": "^10.1.7",
-    "@phobo/storage": "workspace:*",
-    "file-type": "^22.3.0",
-    "sharp": "^0.35.5"
   }
 }
