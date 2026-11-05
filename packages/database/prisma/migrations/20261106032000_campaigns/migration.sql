@@ -33,7 +33,6 @@ CREATE TABLE "campaign_contents" (
     "campaign_id" UUID NOT NULL,
     "content_item_id" UUID NOT NULL,
     "sort_order" INTEGER NOT NULL,
-    "mediaAssetId" UUID,
 
     CONSTRAINT "campaign_contents_pkey" PRIMARY KEY ("campaign_id","content_item_id")
 );
@@ -110,7 +109,6 @@ ALTER TABLE "campaign_contents" ADD CONSTRAINT "campaign_contents_campaign_id_or
 ALTER TABLE "campaign_contents" ADD CONSTRAINT "campaign_contents_content_item_id_organization_id_fkey" FOREIGN KEY ("content_item_id", "organization_id") REFERENCES "content_items"("id", "organization_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "campaign_contents" ADD CONSTRAINT "campaign_contents_mediaAssetId_fkey" FOREIGN KEY ("mediaAssetId") REFERENCES "media_assets"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "campaign_generations" ADD CONSTRAINT "campaign_generations_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;

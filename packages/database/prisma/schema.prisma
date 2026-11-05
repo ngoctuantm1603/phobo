@@ -508,7 +508,6 @@ model MediaAsset {
   uploadedByUser      User                  @relation("MediaUploadedBy", fields: [uploadedBy], references: [id], onDelete: Restrict)
   contentVersionMedia ContentVersionMedia[]
   contentVariantMedia ContentVariantMedia[]
-  campaignContents    CampaignContent[]
 
   @@unique([organizationId, sha256])
   @@unique([id, organizationId])
@@ -749,8 +748,6 @@ model CampaignContent {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   campaign     Campaign     @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
   contentItem  ContentItem  @relation(fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  mediaAsset   MediaAsset?  @relation(fields: [mediaAssetId], references: [id])
-  mediaAssetId String?      @db.Uuid
 
   @@id([campaignId, contentItemId])
   @@index([organizationId, contentItemId])
