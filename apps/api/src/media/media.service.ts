@@ -132,7 +132,16 @@ export class MediaService {
   async delete(ctx: TenantContext, id: string) {
     const row = await this.findVisible(ctx, id);
     const repo = new MediaAssetRepository(ctx);
-    if (!(await repo.softDelete(id))) throw notFound();
+    const result = await repo.softDeleteIfUnreferenced(id);
+    if (result === 'in_use') {
+      throw new AppError(
+        'MEDIA_IN_USE' as never,
+        'Media đang được nội dung tham chiếu và chưa thể xóa',
+        409,
+        { mediaId: id },
+      );
+    }
+    if (result === 'not_found') throw notFound();
     await Promise.all([
       this.storage.delete(row.storageKey),
       ...(row.thumbnailKey ? [this.storage.delete(row.thumbnailKey)] : []),

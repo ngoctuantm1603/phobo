@@ -26,7 +26,7 @@ export type { CreateInvitationInput } from './invitation.repository.js';
 export { AuditLogRepository, AuditLogSystemRepository } from './audit-log.repository.js';
 export type { AppendAuditInput, AuditListQuery } from './audit-log.repository.js';
 export { JobOutboxRepository, JobOutboxSystemRepository } from './job-outbox.repository.js';
-export type { AdminOutboxRow, EnqueueInput, OrphanMediaRow } from './job-outbox.repository.js';
+export type { AdminOutboxRow, EnqueueInput } from './job-outbox.repository.js';
 export {
   DomainEventRepository,
   DomainEventSystemRepository,
@@ -52,6 +52,7 @@ export type {
   CreateMediaAssetInput,
   MediaAssetListQuery,
   MediaReadyInput,
+  OrphanMediaRow,
 } from './media-asset.repository.js';
 export {
   NotificationChannelRepository,
@@ -71,3 +72,19 @@ export { ContentVariantRepository } from './content-variant.repository.js';
 export type { ContentVariantDetail, UpsertContentVariantInput } from './content-variant.repository.js';
 export { ApprovalRepository } from './approval.repository.js';
 export type { CreateApprovalInput } from './approval.repository.js';
+export { PublicationRepository, PublicationSystemRepository } from './publication.repository.js';
+export type {
+  PublicationListQuery,
+  CreateFrozenPublicationInput,
+  PublicationPatch,
+} from './publication.repository.js';
+export { PublicationAttemptRepository } from './publication-attempt.repository.js';
+export type { AppendPublicationAttemptInput } from './publication-attempt.repository.js';
+export { SeedCommentRepository } from './seed-comment.repository.js';
+export type { CreateSeedCommentInput } from './seed-comment.repository.js';
+export { IdempotencyKeyRepository, IDEMPOTENCY_TTL_MS } from './idempotency-key.repository.js';
+export type {
+  ReserveIdempotencyKeyInput,
+  ReserveIdempotencyKeyResult,
+  CompleteIdempotencyKeyInput,
+} from './idempotency-key.repository.js';

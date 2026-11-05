@@ -35,6 +35,12 @@ export interface MediaReadyInput {
   probe?: Prisma.InputJsonValue;
 }
 
+export interface OrphanMediaRow {
+  id: string;
+  storageKey: string;
+  thumbnailKey: string | null;
+}
+
 export class MediaAssetRepository extends TenantRepository {
   async list(query: MediaAssetListQuery = {}): Promise<Page<MediaAsset>> {
     const limit = clampLimit(query.limit);
@@ -128,11 +134,34 @@ export class MediaAssetRepository extends TenantRepository {
   }
 
   async softDelete(id: string, now = new Date()): Promise<boolean> {
-    const result = await this.db.mediaAsset.updateMany({
+    return (await this.softDeleteIfUnreferenced(id, now)) === 'deleted';
+  }
+
+  async isReferenced(id: string): Promise<boolean> {
+    const [versions, variants] = await Promise.all([
+      this.db.contentVersionMedia.count({ where: { mediaAssetId: id } }),
+      this.db.contentVariantMedia.count({ where: { mediaAssetId: id } }),
+    ]);
+    return versions + variants > 0;
+  }
+
+  async softDeleteIfUnreferenced(id: string, now = new Date()): Promise<'deleted' | 'in_use' | 'not_found'> {
+    const exists = await this.db.mediaAsset.findFirst({
       where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!exists) return 'not_found';
+
+    const result = await this.db.mediaAsset.updateMany({
+      where: {
+        id,
+        deletedAt: null,
+        contentVersionMedia: { none: {} },
+        contentVariantMedia: { none: {} },
+      },
       data: { deletedAt: now },
     });
-    return result.count === 1;
+    return result.count === 1 ? 'deleted' : 'in_use';
   }
 
   async sumActiveBytes(): Promise<bigint> {
@@ -176,5 +205,31 @@ export class MediaAssetSystemRepository extends SystemRepository {
       where: { id },
       data: { status: 'invalid', probe: { note: reason.slice(0, 500) } },
     });
+  }
+
+  listOrphanMedia(before: Date, limit = 500): Promise<OrphanMediaRow[]> {
+    return this.db.mediaAsset.findMany({
+      where: {
+        deletedAt: { lt: before },
+        contentVersionMedia: { none: {} },
+        contentVariantMedia: { none: {} },
+      },
+      orderBy: { deletedAt: 'asc' },
+      take: Math.min(Math.max(Math.trunc(limit), 1), 1000),
+      select: { id: true, storageKey: true, thumbnailKey: true },
+    });
+  }
+
+  deleteOrphanMedia(id: string, before: Date): Promise<number> {
+    return this.db.mediaAsset
+      .deleteMany({
+        where: {
+          id,
+          deletedAt: { lt: before },
+          contentVersionMedia: { none: {} },
+          contentVariantMedia: { none: {} },
+        },
+      })
+      .then((result) => result.count);
   }
 }

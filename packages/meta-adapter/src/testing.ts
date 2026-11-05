@@ -8,6 +8,7 @@ import {
   type MetaOperation,
   type MetricPoint,
   type PageCapabilities,
+  type PublishHooks,
   type PublishedPost,
 } from './core.js';
 
@@ -176,10 +177,20 @@ export class FakeMetaAdapter implements MetaAdapter {
     pageId: string,
     payload: FrozenPayload,
     _signal?: AbortSignal,
+    hooks?: PublishHooks,
   ): Promise<{ providerPostId: string; permalink?: string }> {
     this.before('publish');
     if (payload.type === 'video' || payload.type === 'reel' || payload.type === 'story') {
       throw new MetaApiError('FATAL', 'Loại nội dung chưa hỗ trợ trong V1');
+    }
+    if (payload.type === 'photo') {
+      for (const [index, media] of payload.media.entries()) {
+        await hooks?.beforeMediaUpload?.({
+          storageKey: media.storageKey,
+          index,
+          total: payload.media.length,
+        });
+      }
     }
     const state = this.pageById(pageId);
     const id = `${pageId}_${++this.postSequence}`;

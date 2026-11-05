@@ -13,6 +13,7 @@ import {
   type MetaUsageSnapshot,
   type MetricPoint,
   type PageCapabilities,
+  type PublishHooks,
   type PublishedPost,
 } from './core.js';
 import { TokenBucketRateLimiter } from './limiter.js';
@@ -252,11 +253,12 @@ export class GraphMetaAdapter implements MetaAdapter {
     pageId: string,
     payload: FrozenPayload,
     signal?: AbortSignal,
+    hooks?: PublishHooks,
   ): Promise<{ providerPostId: string; permalink?: string }> {
     if (payload.type === 'video' || payload.type === 'reel' || payload.type === 'story') {
       throw new MetaApiError('FATAL', 'Loại nội dung chưa hỗ trợ trong V1');
     }
-    if (payload.type === 'photo') return this.publishPhotos(pageToken, pageId, payload, signal);
+    if (payload.type === 'photo') return this.publishPhotos(pageToken, pageId, payload, signal, hooks);
 
     const form = new FormData();
     form.set('message', payload.message);
@@ -336,6 +338,7 @@ export class GraphMetaAdapter implements MetaAdapter {
     pageId: string,
     payload: Extract<FrozenPayload, { type: 'photo' }>,
     signal?: AbortSignal,
+    hooks?: PublishHooks,
   ): Promise<{ providerPostId: string }> {
     if (payload.media.length === 0) throw new MetaApiError('FATAL', 'Bài ảnh không có media');
     if (!this.options.loadMedia) throw new MetaApiError('FATAL', 'Meta media loader chưa được cấu hình');
@@ -344,6 +347,7 @@ export class GraphMetaAdapter implements MetaAdapter {
       const media = await this.options.loadMedia(payload.media[0]!.storageKey);
       const form = mediaForm(media);
       form.set('message', payload.message);
+      await hooks?.beforeMediaUpload?.({ storageKey: payload.media[0]!.storageKey, index: 0, total: 1 });
       const response = await this.requestJson<{ id?: string; post_id?: string }>(
         'uploadPhoto',
         `${pageId}/photos`,
@@ -361,10 +365,11 @@ export class GraphMetaAdapter implements MetaAdapter {
     }
 
     const mediaIds: string[] = [];
-    for (const item of payload.media) {
+    for (const [index, item] of payload.media.entries()) {
       const media = await this.options.loadMedia(item.storageKey);
       const form = mediaForm(media);
       form.set('published', 'false');
+      await hooks?.beforeMediaUpload?.({ storageKey: item.storageKey, index, total: payload.media.length });
       const response = await this.requestJson<{ id?: string }>('uploadPhoto', `${pageId}/photos`, {
         method: 'POST',
         token: pageToken,

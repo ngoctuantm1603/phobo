@@ -194,27 +194,40 @@ describe('GraphMetaAdapter', () => {
       contentType: 'image/png',
       filename: `${key.split('/').at(-1)}.png`,
     }));
+    const beforeMediaUpload = vi.fn(async () => undefined);
     const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch, loadMedia });
     await expect(
-      adapter.publish('page-token', '101', {
-        type: 'photo',
-        message: 'single',
-        media: [{ storageKey: 'media/one', sha256: '1' }],
-      }),
+      adapter.publish(
+        'page-token',
+        '101',
+        {
+          type: 'photo',
+          message: 'single',
+          media: [{ storageKey: 'media/one', sha256: '1' }],
+        },
+        undefined,
+        { beforeMediaUpload },
+      ),
     ).resolves.toEqual({ providerPostId: '101_post_1' });
     const singleForm = mock.calls[0]!.init?.body as FormData;
     expect(singleForm.get('message')).toBe('single');
     expect(singleForm.get('source')).toBeInstanceOf(Blob);
 
     await expect(
-      adapter.publish('page-token', '101', {
-        type: 'photo',
-        message: 'album',
-        media: [
-          { storageKey: 'media/a', sha256: 'a' },
-          { storageKey: 'media/b', sha256: 'b' },
-        ],
-      }),
+      adapter.publish(
+        'page-token',
+        '101',
+        {
+          type: 'photo',
+          message: 'album',
+          media: [
+            { storageKey: 'media/a', sha256: 'a' },
+            { storageKey: 'media/b', sha256: 'b' },
+          ],
+        },
+        undefined,
+        { beforeMediaUpload },
+      ),
     ).resolves.toEqual({ providerPostId: '101_post_2' });
     expect((mock.calls[1]!.init?.body as FormData).get('published')).toBe('false');
     expect((mock.calls[2]!.init?.body as FormData).get('published')).toBe('false');
@@ -222,6 +235,11 @@ describe('GraphMetaAdapter', () => {
     expect(feed.get('attached_media[0]')).toBe('{"media_fbid":"photo-a"}');
     expect(feed.get('attached_media[1]')).toBe('{"media_fbid":"photo-b"}');
     expect(loadMedia).toHaveBeenCalledTimes(3);
+    expect(beforeMediaUpload.mock.calls.map(([input]) => input)).toEqual([
+      { storageKey: 'media/one', index: 0, total: 1 },
+      { storageKey: 'media/a', index: 0, total: 2 },
+      { storageKey: 'media/b', index: 1, total: 2 },
+    ]);
   });
 
   it('multi-photo upload thứ 2 timeout khi published=false → NOT_SENT để retry an toàn', async () => {

@@ -48,10 +48,18 @@ export const AUDIT_ACTIONS = {
     targetType: 'publication',
     keys: ['publicationId', 'pageId', 'scheduledAt'],
   },
-  'publication.cancel': { targetType: 'publication', keys: ['publicationId', 'pageId', 'reason'] },
+  'publication.create': { targetType: 'publication', keys: ['publicationId', 'from', 'to'] },
+  'publication.reschedule': { targetType: 'publication', keys: ['publicationId', 'from', 'to'] },
+  'publication.pause': { targetType: 'publication', keys: ['publicationId', 'from', 'to'] },
+  'publication.resume': { targetType: 'publication', keys: ['publicationId', 'from', 'to'] },
+  'publication.cancel': {
+    targetType: 'publication',
+    keys: ['publicationId', 'pageId', 'reason', 'from', 'to'],
+  },
+  'publication.retry': { targetType: 'publication', keys: ['publicationId', 'from', 'to'] },
   'publication.retry_anyway': {
     targetType: 'publication',
-    keys: ['publicationId', 'pageId', 'reason'],
+    keys: ['publicationId', 'pageId', 'reason', 'from', 'to'],
   },
   'notification.channel.update': {
     targetType: 'notification_channel',

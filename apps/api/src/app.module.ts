@@ -8,6 +8,7 @@ import { MetaModule } from './meta/meta.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { OrgModule } from './org/org.module.js';
 import { PagesModule } from './pages/pages.module.js';
+import { PublicationsModule } from './publications/publications.module.js';
 import { RbacModule } from './rbac/rbac.module.js';
 import { SecretsModule } from './secrets/secrets.module.js';
 
@@ -22,6 +23,7 @@ import { SecretsModule } from './secrets/secrets.module.js';
     PagesModule,
     MediaModule,
     MetaModule,
+    PublicationsModule,
     NotificationsModule,
     AdminModule,
   ],

@@ -74,3 +74,11 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - Framework khong tu retry (attempts=1). Nghiep vu muon retry phai ghi outbox moi theo state machine/generation cua ticket nghiep vu.
 - Secret chi reveal qua ctx.secrets; Meta chi goi qua ctx.adapter; media qua ctx.storage. Khong log payload/token.
 - Dispatcher claim DB truoc, add BullMQ bang jobId kind:aggregateId:generation, roi ack DB. Watchdog tha claim qua stale window; removeOnComplete.age phai lon hon stale window de Redis con nho jobId khi re-dispatch.
+
+## Publication scheduling (PUBLISH-01)
+
+- Dashboard: `/publications`, chi tiết gồm attempts, trạng thái và seed comments. Chỉ lên lịch content đã duyệt đúng current version, page active + can_publish.
+- Scheduler kiểm tra flag `publishing_enabled` theo organization và chỉ claim bài đến hạn. `scheduled → queued` phải atomically enqueue job trong cùng DB transaction; nhiều scheduler không được tạo job trùng.
+- Processor `publish` kiểm tra SHA-256 media trước Graph call; `SENT_UNKNOWN` chỉ reconcile đọc bài, không tự đăng lại. `needs_review` yêu cầu người vận hành kiểm tra Page trước khi bấm **Retry anyway** vì có nguy cơ đăng trùng.
+- Publication attempts append-only. Không đưa token, full body hoặc secret vào audit, event hay attempt summary.
+- MEDIA_IN_USE: không xóa được asset còn tham chiếu trong content version/variant; orphan cleanup phải bỏ qua asset được tham chiếu.
