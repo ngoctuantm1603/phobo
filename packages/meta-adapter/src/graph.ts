@@ -357,7 +357,8 @@ export class GraphMetaAdapter implements MetaAdapter {
         token: pageToken,
         pageId,
         body: form,
-        write: true,
+        // Unpublished upload chỉ tạo media staging, chưa tạo post. Retry sau network timeout là an toàn.
+        write: false,
         timeoutMs: this.uploadTimeoutMs,
         signal,
       });

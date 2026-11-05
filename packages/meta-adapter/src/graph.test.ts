@@ -219,6 +219,32 @@ describe('GraphMetaAdapter', () => {
     expect(loadMedia).toHaveBeenCalledTimes(3);
   });
 
+  it('multi-photo upload thứ 2 timeout khi published=false → NOT_SENT để retry an toàn', async () => {
+    const mock = queuedFetch(response({ id: 'photo-a' }), new Error('upload timeout'));
+    const adapter = new GraphMetaAdapter(config, {
+      fetch: mock.fetch,
+      loadMedia: async (key) => ({
+        data: new TextEncoder().encode(key),
+        contentType: 'image/png',
+        filename: 'photo.png',
+      }),
+    });
+
+    await expect(
+      adapter.publish('page-token', '101', {
+        type: 'photo',
+        message: 'album',
+        media: [
+          { storageKey: 'media/a', sha256: 'a' },
+          { storageKey: 'media/b', sha256: 'b' },
+        ],
+      }),
+    ).rejects.toMatchObject({ kind: 'NOT_SENT' });
+    expect(mock.calls).toHaveLength(2);
+    expect((mock.calls[0]!.init?.body as FormData).get('published')).toBe('false');
+    expect((mock.calls[1]!.init?.body as FormData).get('published')).toBe('false');
+  });
+
   it('B9 listPublishedPosts map attachments và createComment POST', async () => {
     const mock = queuedFetch(
       response({
