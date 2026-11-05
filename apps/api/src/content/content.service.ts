@@ -64,7 +64,7 @@ export class ContentService {
       new ContentVersionRepository(ctx).listByItem(itemId),
       new ApprovalRepository(ctx).listByItem(itemId),
     ]);
-    return { data: { ...item, versions, approvals } };
+    return { data: jsonSafe({ ...item, versions, approvals }) };
   }
 
   async create(ctx: TenantContext, actor: RequestActor, input: CreateInput, req: FastifyRequest) {
@@ -141,13 +141,13 @@ export class ContentService {
         req,
         tx,
       );
-      return { data: version };
+      return { data: jsonSafe(version) };
     });
   }
 
   async listVersions(ctx: TenantContext, itemId: string) {
     if (!(await new ContentItemRepository(ctx).findById(itemId))) throw notFound();
-    return { data: await new ContentVersionRepository(ctx).listByItem(itemId) };
+    return { data: jsonSafe(await new ContentVersionRepository(ctx).listByItem(itemId)) };
   }
 
   async upsertVariant(
@@ -197,7 +197,7 @@ export class ContentService {
         req,
         tx,
       );
-      return { data: variant };
+      return { data: jsonSafe(variant) };
     });
   }
 
@@ -224,7 +224,7 @@ export class ContentService {
         req,
         tx,
       );
-      return { data: await items.findById(item.id) };
+      return { data: jsonSafe(await items.findById(item.id)) };
     });
   }
 
@@ -275,7 +275,7 @@ export class ContentService {
         req,
         tx,
       );
-      return { data: { item: await items.findById(item.id), approval } };
+      return { data: jsonSafe({ item: await items.findById(item.id), approval }) };
     });
   }
 
@@ -324,7 +324,7 @@ export class ContentService {
         req,
         tx,
       );
-      return { data: { item: await items.findById(item.id), approval } };
+      return { data: jsonSafe({ item: await items.findById(item.id), approval }) };
     });
   }
 
@@ -342,7 +342,7 @@ export class ContentService {
         req,
         tx,
       );
-      return { data: archived };
+      return { data: jsonSafe(archived) };
     });
   }
 
@@ -375,7 +375,7 @@ export class ContentService {
   private async getInTx(ctx: TenantContext, tx: TenantDb, itemId: string) {
     const item = await new ContentItemRepository(ctx, tx).findById(itemId);
     if (!item) throw notFound();
-    return { data: item };
+    return { data: jsonSafe(item) };
   }
 
   private async resolveMedia(ctx: TenantContext, tx: TenantDb, mediaIds: string[]): Promise<MediaAsset[]> {
@@ -414,4 +414,14 @@ function notFound() {
 
 function conflict(message: string) {
   return new AppError(ErrorCodes.CONFLICT, message, 409);
+}
+
+function jsonSafe(value: unknown): unknown {
+  if (typeof value === 'bigint') return value.toString();
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(jsonSafe);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, jsonSafe(child)]));
+  }
+  return value;
 }
