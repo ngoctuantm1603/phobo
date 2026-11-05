@@ -451,6 +451,14 @@ describe('RBAC-01 pages e2e', () => {
         }),
       ).toBe(firstCount);
 
+      const page = await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } });
+      const reconnectBefore = await sys.domainEvent.count({
+        where: {
+          organizationId: orgA,
+          type: 'connection.needs_reconnect',
+          aggregateId: page.metaConnectionId,
+        },
+      });
       await sys.metaConnection.update({
         where: { id: page.metaConnectionId },
         data: { status: 'active', lastError: null },
@@ -479,7 +487,7 @@ describe('RBAC-01 pages e2e', () => {
             aggregateId: page.metaConnectionId,
           },
         }),
-      ).toBe(firstCount + 1);
+      ).toBe(reconnectBefore + 1);
     } finally {
       reveal.mockRestore();
     }
@@ -489,6 +497,13 @@ describe('RBAC-01 pages e2e', () => {
     const admin = await login(emails.admin);
     const fake = app.get(META_ADAPTER) as FakeMetaAdapter;
     const page = await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } });
+    const reconnectBefore = await sys.domainEvent.count({
+      where: {
+        organizationId: orgA,
+        type: 'connection.needs_reconnect',
+        aggregateId: page.metaConnectionId,
+      },
+    });
     const reveal = vi.spyOn(SecretsService.prototype, 'reveal').mockResolvedValue('fake-recheck-token');
     try {
       await sys.metaConnection.update({
@@ -516,7 +531,7 @@ describe('RBAC-01 pages e2e', () => {
           aggregateId: page.metaConnectionId,
         },
       });
-      expect(firstCount).toBe(1);
+      expect(firstCount).toBe(reconnectBefore + 1);
 
       await sys.facebookPage.update({ where: { id: page1 }, data: { status: 'active' } });
       fake.failNext('checkCapabilities', 'PERMISSION');
