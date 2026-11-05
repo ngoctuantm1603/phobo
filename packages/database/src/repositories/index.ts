@@ -11,6 +11,8 @@ export {
 export type { TenantTx, SystemTx, TenantDb, SystemDb, CursorQuery, Page } from './base.js';
 export { withTenantTx, withSystemTx } from './unit-of-work.js';
 export type { TxOptions } from './unit-of-work.js';
+export { BrandRepository } from './brand.repository.js';
+export type { CreateBrandInput, UpdateBrandInput } from './brand.repository.js';
 export { OrganizationRepository } from './organization.repository.js';
 export type { CreateOrganizationInput, UpdateOrganizationInput } from './organization.repository.js';
 export { UserRepository } from './user.repository.js';

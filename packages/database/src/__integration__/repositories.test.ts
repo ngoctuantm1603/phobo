@@ -3,6 +3,7 @@ import { systemContext } from '@phobo/shared';
 import {
   AuditLogRepository,
   AuditLogSystemRepository,
+  BrandRepository,
   DomainEventRepository,
   DomainEventSystemRepository,
   FeatureFlagRepository,
@@ -57,6 +58,20 @@ async function newUser(label: string) {
 }
 
 describe('harness: isolation cho từng repository', () => {
+  it('Brand', async () => {
+    await expectTenantIsolation(A, B, {
+      model: 'Brand',
+      seed: (org) =>
+        new BrandRepository(tenantCtx(org)).create({ name: `Brand ${org}`, slug: `brand-${org}` }),
+      readAll: (org) => new BrandRepository(tenantCtx(org)).list(),
+      mutate: (org, row) => new BrandRepository(tenantCtx(org)).delete(row.id),
+      createFor: async (org, target) =>
+        tenantDb(org).brand.create({
+          data: { organizationId: target, name: 'cross', slug: `cross-${Date.now()}` } as never,
+        }),
+    });
+  });
+
   it('Membership', async () => {
     await expectTenantIsolation(A, B, {
       model: 'Membership',
