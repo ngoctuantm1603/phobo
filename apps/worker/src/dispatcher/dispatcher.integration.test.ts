@@ -7,6 +7,8 @@ import {
   JobOutboxSystemRepository,
   withTenantTx,
 } from '@phobo/database';
+// Test-only harness required by OUTBOX-01 integration cleanup.
+// eslint-disable-next-line no-restricted-imports
 import { createTestOrgs, deleteTestOrgs } from '@phobo/database/testing';
 import { systemContext, tenantContext } from '@phobo/shared';
 import { OutboxDispatcher, type OutboxJob } from './dispatcher.js';
