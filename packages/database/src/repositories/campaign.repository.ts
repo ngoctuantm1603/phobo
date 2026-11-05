@@ -144,4 +144,39 @@ export class CampaignRepository extends TenantRepository {
       '$transaction' in this.db ? await withTenantTx(this.ctx, (tx) => replace(tx)) : await replace(this.db);
     return updated ? this.findWithRelations(id) : null;
   }
+
+  async publicationProgress(campaignId: string) {
+    const [statusGroups, next, last, total] = await Promise.all([
+      this.db.publication.groupBy({
+        by: ['status'],
+        where: { campaignId },
+        _count: { _all: true },
+      }),
+      this.db.publication.findFirst({
+        where: { campaignId, status: 'scheduled' },
+        orderBy: { scheduledAt: 'asc' },
+        select: { scheduledAt: true },
+      }),
+      this.db.publication.findFirst({
+        where: { campaignId, status: 'published', publishedAt: { not: null } },
+        orderBy: { publishedAt: 'desc' },
+        select: { publishedAt: true },
+      }),
+      this.db.publication.count({ where: { campaignId } }),
+    ]);
+    return {
+      counts: Object.fromEntries(statusGroups.map((group) => [group.status, group._count._all])),
+      total,
+      nextScheduledAt: next?.scheduledAt ?? null,
+      lastPublishedAt: last?.publishedAt ?? null,
+    };
+  }
+
+  async bulkCancelScheduled(campaignId: string): Promise<number> {
+    const result = await this.db.publication.updateMany({
+      where: { campaignId, status: 'scheduled' },
+      data: { status: 'cancelled', cancelledAt: new Date() },
+    });
+    return result.count;
+  }
 }
