@@ -122,19 +122,23 @@ model Organization {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  memberships     Membership[]
-  sessions        Session[]
-  invitations     Invitation[]
-  auditLogs       AuditLog[]
-  jobOutbox       JobOutbox[]
-  domainEvents    DomainEvent[]
-  eventDeliveries DomainEventDelivery[]
-  featureFlags    FeatureFlag[]
-  brands          Brand[]
-  metaConnections MetaConnection[]
-  facebookPages   FacebookPage[]
-  pageGrants      PageGrant[]
-  mediaAssets     MediaAsset[]
+  memberships      Membership[]
+  sessions         Session[]
+  invitations      Invitation[]
+  auditLogs        AuditLog[]
+  jobOutbox        JobOutbox[]
+  domainEvents     DomainEvent[]
+  eventDeliveries  DomainEventDelivery[]
+  featureFlags     FeatureFlag[]
+  brands           Brand[]
+  metaConnections  MetaConnection[]
+  facebookPages    FacebookPage[]
+  pageGrants       PageGrant[]
+  pageGroups       PageGroup[]
+  pageGroupMembers PageGroupMember[]
+  pageTags         PageTag[]
+  pageTagLinks     PageTagLink[]
+  mediaAssets      MediaAsset[]
 
   @@map("organizations")
 }
@@ -199,15 +203,78 @@ model FacebookPage {
   createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  brand          Brand?         @relation(fields: [brandId, organizationId], references: [id, organizationId])
-  metaConnection MetaConnection @relation(fields: [metaConnectionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand          Brand?            @relation(fields: [brandId, organizationId], references: [id, organizationId])
+  metaConnection MetaConnection    @relation(fields: [metaConnectionId, organizationId], references: [id, organizationId], onDelete: Cascade)
   pageGrants     PageGrant[]
+  groupMembers   PageGroupMember[]
+  tagLinks       PageTagLink[]
 
   @@unique([organizationId, providerPageId])
   @@unique([id, organizationId])
   @@index([organizationId, status, id])
   @@map("facebook_pages")
+}
+
+model PageGroup {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      PageGroupMember[]
+
+  @@unique([organizationId, name])
+  @@unique([id, organizationId])
+  @@index([organizationId, sortOrder, id])
+  @@map("page_groups")
+}
+
+model PageGroupMember {
+  organizationId String @map("organization_id") @db.Uuid
+  pageGroupId    String @map("page_group_id") @db.Uuid
+  facebookPageId String @map("facebook_page_id") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pageGroup    PageGroup    @relation(fields: [pageGroupId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  facebookPage FacebookPage @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@id([pageGroupId, facebookPageId])
+  @@index([organizationId, facebookPageId])
+  @@map("page_group_members")
+}
+
+model PageTag {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  links        PageTagLink[]
+
+  @@unique([organizationId, name])
+  @@unique([id, organizationId])
+  @@index([organizationId, name])
+  @@map("page_tags")
+}
+
+model PageTagLink {
+  organizationId String @map("organization_id") @db.Uuid
+  pageTagId      String @map("page_tag_id") @db.Uuid
+  facebookPageId String @map("facebook_page_id") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pageTag      PageTag      @relation(fields: [pageTagId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  facebookPage FacebookPage @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@id([pageTagId, facebookPageId])
+  @@index([organizationId, facebookPageId])
+  @@map("page_tag_links")
 }
 
 model User {

@@ -12,6 +12,10 @@ import {
 export interface FacebookPageListQuery extends CursorQuery {
   status?: FacebookPageStatus;
   ids?: string[];
+  groupId?: string;
+  tagId?: string;
+  brandId?: string;
+  q?: string;
 }
 
 export interface CreateFacebookPageInput {
@@ -48,16 +52,87 @@ export class FacebookPageRepository extends TenantRepository {
   async list(q: FacebookPageListQuery = {}): Promise<Page<FacebookPage>> {
     const limit = clampLimit(q.limit);
     const rows = await this.db.facebookPage.findMany({
-      where: {
-        ...(q.cursor ? { id: { gt: q.cursor } } : {}),
-        ...(q.status ? { status: q.status } : {}),
-        ...(q.ids ? { id: { in: q.ids, ...(q.cursor ? { gt: q.cursor } : {}) } } : {}),
-        archivedAt: null,
-      },
+      where: buildFacebookPageWhere(q),
       orderBy: { id: 'asc' },
       take: limit + 1,
     });
     return toPage(assertTenantRows(rows, this.ctx, 'FacebookPage'), limit);
+  }
+
+  async exportRows(q: Omit<FacebookPageListQuery, 'limit' | 'cursor'> = {}): Promise<FacebookPage[]> {
+    const rows = await this.db.facebookPage.findMany({
+      where: buildFacebookPageWhere(q),
+      orderBy: { id: 'asc' },
+    });
+    return assertTenantRows(rows, this.ctx, 'FacebookPage');
+  }
+
+  async resolveTargets(input: {
+    pageIds?: string[];
+    groupIds?: string[];
+    tagIds?: string[];
+  }): Promise<string[]> {
+    const pageIds = [...new Set(input.pageIds ?? [])];
+    const groupIds = [...new Set(input.groupIds ?? [])];
+    const tagIds = [...new Set(input.tagIds ?? [])];
+    if (!pageIds.length && !groupIds.length && !tagIds.length) return [];
+    const rows = await this.db.facebookPage.findMany({
+      where: {
+        archivedAt: null,
+        status: 'active',
+        OR: [
+          ...(pageIds.length ? [{ id: { in: pageIds } }] : []),
+          ...(groupIds.length ? [{ groupMembers: { some: { pageGroupId: { in: groupIds } } } }] : []),
+          ...(tagIds.length ? [{ tagLinks: { some: { pageTagId: { in: tagIds } } } }] : []),
+        ],
+      },
+      orderBy: { id: 'asc' },
+    });
+    return assertTenantRows(rows, this.ctx, 'FacebookPage')
+      .filter((row) => (row.capabilities as { canPublish?: boolean } | null)?.canPublish === true)
+      .map((row) => row.id);
+  }
+
+  async groupsTagsForPages(ids: string[]) {
+    if (!ids.length) {
+      return {
+        groups: new Map<string, Array<{ id: string; name: string }>>(),
+        tags: new Map<string, Array<{ id: string; name: string }>>(),
+      };
+    }
+    const [members, links] = await Promise.all([
+      this.db.pageGroupMember.findMany({
+        where: { facebookPageId: { in: ids } },
+        include: { pageGroup: { select: { id: true, name: true } } },
+      }),
+      this.db.pageTagLink.findMany({
+        where: { facebookPageId: { in: ids } },
+        include: { pageTag: { select: { id: true, name: true } } },
+      }),
+    ]);
+    assertTenantRows(members, this.ctx, 'PageGroupMember');
+    assertTenantRows(links, this.ctx, 'PageTagLink');
+    const groups = new Map<string, Array<{ id: string; name: string }>>();
+    const tags = new Map<string, Array<{ id: string; name: string }>>();
+    for (const member of members) {
+      const entries = groups.get(member.facebookPageId) ?? [];
+      entries.push(member.pageGroup);
+      groups.set(member.facebookPageId, entries);
+    }
+    for (const link of links) {
+      const entries = tags.get(link.facebookPageId) ?? [];
+      entries.push(link.pageTag);
+      tags.set(link.facebookPageId, entries);
+    }
+    return { groups, tags };
+  }
+
+  async findBrandsForPages(rows: FacebookPage[]): Promise<Map<string, { id: string; name: string }>> {
+    const ids = [...new Set(rows.map((row) => row.brandId).filter((id): id is string => !!id))];
+    if (!ids.length) return new Map();
+    const brands = await this.db.brand.findMany({ where: { id: { in: ids } } });
+    assertTenantRows(brands, this.ctx, 'Brand');
+    return new Map(brands.map((row) => [row.id, { id: row.id, name: row.name }]));
   }
 
   async findById(id: string): Promise<FacebookPage | null> {
@@ -115,7 +190,9 @@ export class FacebookPageRepository extends TenantRepository {
       where: { id, archivedAt: null },
       data: toUpdateData(input),
     });
-    return updated.count === 1 ? this.findById(id) : null;
+    if (updated.count !== 1) return null;
+    const row = await this.db.facebookPage.findFirst({ where: { id } });
+    return row ? assertTenantRow(row, this.ctx, 'FacebookPage') : null;
   }
 
   async updateForConnection(metaConnectionId: string, input: UpdateFacebookPageInput): Promise<number> {
@@ -135,6 +212,26 @@ export class FacebookPageRepository extends TenantRepository {
     const row = await this.db.facebookPage.findFirst({ where: { id } });
     return row ? assertTenantRow(row, this.ctx, 'FacebookPage') : null;
   }
+}
+
+export function buildFacebookPageWhere(q: FacebookPageListQuery): Prisma.FacebookPageWhereInput {
+  return {
+    ...(q.cursor ? { id: { gt: q.cursor } } : {}),
+    ...(q.status ? { status: q.status } : {}),
+    ...(q.ids ? { id: { in: q.ids, ...(q.cursor ? { gt: q.cursor } : {}) } } : {}),
+    ...(q.groupId ? { groupMembers: { some: { pageGroupId: q.groupId } } } : {}),
+    ...(q.tagId ? { tagLinks: { some: { pageTagId: q.tagId } } } : {}),
+    ...(q.brandId ? { brandId: q.brandId } : {}),
+    ...(q.q
+      ? {
+          OR: [
+            { name: { contains: q.q, mode: 'insensitive' } },
+            { providerPageId: { contains: q.q, mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+    archivedAt: null,
+  };
 }
 
 function toUpdateData(input: UpdateFacebookPageInput): Prisma.FacebookPageUpdateManyMutationInput {
