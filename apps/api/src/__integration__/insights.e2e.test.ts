@@ -297,6 +297,20 @@ describe('INSIGHTS-01 API integration', () => {
     expect(second.statusCode).toBe(409);
     expect(second.json<{ error: { code: string } }>().error.code).toBe('SYNC_TOO_SOON');
     expect(await sys.insightSyncRun.count({ where: { organizationId: orgA, facebookPageId: page1 } })).toBe(1);
+
+    await sys.insightSyncRun.update({
+      where: { id: runId },
+      data: { startedAt: new Date(Date.now() - 6 * 60_000) },
+    });
+    await sys.jobOutbox.delete({ where: { id: outbox.id } });
+    const afterCooldown = await app.inject({
+      method: 'POST',
+      url: '/api/v1/insights/sync',
+      headers: authHeaders(manager),
+      payload: { page_ids: [page1], since: '2026-11-01', until: '2026-11-03' },
+    });
+    expect(afterCooldown.statusCode).toBe(201);
+    expect(await sys.insightSyncRun.count({ where: { organizationId: orgA, facebookPageId: page1 } })).toBe(2);
   });
 
   it('manual sync enforces role, grant, 90-day range and cross-tenant hiding', async () => {
