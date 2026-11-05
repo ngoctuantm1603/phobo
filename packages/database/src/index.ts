@@ -21,6 +21,9 @@ export type {
   FacebookPageStatus,
   PageGrant,
   PageGrantPermission,
+  MediaAsset,
+  MediaKind,
+  MediaStatus,
 } from '@prisma/client';
 export { getBasePrisma, disconnectPrisma } from './client.js';
 export {

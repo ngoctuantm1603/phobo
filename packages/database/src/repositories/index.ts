@@ -41,3 +41,9 @@ export { FacebookPageRepository } from './facebook-page.repository.js';
 export type { CreateFacebookPageInput, FacebookPageListQuery } from './facebook-page.repository.js';
 export { PageGrantRepository } from './page-grant.repository.js';
 export type { ReplacePageGrantInput } from './page-grant.repository.js';
+export { MediaAssetRepository, MediaAssetSystemRepository } from './media-asset.repository.js';
+export type {
+  CreateMediaAssetInput,
+  MediaAssetListQuery,
+  MediaReadyInput,
+} from './media-asset.repository.js';

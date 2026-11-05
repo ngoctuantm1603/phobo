@@ -62,6 +62,21 @@ enum PageGrantPermission {
   @@map("page_grant_permission")
 }
 
+enum MediaKind {
+  image
+  video
+
+  @@map("media_kind")
+}
+
+enum MediaStatus {
+  processing
+  ready
+  invalid
+
+  @@map("media_status")
+}
+
 enum ActorType {
   user
   system
@@ -119,6 +134,7 @@ model Organization {
   metaConnections MetaConnection[]
   facebookPages   FacebookPage[]
   pageGrants      PageGrant[]
+  mediaAssets     MediaAsset[]
 
   @@map("organizations")
 }
@@ -208,6 +224,7 @@ model User {
 
   memberships Membership[]
   sessions    Session[]
+  mediaAssets MediaAsset[] @relation("MediaUploadedBy")
 
   @@map("users")
 }
@@ -285,6 +302,35 @@ model Invitation {
 
   @@index([organizationId, email])
   @@map("invitations")
+}
+
+model MediaAsset {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  uploadedBy     String      @map("uploaded_by") @db.Uuid
+  kind           MediaKind
+  storageKey     String      @map("storage_key")
+  originalName   String      @map("original_name")
+  mime           String
+  sizeBytes      BigInt      @map("size_bytes")
+  sha256         String
+  width          Int?
+  height         Int?
+  durationMs     Int?        @map("duration_ms")
+  thumbnailKey   String?     @map("thumbnail_key")
+  probe          Json        @default("{}")
+  status         MediaStatus @default(processing)
+  deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedByUser User         @relation("MediaUploadedBy", fields: [uploadedBy], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, sha256])
+  @@unique([id, organizationId])
+  @@index([organizationId, status, id])
+  @@index([uploadedBy])
+  @@map("media_assets")
 }
 
 /// Append-only. Role DB của app không có UPDATE/DELETE (ARCHITECTURE-v0.2 §8).
