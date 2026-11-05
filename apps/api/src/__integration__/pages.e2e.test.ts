@@ -450,6 +450,90 @@ describe('RBAC-01 pages e2e', () => {
           where: { organizationId: orgA, type: 'page.capability_changed', aggregateId: page1 },
         }),
       ).toBe(firstCount);
+
+      await sys.metaConnection.update({
+        where: { id: page.metaConnectionId },
+        data: { status: 'active', lastError: null },
+      });
+      await sys.facebookPage.update({ where: { id: page1 }, data: { status: 'active' } });
+      fake.failNext('checkCapabilities', 'PERMISSION');
+      fake.failNext('checkCapabilities', 'PERMISSION');
+      const [parallelA, parallelB] = await Promise.all([
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/pages/' + page1 + '/recheck-capabilities',
+          headers: authHeaders(admin),
+        }),
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/pages/' + page1 + '/recheck-capabilities',
+          headers: authHeaders(admin),
+        }),
+      ]);
+      expect([parallelA.statusCode, parallelB.statusCode]).toEqual([502, 502]);
+      expect(
+        await sys.domainEvent.count({
+          where: {
+            organizationId: orgA,
+            type: 'connection.needs_reconnect',
+            aggregateId: page.metaConnectionId,
+          },
+        }),
+      ).toBe(firstCount + 1);
+    } finally {
+      reveal.mockRestore();
+    }
+  });
+
+  it('recheck 190/PERMISSION đánh dấu reconnect đúng trạng thái và chỉ emit event một lần', async () => {
+    const admin = await login(emails.admin);
+    const fake = app.get(META_ADAPTER) as FakeMetaAdapter;
+    const page = await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } });
+    const reveal = vi.spyOn(SecretsService.prototype, 'reveal').mockResolvedValue('fake-recheck-token');
+    try {
+      await sys.metaConnection.update({
+        where: { id: page.metaConnectionId },
+        data: { status: 'active', lastError: null },
+      });
+      await sys.facebookPage.update({ where: { id: page1 }, data: { status: 'active' } });
+      fake.failNext('checkCapabilities', 'PERMISSION', undefined, 190);
+      const expired = await app.inject({
+        method: 'POST',
+        url: '/api/v1/pages/' + page1 + '/recheck-capabilities',
+        headers: authHeaders(admin),
+      });
+      expect(expired.statusCode).toBe(502);
+      expect((await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } })).status).toBe('disconnected');
+      expect((await sys.metaConnection.findUniqueOrThrow({ where: { id: page.metaConnectionId } })).status).toBe(
+        'needs_reconnect',
+      );
+      const firstCount = await sys.domainEvent.count({
+        where: {
+          organizationId: orgA,
+          type: 'connection.needs_reconnect',
+          aggregateId: page.metaConnectionId,
+        },
+      });
+      expect(firstCount).toBe(1);
+
+      await sys.facebookPage.update({ where: { id: page1 }, data: { status: 'active' } });
+      fake.failNext('checkCapabilities', 'PERMISSION');
+      const denied = await app.inject({
+        method: 'POST',
+        url: '/api/v1/pages/' + page1 + '/recheck-capabilities',
+        headers: authHeaders(admin),
+      });
+      expect(denied.statusCode).toBe(502);
+      expect((await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } })).status).toBe('limited');
+      expect(
+        await sys.domainEvent.count({
+          where: {
+            organizationId: orgA,
+            type: 'connection.needs_reconnect',
+            aggregateId: page.metaConnectionId,
+          },
+        }),
+      ).toBe(firstCount);
     } finally {
       reveal.mockRestore();
     }

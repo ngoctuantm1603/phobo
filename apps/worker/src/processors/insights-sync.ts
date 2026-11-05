@@ -1,16 +1,14 @@
 import {
-  DomainEventRepository,
-  FacebookPageRepository,
   FeatureFlagRepository,
   InsightSyncRunRepository,
   JobOutboxRepository,
-  MetaConnectionRepository,
   PageMetricSnapshotRepository,
   withTenantTx,
 } from '@phobo/database';
 import { MetaApiError, type InternalMetric, type MetricPoint } from '@phobo/meta-adapter';
 import { tenantContext } from '@phobo/shared';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
+import { markConnectionNeedsReconnect } from '../meta-connection.js';
 import type { ProcessorContext } from './registry.js';
 import { scheduleInsightsDaily } from '../cron/insights-daily.js';
 
@@ -160,17 +158,11 @@ export async function processInsightsSync(job: OutboxJob, ctx: ProcessorContext)
         error: errorClass,
       });
       if (errorClass === 'PERMISSION') {
-        await new FacebookPageRepository(org, tx).update(page.id, { status: 'limited' });
-        await new MetaConnectionRepository(org, tx).setStatus(page.metaConnectionId, 'needs_reconnect');
-        await new DomainEventRepository(org, tx).append(
-          {
-            type: 'connection.needs_reconnect',
-            aggregateType: 'meta_connection',
-            aggregateId: page.metaConnectionId,
-            payload: {},
-          },
-          ['notify'],
-        );
+        await markConnectionNeedsReconnect(org, tx, page.metaConnectionId, {
+          pageId: page.id,
+          pageStatus: error instanceof MetaApiError && error.code === 190 ? 'disconnected' : 'limited',
+          lastError: error instanceof MetaApiError && error.code === 190 ? 'token_190' : 'permission',
+        });
       } else if ((errorClass === 'NOT_SENT' || errorClass === 'SENT_UNKNOWN') && input.attempt < 3) {
         const delay = BACKOFF_MS[input.attempt] ?? BACKOFF_MS[2]!;
         await new JobOutboxRepository(org, tx).enqueue({

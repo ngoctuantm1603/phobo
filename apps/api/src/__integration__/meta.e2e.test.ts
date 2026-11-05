@@ -2,9 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashPassword } from '@phobo/auth';
 import { createSystemClient, disconnectPrisma } from '@phobo/database';
 import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
-import type { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
+import { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
 import { systemContext } from '@phobo/shared';
-import { createApp } from '../app.js';
+import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { AppModule } from '../app.module.js';
+import { HttpExceptionFilter } from '../common/http-exception.filter.js';
 import { META_ADAPTER } from '../meta/meta.tokens.js';
 
 const sys = createSystemClient(systemContext('meta-e2e-setup'));
@@ -12,7 +17,7 @@ const stamp = Date.now();
 const password = 'META-01-Strong-Password!';
 const emailA = 'meta-admin-a-' + stamp + '@test.local';
 const emailB = 'meta-admin-b-' + stamp + '@test.local';
-let app: Awaited<ReturnType<typeof createApp>>;
+let app: NestFastifyApplication;
 let fake: FakeMetaAdapter;
 let orgA = '';
 let orgB = '';
@@ -21,9 +26,17 @@ let userB = '';
 let connectionId = '';
 
 beforeAll(async () => {
-  app = await createApp();
+  fake = new FakeMetaAdapter();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(META_ADAPTER)
+    .useValue(fake)
+    .compile();
+  app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+  await app.register(cookie);
+  await app.register(multipart, { limits: { files: 1, fileSize: 1024 * 1024 * 1024 } });
+  app.setGlobalPrefix('api/v1');
+  app.useGlobalFilters(new HttpExceptionFilter());
   await app.init();
-  fake = app.get(META_ADAPTER) as FakeMetaAdapter;
   fake.addPage({
     id: 'provider-page-1-' + stamp,
     name: 'Meta Page 1',
@@ -95,7 +108,16 @@ describe('META-01 OAuth/connect/pages e2e', () => {
       url: '/api/v1/meta/connect/callback?code=fake-code&state=wrong-state-value-1234567890',
       headers: { cookie: 'phobo_oauth_state=' + state },
     });
-    expect(bad.statusCode).toBe(400);
+    expect(bad.statusCode).toBe(302);
+    expect(bad.headers.location).toContain('/meta/connections?error=VALIDATION');
+
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/api/v1/meta/connect/callback?error=access_denied&state=' + encodeURIComponent(state ?? ''),
+      headers: { cookie: 'phobo_oauth_state=' + state },
+    });
+    expect(denied.statusCode).toBe(302);
+    expect(denied.headers.location).toContain('/meta/connections?error=access_denied');
 
     const callback = await app.inject({
       method: 'GET',
@@ -125,7 +147,8 @@ describe('META-01 OAuth/connect/pages e2e', () => {
       url: '/api/v1/meta/connect/callback?code=fake-code&state=' + encodeURIComponent(state ?? ''),
       headers: { cookie: 'phobo_oauth_state=' + state },
     });
-    expect(replay.statusCode).toBe(400);
+    expect(replay.statusCode).toBe(302);
+    expect(replay.headers.location).toContain('/meta/connections?error=VALIDATION');
   });
 
   it('available-pages cache 3 phút, không lộ token, cross-tenant 404', async () => {
@@ -216,6 +239,20 @@ describe('META-01 OAuth/connect/pages e2e', () => {
     expect(after.every((page) => page.status === 'disconnected')).toBe(true);
   });
 
+  it('import cap 20 page/request trả 422 trước khi gọi Meta', async () => {
+    const auth = await login(emailA, 'meta-a-' + stamp);
+    const before = fake.callCount('listManagedPages');
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/meta/connections/' + connectionId + '/import-pages',
+      headers: authHeaders(auth),
+      payload: { page_ids: Array.from({ length: 21 }, (_, index) => `provider-over-cap-${index}`) },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(response.json<{ error: { code: string } }>().error.code).toBe('VALIDATION');
+    expect(fake.callCount('listManagedPages')).toBe(before);
+  });
+
   it('reconnect rồi refresh gặp code 190 → needs_reconnect + đúng 1 event', async () => {
     const auth = await login(emailA, 'meta-a-' + stamp);
     const start = await app.inject({
@@ -254,6 +291,23 @@ describe('META-01 OAuth/connect/pages e2e', () => {
     expect(await sys.metaConnection.findUniqueOrThrow({ where: { id: connectionId } })).toMatchObject({
       status: 'needs_reconnect',
     });
+    expect(
+      await sys.domainEvent.count({
+        where: {
+          organizationId: orgA,
+          type: 'connection.needs_reconnect',
+          aggregateId: connectionId,
+        },
+      }),
+    ).toBe(1);
+
+    fake.failNext('checkCapabilities', 'PERMISSION');
+    const repeated = await app.inject({
+      method: 'POST',
+      url: '/api/v1/meta/connections/' + connectionId + '/refresh-capabilities',
+      headers: authHeaders(auth),
+    });
+    expect(repeated.statusCode).toBe(200);
     expect(
       await sys.domainEvent.count({
         where: {
