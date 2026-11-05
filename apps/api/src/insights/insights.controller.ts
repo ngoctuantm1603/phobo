@@ -140,7 +140,10 @@ function parseMetrics(raw: unknown): InsightMetric[] {
 }
 
 function parseUuidList(raw: unknown, field: string): string[] | undefined {
-  const values = toStringList(raw).flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
+  const values = toStringList(raw)
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter(Boolean);
   if (!values.length) return undefined;
   if (values.length > 200) throw validation(`${field} vượt giới hạn 200`);
   return [...new Set(values.map((value) => parse(uuid, value)))];

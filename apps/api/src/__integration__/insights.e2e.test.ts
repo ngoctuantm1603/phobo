@@ -149,7 +149,11 @@ describe('INSIGHTS-01 API integration', () => {
       `/api/v1/insights/pages?page_ids=${page1},${page2},${pageB}` +
       '&metric[]=post_engagements&from=2026-10-31&to=2026-11-03';
 
-    const day = await app.inject({ method: 'GET', url: base + '&granularity=day', headers: { cookie: viewer.cookies } });
+    const day = await app.inject({
+      method: 'GET',
+      url: base + '&granularity=day',
+      headers: { cookie: viewer.cookies },
+    });
     expect(day.statusCode).toBe(200);
     const dayPages = day.json<PagesResponse>().pages;
     expect(dayPages).toHaveLength(1);
@@ -166,14 +170,22 @@ describe('INSIGHTS-01 API integration', () => {
       { date: '2026-11-03', value: 40 },
     ]);
 
-    const week = await app.inject({ method: 'GET', url: base + '&granularity=week', headers: { cookie: viewer.cookies } });
+    const week = await app.inject({
+      method: 'GET',
+      url: base + '&granularity=week',
+      headers: { cookie: viewer.cookies },
+    });
     expect(week.statusCode).toBe(200);
     expect(week.json<PagesResponse>().pages[0]?.series.post_engagements).toEqual([
       { date: '2026-10-26', value: 30 },
       { date: '2026-11-02', value: 70 },
     ]);
 
-    const month = await app.inject({ method: 'GET', url: base + '&granularity=month', headers: { cookie: viewer.cookies } });
+    const month = await app.inject({
+      method: 'GET',
+      url: base + '&granularity=month',
+      headers: { cookie: viewer.cookies },
+    });
     expect(month.statusCode).toBe(200);
     expect(month.json<PagesResponse>().pages[0]?.series.post_engagements).toEqual([
       { date: '2026-10-01', value: 10 },
@@ -296,11 +308,13 @@ describe('INSIGHTS-01 API integration', () => {
     });
     expect(second.statusCode).toBe(409);
     expect(second.json<{ error: { code: string } }>().error.code).toBe('SYNC_TOO_SOON');
-    expect(await sys.insightSyncRun.count({ where: { organizationId: orgA, facebookPageId: page1 } })).toBe(1);
+    expect(await sys.insightSyncRun.count({ where: { organizationId: orgA, facebookPageId: page1 } })).toBe(
+      1,
+    );
 
-    await sys.insightSyncRun.update({
-      where: { id: runId },
-      data: { startedAt: new Date(Date.now() - 6 * 60_000) },
+    await sys.idempotencyKey.updateMany({
+      where: { organizationId: orgA, scope: 'insights.sync.rate', key: page1 },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
     });
     await sys.jobOutbox.delete({ where: { id: outbox.id } });
     const afterCooldown = await app.inject({
@@ -310,11 +324,42 @@ describe('INSIGHTS-01 API integration', () => {
       payload: { page_ids: [page1], since: '2026-11-01', until: '2026-11-03' },
     });
     expect(afterCooldown.statusCode).toBe(201);
-    expect(await sys.insightSyncRun.count({ where: { organizationId: orgA, facebookPageId: page1 } })).toBe(2);
+    expect(await sys.insightSyncRun.count({ where: { organizationId: orgA, facebookPageId: page1 } })).toBe(
+      2,
+    );
+
+    await sys.idempotencyKey.updateMany({
+      where: { organizationId: orgA, scope: 'insights.sync.rate', key: page1 },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+    await sys.jobOutbox.deleteMany({
+      where: { organizationId: orgA, kind: 'insights_sync', aggregateId: page1 },
+    });
+    const [racingA, racingB] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/insights/sync',
+        headers: authHeaders(manager),
+        payload: { page_ids: [page1], since: '2026-11-01', until: '2026-11-03' },
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/insights/sync',
+        headers: authHeaders(manager),
+        payload: { page_ids: [page1], since: '2026-11-01', until: '2026-11-03' },
+      }),
+    ]);
+    expect([racingA.statusCode, racingB.statusCode].sort()).toEqual([201, 409]);
+    expect(await sys.insightSyncRun.count({ where: { organizationId: orgA, facebookPageId: page1 } })).toBe(
+      3,
+    );
   });
 
   it('manual sync enforces role, grant, 90-day range and cross-tenant hiding', async () => {
-    const [viewer, manager] = await Promise.all([login(emails.viewer, orgSlugA), login(emails.manager, orgSlugA)]);
+    const [viewer, manager] = await Promise.all([
+      login(emails.viewer, orgSlugA),
+      login(emails.manager, orgSlugA),
+    ]);
     const viewerDenied = await app.inject({
       method: 'POST',
       url: '/api/v1/insights/sync',
@@ -349,7 +394,10 @@ describe('INSIGHTS-01 API integration', () => {
   });
 
   it('sync-runs is page-grant scoped and cross-tenant safe', async () => {
-    const [viewer, manager] = await Promise.all([login(emails.viewer, orgSlugA), login(emails.manager, orgSlugA)]);
+    const [viewer, manager] = await Promise.all([
+      login(emails.viewer, orgSlugA),
+      login(emails.manager, orgSlugA),
+    ]);
     const visible = await app.inject({
       method: 'GET',
       url: `/api/v1/insights/sync-runs?page_id=${page1}`,

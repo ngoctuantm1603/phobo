@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   FacebookPageRepository,
+  IdempotencyKeyRepository,
   InsightSyncRunRepository,
   JobOutboxRepository,
   PageGrantRepository,
@@ -51,6 +53,7 @@ const SYNC_COOLDOWN_MS = 5 * 60_000;
 const MAX_SYNC_DAYS = 90;
 const MAX_EXPORT_PAGES = 50;
 const MAX_EXPORT_DAYS = 366;
+const SYNC_RATE_SCOPE = 'insights.sync.rate';
 
 @Injectable()
 export class InsightsService {
@@ -61,7 +64,12 @@ export class InsightsService {
     const pages = await this.selectPages(ctx, actor, query, 'view');
     const repo = new PageMetricSnapshotRepository(ctx);
     const [rows, lifetime] = await Promise.all([
-      repo.series(pages.map((page) => page.id), query.metrics, range.from, range.to),
+      repo.series(
+        pages.map((page) => page.id),
+        query.metrics,
+        range.from,
+        range.to,
+      ),
       repo.latestLifetime(pages.map((page) => page.id)),
     ]);
     const followers = new Map(
@@ -134,7 +142,12 @@ export class InsightsService {
 
     const repo = new PageMetricSnapshotRepository(ctx);
     const [rows, lifetime] = await Promise.all([
-      repo.series(pages.map((page) => page.id), query.metrics, range.from, range.to),
+      repo.series(
+        pages.map((page) => page.id),
+        query.metrics,
+        range.from,
+        range.to,
+      ),
       repo.latestLifetime(pages.map((page) => page.id)),
     ]);
     const followers = new Map(
@@ -212,17 +225,36 @@ export class InsightsService {
     const runIds = await withTenantTx(ctx, async (tx) => {
       const runs = new InsightSyncRunRepository(ctx, tx);
       const outbox = new JobOutboxRepository(ctx, tx);
-      const cutoff = new Date(now.getTime() - SYNC_COOLDOWN_MS);
+      const rateKeys = new IdempotencyKeyRepository(ctx, tx);
       const createdIds: string[] = [];
-      for (const page of pages) {
-        const latest = (await runs.list({ pageId: page.id, limit: 1 })).data[0];
-        if (latest && latest.startedAt > cutoff) {
-          throw new AppError('SYNC_TOO_SOON' as never, 'Page vừa được yêu cầu sync trong 5 phút gần đây', 409, {
-            pageId: page.id,
-            retryAt: new Date(latest.startedAt.getTime() + SYNC_COOLDOWN_MS).toISOString(),
-          });
+      const orderedPages = [...pages].sort((a, b) => a.id.localeCompare(b.id));
+      for (const page of orderedPages) {
+        const reservation = await rateKeys.reserve({
+          scope: SYNC_RATE_SCOPE,
+          key: page.id,
+          requestHash: syncRateHash(page.id),
+          now,
+          expiresAt: new Date(now.getTime() + SYNC_COOLDOWN_MS),
+        });
+        if (!reservation.created) {
+          throw new AppError(
+            'SYNC_TOO_SOON' as never,
+            'Page vừa được yêu cầu sync trong 5 phút gần đây',
+            409,
+            {
+              pageId: page.id,
+              retryAt: reservation.record.expiresAt.toISOString(),
+            },
+          );
         }
-        const run = await runs.create({ facebookPageId: page.id, rangeStart: since, rangeEnd: until, startedAt: now });
+      }
+      for (const page of orderedPages) {
+        const run = await runs.create({
+          facebookPageId: page.id,
+          rangeStart: since,
+          rangeEnd: until,
+          startedAt: now,
+        });
         await outbox.enqueue({
           kind: 'insights_sync',
           aggregateId: page.id,
@@ -344,11 +376,8 @@ function buildSeriesForPage(
   pageId: string,
   metrics: InsightMetric[],
   granularity: Granularity,
-): Record<InsightMetric, Array<{ date: string; value: number }>> {
-  const result = Object.fromEntries(metrics.map((metric) => [metric, []])) as Record<
-    InsightMetric,
-    Array<{ date: string; value: number }>
-  >;
+): Partial<Record<InsightMetric, Array<{ date: string; value: number }>>> {
+  const result: Partial<Record<InsightMetric, Array<{ date: string; value: number }>>> = {};
   const buckets = new Map<string, number>();
   for (const row of rows) {
     if (row.facebookPageId !== pageId || !metrics.includes(row.metric as InsightMetric)) continue;
@@ -371,9 +400,10 @@ function buildTotalsForPage(
   pageId: string,
   metrics: InsightMetric[],
 ): Record<InsightMetric, number> {
-  return Object.fromEntries(
-    metrics.map((metric) => [metric, sumRows(rows, pageId, metric) ?? 0]),
-  ) as Record<InsightMetric, number>;
+  return Object.fromEntries(metrics.map((metric) => [metric, sumRows(rows, pageId, metric) ?? 0])) as Record<
+    InsightMetric,
+    number
+  >;
 }
 
 function sumRows(
@@ -435,6 +465,10 @@ function metricNumber(value: bigint): number {
     throw new AppError(ErrorCodes.INTERNAL, 'Metric vượt giới hạn số an toàn', 500);
   }
   return number;
+}
+
+function syncRateHash(pageId: string): string {
+  return createHash('sha256').update(`manual-insights-sync:${pageId}`, 'utf8').digest('hex');
 }
 
 function forbidden(action: 'insights.view' | 'insights.export'): AppError {
