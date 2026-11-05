@@ -1,14 +1,14 @@
 import { hostname } from 'node:os';
 import { Redis } from 'ioredis';
 import pino from 'pino';
-import { baseEnvSchema, parseEnv, PINO_REDACT_PATHS } from '@phobo/shared';
+import { baseEnvSchema, loggerOptions, parseEnv } from '@phobo/shared';
 import { disconnectPrisma, pingDatabase } from '@phobo/database';
 import { beat, HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
 
 const env = parseEnv(baseEnvSchema, process.env);
-const log = pino({ level: env.LOG_LEVEL, redact: { paths: PINO_REDACT_PATHS, censor: '***' } });
 const workerId = `${hostname()}-${process.pid}`;
 const version = process.env.PHOBO_VERSION ?? '0.0.1';
+const log = pino(loggerOptions({ service: 'worker', version, level: env.LOG_LEVEL }));
 
 const redis = env.REDIS_URL ? new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1 }) : null;
 redis?.on('error', (e) => log.warn({ err: e.message }, 'redis error'));

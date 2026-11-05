@@ -30,6 +30,26 @@ const prismaClientRestriction = {
   ],
 };
 
+const databaseToolingRestriction = {
+  paths: [
+    {
+      name: '@phobo/database/testing',
+      message: 'Code nghiệp vụ không được import database testing helpers.',
+    },
+  ],
+  patterns: [
+    {
+      group: [
+        '@phobo/database/*tooling*',
+        '@phobo/database/tooling/**',
+        '**/packages/database/src/tooling/**',
+        '**/database/src/tooling/**',
+      ],
+      message: 'Code nghiệp vụ không được import database tooling.',
+    },
+  ],
+};
+
 export default tseslint.config(
   {
     ignores: ['**/dist/**', '**/node_modules/**', '**/.turbo/**', '**/coverage/**', 'pnpm-lock.yaml'],
@@ -47,10 +67,22 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': 'error',
     },
   },
+  // Product code không dùng console; CLI tooling/seed được phép ghi trực tiếp ra terminal.
+  {
+    files: ['apps/**/*.{ts,tsx}', 'packages/**/*.{ts,tsx}'],
+    ignores: ['packages/database/src/tooling/**', 'packages/database/src/seed.ts'],
+    rules: { 'no-console': 'error' },
+  },
   // Chỉ packages/database được import Prisma client.
   {
     files: ['apps/**/*.{ts,tsx}', 'packages/!(database)/**/*.{ts,tsx}'],
     rules: { 'no-restricted-imports': ['error', prismaClientRestriction] },
+  },
+  // Product code không được phụ thuộc test/tooling helpers; integration tests được phép dùng test helpers.
+  {
+    files: ['apps/**/*.{ts,tsx}', 'packages/!(database)/**/*.{ts,tsx}'],
+    ignores: ['apps/api/src/__integration__/**'],
+    rules: { 'no-restricted-imports': ['error', databaseToolingRestriction] },
   },
   // no-restricted-syntax: ESLint thay cả config khi block sau cùng rule, nên 3 block dưới KHÔNG được chồng file.
   // (a) Mặc định: cấm raw query (ARCHITECTURE §1.5) và cấm literal facebook.com (§1.2).
@@ -72,7 +104,7 @@ export default tseslint.config(
   // API chỉ được chạm audit repository trong module audit; worker được phép dùng AuditWriter low-level.
   {
     files: ['apps/api/src/**/*.{ts,tsx}'],
-    ignores: ['apps/api/src/audit/**'],
+    ignores: ['apps/api/src/audit/**', 'apps/api/src/__integration__/**'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -80,6 +112,7 @@ export default tseslint.config(
           ...prismaClientRestriction,
           paths: [
             ...prismaClientRestriction.paths,
+            ...databaseToolingRestriction.paths,
             {
               name: '@phobo/database',
               importNames: ['AuditLogRepository', 'AuditLogSystemRepository'],
@@ -88,6 +121,7 @@ export default tseslint.config(
           ],
           patterns: [
             ...prismaClientRestriction.patterns,
+            ...databaseToolingRestriction.patterns,
             {
               group: ['**/audit-log.repository.*', '**/repositories/audit-log.repository.*'],
               message: 'apps/api ngoài module audit không được import audit-log.repository trực tiếp.',
@@ -108,10 +142,12 @@ export default tseslint.config(
           ...prismaClientRestriction,
           paths: [
             ...prismaClientRestriction.paths,
+            ...databaseToolingRestriction.paths,
             { name: '@phobo/database', message: 'apps/web chỉ gọi /api/v1 (API-BOUNDARIES §4).' },
             { name: '@phobo/meta-adapter', message: 'apps/web không được gọi Meta (API-BOUNDARIES §4).' },
             { name: '@phobo/storage', message: 'apps/web không truy cập storage trực tiếp.' },
           ],
+          patterns: [...prismaClientRestriction.patterns, ...databaseToolingRestriction.patterns],
         },
       ],
     },
@@ -126,8 +162,10 @@ export default tseslint.config(
           ...prismaClientRestriction,
           paths: [
             ...prismaClientRestriction.paths,
+            ...databaseToolingRestriction.paths,
             { name: '@phobo/database', message: 'Package này không được import database (ARCHITECTURE §3).' },
           ],
+          patterns: [...prismaClientRestriction.patterns, ...databaseToolingRestriction.patterns],
         },
       ],
     },

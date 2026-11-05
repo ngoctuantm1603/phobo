@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  fastify: 5.11.3
+
 importers:
   .:
     devDependencies:
@@ -62,8 +65,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       fastify:
-        specifier: ^5.2.0
-        version: 5.12.8
+        specifier: 5.11.3
+        version: 5.11.3
       ioredis:
         specifier: ^5.4.2
         version: 5.11.1

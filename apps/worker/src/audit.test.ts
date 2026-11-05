@@ -8,7 +8,7 @@ describe('AuditWriter', () => {
     try {
       await new AuditWriter().record('org-a', 'flag.update', {
         targetId: 'flag-a',
-        payload: { key: 'feature.a', enabled: true, password: 'x' },
+        payload: { key: 'feature.a', scope: 'global', from: false, to: true, password: 'x' },
         requestId: 'worker-rid',
       });
       expect(append).toHaveBeenCalledWith(
@@ -17,7 +17,7 @@ describe('AuditWriter', () => {
           actorType: 'worker',
           targetType: 'feature_flag',
           targetId: 'flag-a',
-          payload: { key: 'feature.a', enabled: true, _rid: 'worker-rid' },
+          payload: { key: 'feature.a', scope: 'global', from: false, to: true, _rid: 'worker-rid' },
         }),
       );
     } finally {

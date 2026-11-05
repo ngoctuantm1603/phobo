@@ -18,7 +18,7 @@ export const AUDIT_ACTIONS = {
   'invitation.accept': { targetType: 'invitation', keys: ['email', 'email_masked', 'role'] },
   'secret.reveal': { targetType: 'secret', keys: ['capability', 'resource'] },
   'page.grant.update': { targetType: 'facebook_page', keys: ['pageId', 'changes'] },
-  'flag.update': { targetType: 'feature_flag', keys: ['key', 'enabled'] },
+  'flag.update': { targetType: 'feature_flag', keys: ['key', 'scope', 'from', 'to'] },
   'meta.connect': { targetType: 'meta_connection', keys: ['providerUserId', 'scopes'] },
   'meta.revoke': { targetType: 'meta_connection', keys: ['connectionId'] },
   'page.import': { targetType: 'facebook_page', keys: ['pageId', 'providerPageId'] },

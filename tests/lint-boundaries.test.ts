@@ -64,4 +64,27 @@ describe('lint boundaries', () => {
     );
     expect(allowed.some((m) => m.startsWith('no-restricted-imports'))).toBe(false);
   });
+  it('apps không được import database testing/tooling', async () => {
+    const testing = await lintAt(
+      'apps/api/src/testing-leak.ts',
+      "import { deleteTestUsers } from '@phobo/database/testing';\nexport const x = deleteTestUsers;\n",
+    );
+    expect(testing.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
+    const tooling = await lintAt(
+      'apps/worker/src/tooling-leak.ts',
+      "import { rotateSecrets } from '../../../packages/database/src/tooling/rotate-secrets.js';\nexport const x = rotateSecrets;\n",
+    );
+    expect(tooling.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
+    const siblingTooling = await lintAt(
+      'packages/shared/src/tooling-leak.ts',
+      "import { claimOutboxBatch } from '../../database/src/tooling/claim.js';\nexport const x = claimOutboxBatch;\n",
+    );
+    expect(siblingTooling.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
+  });
+  it('console bị cấm trong product code nhưng database tooling được phép', async () => {
+    const app = await lintAt('apps/api/src/console.ts', "console.log('x');\n");
+    expect(app.some((m) => m.startsWith('no-console'))).toBe(true);
+    const tooling = await lintAt('packages/database/src/tooling/console.ts', "console.log('x');\n");
+    expect(tooling.some((m) => m.startsWith('no-console'))).toBe(false);
+  });
 });
