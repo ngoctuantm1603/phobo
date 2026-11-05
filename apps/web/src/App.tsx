@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
+import InsightsScreen from './InsightsScreen';
 
 interface Health {
   status: 'ok' | 'degraded' | 'down';
@@ -32,6 +33,7 @@ export default function App() {
       />
     );
   }
+  if (window.location.pathname === '/insights') return <InsightsScreen />;
   if (window.location.pathname.startsWith('/content/')) {
     return (
       <ContentDetailScreen itemId={decodeURIComponent(window.location.pathname.slice('/content/'.length))} />
@@ -178,6 +180,9 @@ export default function App() {
         </a>
         <a className="underline" href="/campaigns">
           Campaigns
+        </a>
+        <a className="underline" href="/insights">
+          Insights
         </a>
         <a className="underline" href="/notifications">
           Thông báo

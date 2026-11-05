@@ -9,12 +9,14 @@ import { OutboxDispatcher } from './dispatcher/dispatcher.js';
 import { beat, HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
 import { checkMediaDisk, processMediaJob } from './processors/media-process.js';
 import { processPublish } from './processors/publish.js';
+import { processInsightsSync } from './processors/insights-sync.js';
 import { processReconcile } from './processors/reconcile.js';
 import { runMaintenance } from './processors/maintenance.js';
 import { processNotifyDeliveries, scheduleNotifyConsumer } from './processors/notify.js';
 import { registerProcessor, scheduleMaintenance, startRegisteredProcessors } from './processors/registry.js';
 import { WorkerSecrets } from './secrets.js';
 import { startPublicationScheduler } from './scheduler/publications.js';
+import { registerInsightsDailyCron } from './cron/insights-daily.js';
 
 const env = parseEnv(workerEnvSchema, process.env);
 const workerId = hostname() + '-' + process.pid;
@@ -46,6 +48,7 @@ registerProcessor('notify', async (_job, ctx) => {
 });
 registerProcessor('publish', processPublish);
 registerProcessor('reconcile', processReconcile);
+registerProcessor('insights_sync', processInsightsSync);
 
 const dispatcher = new OutboxDispatcher({
   redisUrl: env.REDIS_URL,
@@ -72,6 +75,8 @@ const maintenanceQueue = processors.queues.find((queue) => queue.name === 'maint
 if (maintenanceQueue) await scheduleMaintenance(maintenanceQueue);
 const notifyQueue = processors.queues.find((queue) => queue.name === 'notify');
 if (notifyQueue) await scheduleNotifyConsumer(notifyQueue);
+const insightsQueue = processors.queues.find((queue) => queue.name === 'insights_sync');
+if (insightsQueue) await registerInsightsDailyCron(insightsQueue);
 dispatcher.start();
 const stopPublicationScheduler = startPublicationScheduler(log.child({ component: 'publication-scheduler' }));
 

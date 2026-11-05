@@ -157,6 +157,30 @@ enum SeedCommentStatus {
   @@map("seed_comment_status")
 }
 
+enum InsightMetric {
+  followers_count
+  post_engagements
+  media_views
+  media_views_unique
+
+  @@map("insight_metric")
+}
+
+enum InsightPeriod {
+  day
+  lifetime
+
+  @@map("insight_period")
+}
+
+enum InsightSyncStatus {
+  running
+  ok
+  failed
+
+  @@map("insight_sync_status")
+}
+
 enum ActorType {
   user
   system
@@ -241,6 +265,8 @@ model Organization {
   campaignTargets      CampaignTarget[]
   campaignContents     CampaignContent[]
   campaignGenerations  CampaignGeneration[]
+  pageMetricSnapshots  PageMetricSnapshot[]
+  insightSyncRuns      InsightSyncRun[]
 
   @@map("organizations")
 }
@@ -316,6 +342,8 @@ model FacebookPage {
   contentVariants ContentVariant[]
   publications    Publication[]
   campaignTargets CampaignTarget[]
+  metricSnapshots PageMetricSnapshot[]
+  insightSyncRuns InsightSyncRun[]
 
   @@unique([organizationId, providerPageId])
   @@unique([id, organizationId])
@@ -797,6 +825,46 @@ model PublicationAttempt {
   @@unique([publicationId, attemptNo])
   @@index([organizationId, publicationId, attemptNo])
   @@map("publication_attempts")
+}
+
+model PageMetricSnapshot {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  facebookPageId String        @map("facebook_page_id") @db.Uuid
+  metric         InsightMetric
+  period         InsightPeriod
+  metricDate     DateTime      @map("metric_date") @db.Date
+  value          BigInt
+  fetchedAt      DateTime      @default(now()) @map("fetched_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facebookPage FacebookPage @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([id, organizationId])
+  @@unique([facebookPageId, metric, period, metricDate])
+  @@index([organizationId, facebookPageId, metric, period, metricDate])
+  @@index([organizationId, metric, metricDate])
+  @@map("page_metric_snapshots")
+}
+
+model InsightSyncRun {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  facebookPageId String            @map("facebook_page_id") @db.Uuid
+  rangeStart     DateTime          @map("range_start") @db.Date
+  rangeEnd       DateTime          @map("range_end") @db.Date
+  status         InsightSyncStatus @default(running)
+  error          String?
+  startedAt      DateTime          @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt     DateTime?         @map("finished_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facebookPage FacebookPage @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, facebookPageId, startedAt(sort: Desc)])
+  @@index([organizationId, status, startedAt(sort: Desc)])
+  @@map("insight_sync_runs")
 }
 
 model SeedComment {

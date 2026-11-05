@@ -4,6 +4,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CampaignsModule } from './campaigns/campaigns.module.js';
 import { ContentModule } from './content/content.module.js';
+import { InsightsModule } from './insights/insights.module.js';
 import { MediaModule } from './media/media.module.js';
 import { MetaModule } from './meta/meta.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -20,6 +21,7 @@ import { SecretsModule } from './secrets/secrets.module.js';
     AuthModule,
     CampaignsModule,
     ContentModule,
+    InsightsModule,
     RbacModule,
     OrgModule,
     PagesModule,
