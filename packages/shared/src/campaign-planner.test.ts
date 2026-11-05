@@ -87,4 +87,26 @@ describe('CAMPAIGN-01 deterministic planner', () => {
     expect(plan[0]?.scheduledAtUtc.slice(0, 10)).toBe('2026-11-07');
     expect(plan[1]?.scheduledAtUtc.slice(0, 10)).toBe('2026-11-08');
   });
+
+  it('never schedules a jittered post after endAt or outside the selected local weekday', () => {
+    const input = {
+      campaignId: 'boundary-jitter',
+      targets: [{ pageId: 'p1' }],
+      contents: [{ contentItemId: 'c1' }],
+      settings: {
+        ...settings,
+        jitterMinutes: 30,
+        schedule: {
+          ...settings.schedule,
+          slots: ['23:59'],
+          startAt: '2026-11-07T00:00:00+07:00',
+          endAt: '2026-11-07T23:59:00+07:00',
+          daysOfWeek: [6],
+        },
+      },
+      now: new Date('2026-11-06T00:00:00.000Z'),
+    };
+    expect(planCampaign(input)).toEqual([]);
+    expect(planCampaign(input)).toEqual(planCampaign(input));
+  });
 });
