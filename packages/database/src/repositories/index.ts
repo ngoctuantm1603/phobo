@@ -38,6 +38,8 @@ export type { FlagValue } from './feature-flag.repository.js';
 export { MetaConnectionRepository } from './meta-connection.repository.js';
 export type { CreateMetaConnectionInput } from './meta-connection.repository.js';
 export { FacebookPageRepository } from './facebook-page.repository.js';
+export { PageGroupRepository } from './page-group.repository.js';
+export { PageTagRepository } from './page-tag.repository.js';
 export type {
   CreateFacebookPageInput,
   FacebookPageListQuery,
