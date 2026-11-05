@@ -1,4 +1,4 @@
-﻿CREATE TYPE "notification_kind" AS ENUM ('telegram');
+CREATE TYPE "notification_kind" AS ENUM ('telegram');
 
 CREATE TABLE "notification_channels" (
   "id" UUID NOT NULL DEFAULT uuidv7(),
