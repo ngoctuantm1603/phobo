@@ -4,6 +4,7 @@ import pino from 'pino';
 import { baseEnvSchema, loggerOptions, parseEnv } from '@phobo/shared';
 import { disconnectPrisma, pingDatabase } from '@phobo/database';
 import { beat, HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
+import { checkMediaDisk, processMediaBatch } from './processors/media-process.js';
 
 const env = parseEnv(baseEnvSchema, process.env);
 const workerId = `${hostname()}-${process.pid}`;
@@ -21,11 +22,34 @@ log.info(
 const timer = setInterval(() => {
   if (redis) beat(redis, workerId, version).catch((e) => log.warn({ err: e.message }, 'heartbeat fail'));
 }, HEARTBEAT_INTERVAL_MS);
+// TODO(OUTBOX-01): chuyển polling tối thiểu sang processor registry/dispatcher chính thức.
+let processing = false;
+const mediaTimer = setInterval(() => {
+  if (processing) return;
+  processing = true;
+  void processMediaBatch()
+    .catch((e: unknown) =>
+      log.warn({ err: e instanceof Error ? e.message : String(e) }, 'media process fail'),
+    )
+    .finally(() => {
+      processing = false;
+    });
+}, 10_000);
+const diskTimer = setInterval(() => {
+  void checkMediaDisk().catch((e: unknown) =>
+    log.warn({ err: e instanceof Error ? e.message : String(e) }, 'media disk monitor fail'),
+  );
+}, 60 * 60_000);
+void checkMediaDisk().catch((e: unknown) =>
+  log.warn({ err: e instanceof Error ? e.message : String(e) }, 'media disk monitor fail'),
+);
 if (redis) await beat(redis, workerId, version).catch(() => undefined);
 
 async function shutdown(signal: string) {
   log.info({ signal }, 'worker dừng');
   clearInterval(timer);
+  clearInterval(mediaTimer);
+  clearInterval(diskTimer);
   redis?.disconnect();
   await disconnectPrisma();
   process.exit(0);

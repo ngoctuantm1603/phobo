@@ -22,6 +22,8 @@ export const AUDIT_ACTIONS = {
   'meta.connect': { targetType: 'meta_connection', keys: ['providerUserId', 'scopes'] },
   'meta.revoke': { targetType: 'meta_connection', keys: ['connectionId'] },
   'page.import': { targetType: 'facebook_page', keys: ['pageId', 'providerPageId'] },
+  'media.upload': { targetType: 'media_asset', keys: ['mediaId', 'kind', 'sizeBytes', 'sha256'] },
+  'media.delete': { targetType: 'media_asset', keys: ['mediaId'] },
   'content.submit': { targetType: 'content', keys: ['contentId', 'pageId'] },
   'content.approve': { targetType: 'content', keys: ['contentId', 'pageId'] },
   'content.reject': { targetType: 'content', keys: ['contentId', 'pageId', 'reason'] },

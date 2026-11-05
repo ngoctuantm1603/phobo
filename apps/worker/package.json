@@ -13,6 +13,7 @@
   "dependencies": {
     "@phobo/database": "workspace:*",
     "@phobo/shared": "workspace:*",
+    "@phobo/storage": "workspace:*",
     "ioredis": "^5.4.2",
     "pino": "^9.6.0"
   },
