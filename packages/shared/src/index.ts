@@ -9,3 +9,5 @@ export * from './secrets.js';
 export * from './csv.js';
 export * from './telegram.js';
 export * from './content.js';
+export * from './fingerprint.js';
+export * from './publication-state.js';

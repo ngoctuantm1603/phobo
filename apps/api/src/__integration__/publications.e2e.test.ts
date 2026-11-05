@@ -1,0 +1,354 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { hashPassword } from '@phobo/auth';
+import { createSystemClient, disconnectPrisma } from '@phobo/database';
+import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
+import { publicationFingerprint, systemContext } from '@phobo/shared';
+import { createApp } from '../app.js';
+
+const sys = createSystemClient(systemContext('publish-api-e2e-setup'));
+const stamp = Date.now();
+const password = 'PUBLISH-01-Strong-Password!';
+const orgSlugA = 'publish-api-a-' + stamp;
+const orgSlugB = 'publish-api-b-' + stamp;
+const emailA = 'publish-api-a-' + stamp + '@test.local';
+const emailB = 'publish-api-b-' + stamp + '@test.local';
+let app: Awaited<ReturnType<typeof createApp>>;
+let orgA = '';
+let orgB = '';
+let userA = '';
+let userB = '';
+let pageA = '';
+let hiddenPage = '';
+let contentItem = '';
+let contentVersion = '';
+let contentVariant = '';
+let approval = '';
+let publicationId = '';
+
+beforeAll(async () => {
+  app = await createApp();
+  await app.init();
+  const [organizationA, organizationB] = await Promise.all([
+    sys.organization.create({ data: { name: 'Publish API A', slug: orgSlugA } }),
+    sys.organization.create({ data: { name: 'Publish API B', slug: orgSlugB } }),
+  ]);
+  orgA = organizationA.id;
+  orgB = organizationB.id;
+
+  const [operatorA, operatorB] = await Promise.all([
+    sys.user.create({
+      data: { email: emailA, passwordHash: await hashPassword(password), displayName: 'Publish Operator A' },
+    }),
+    sys.user.create({
+      data: { email: emailB, passwordHash: await hashPassword(password), displayName: 'Publish Operator B' },
+    }),
+  ]);
+  userA = operatorA.id;
+  userB = operatorB.id;
+  const [membershipA] = await Promise.all([
+    sys.membership.create({
+      data: { organizationId: orgA, userId: userA, role: 'operator', acceptedAt: new Date() },
+    }),
+    sys.membership.create({
+      data: { organizationId: orgB, userId: userB, role: 'operator', acceptedAt: new Date() },
+    }),
+  ]);
+
+  const connection = await sys.metaConnection.create({
+    data: {
+      organizationId: orgA,
+      connectedByUserId: userA,
+      providerUserId: 'publish-api-provider-' + stamp,
+      providerAppId: 'test-app',
+      userTokenEnc: 'enc:v1:test',
+    },
+  });
+  const [allowed, hidden] = await Promise.all([
+    sys.facebookPage.create({
+      data: {
+        organizationId: orgA,
+        metaConnectionId: connection.id,
+        providerPageId: 'publish-api-page-' + stamp,
+        name: 'Publish API Page',
+        pageTokenEnc: 'enc:v1:test',
+        status: 'active',
+        capabilities: { canPublish: true },
+      },
+    }),
+    sys.facebookPage.create({
+      data: {
+        organizationId: orgA,
+        metaConnectionId: connection.id,
+        providerPageId: 'publish-api-hidden-' + stamp,
+        name: 'Hidden Publish API Page',
+        pageTokenEnc: 'enc:v1:test',
+        status: 'active',
+        capabilities: { canPublish: true },
+      },
+    }),
+  ]);
+  pageA = allowed.id;
+  hiddenPage = hidden.id;
+  await sys.pageGrant.create({
+    data: {
+      organizationId: orgA,
+      membershipId: membershipA.id,
+      facebookPageId: pageA,
+      permissions: ['view', 'publish'],
+      grantedBy: userA,
+    },
+  });
+
+  const item = await sys.contentItem.create({
+    data: {
+      organizationId: orgA,
+      title: 'Frozen publication content',
+      contentType: 'text',
+      status: 'draft',
+      createdBy: userA,
+    },
+  });
+  contentItem = item.id;
+  const version = await sys.contentVersion.create({
+    data: {
+      organizationId: orgA,
+      contentItemId: contentItem,
+      versionNo: 1,
+      body: '  Frozen   body  ',
+      linkUrl: 'https://example.test/frozen',
+      seedComments: ['seed one'],
+      createdBy: userA,
+    },
+  });
+  contentVersion = version.id;
+  const variant = await sys.contentVariant.create({
+    data: {
+      organizationId: orgA,
+      contentItemId: contentItem,
+      facebookPageId: pageA,
+      bodyOverride: 'Frozen body for Page A',
+      mediaMode: 'inherit',
+      createdBy: userA,
+    },
+  });
+  contentVariant = variant.id;
+  await sys.contentItem.update({
+    where: { id: contentItem },
+    data: { currentVersionId: contentVersion, status: 'approved' },
+  });
+  const approved = await sys.approval.create({
+    data: {
+      organizationId: orgA,
+      contentItemId: contentItem,
+      contentVersionId: contentVersion,
+      decision: 'approved',
+      decidedBy: userA,
+    },
+  });
+  approval = approved.id;
+});
+
+afterAll(async () => {
+  await app.close();
+  await deleteTestOrgs([orgA, orgB]);
+  await deleteTestUsers([userA, userB]);
+  await disconnectPrisma();
+});
+
+describe('PUBLISH-01 API', () => {
+  it('frozen create + grants + transitions + attempts + cross-tenant', async () => {
+    const auth = await login(emailA, orgSlugA);
+    const scheduledAt = new Date(Date.now() + 120_000).toISOString();
+    const idempotencyKey = randomUUID();
+    const payload = {
+      page_id: pageA,
+      content_item_id: contentItem,
+      scheduled_at: scheduledAt,
+      timezone: 'Asia/Ho_Chi_Minh',
+    };
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/v1/publications',
+      headers: { ...authHeaders(auth), 'idempotency-key': idempotencyKey },
+      payload,
+    });
+    expect(first.statusCode).toBe(201);
+    const created = first.json<{
+      data: {
+        id: string;
+        status: string;
+        fingerprint: string;
+        contentVariantId: string | null;
+        renderedPayload: { content_type: string; body: string; seed_comments: string[] };
+      };
+    }>().data;
+    publicationId = created.id;
+    expect(created).toMatchObject({
+      status: 'scheduled',
+      contentVariantId: contentVariant,
+      renderedPayload: {
+        content_type: 'text',
+        body: 'Frozen body for Page A',
+        seed_comments: ['seed one'],
+      },
+    });
+    expect(created.fingerprint).toBe(
+      publicationFingerprint({
+        pageId: pageA,
+        contentType: 'text',
+        body: 'Frozen body for Page A',
+        link: 'https://example.test/frozen',
+      }),
+    );
+
+    const repeated = await app.inject({
+      method: 'POST',
+      url: '/api/v1/publications',
+      headers: { ...authHeaders(auth), 'idempotency-key': idempotencyKey },
+      payload,
+    });
+    expect(repeated.statusCode).toBe(201);
+    expect(repeated.json<{ data: { id: string } }>().data.id).toBe(publicationId);
+    expect(await sys.publication.count({ where: { organizationId: orgA, id: publicationId } })).toBe(1);
+    expect(
+      await sys.domainEvent.count({
+        where: { organizationId: orgA, aggregateId: publicationId, type: 'publication.scheduled' },
+      }),
+    ).toBe(1);
+    expect(
+      await sys.auditLog.count({
+        where: { organizationId: orgA, targetId: publicationId, action: 'publication.create' },
+      }),
+    ).toBe(1);
+
+    await sys.publication.create({
+      data: {
+        organizationId: orgA,
+        contentItemId: contentItem,
+        contentVersionId: contentVersion,
+        approvalId: approval,
+        facebookPageId: hiddenPage,
+        scheduledAt: new Date(Date.now() + 180_000),
+        renderedPayload: { content_type: 'text', body: 'hidden', link: null, media: [], seed_comments: [] },
+        fingerprint: publicationFingerprint({ pageId: hiddenPage, contentType: 'text', body: 'hidden' }),
+        createdBy: userA,
+      },
+    });
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/v1/publications?limit=50',
+      headers: { cookie: auth.cookies },
+    });
+    expect(list.statusCode).toBe(200);
+    const rows = list.json<{ data: Array<{ facebookPageId: string }> }>().data;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.facebookPageId === pageA)).toBe(true);
+
+    const pause = await mutate(auth, publicationId, 'pause');
+    expect(pause.statusCode).toBe(201);
+    expect(pause.json<{ data: { pausedAt: string | null } }>().data.pausedAt).toBeTruthy();
+
+    const resume = await mutate(auth, publicationId, 'resume');
+    expect(resume.statusCode).toBe(201);
+    expect(resume.json<{ data: { pausedAt: string | null } }>().data.pausedAt).toBeNull();
+
+    const rescheduled = await app.inject({
+      method: 'POST',
+      url: '/api/v1/publications/' + publicationId + '/reschedule',
+      headers: authHeaders(auth),
+      payload: { scheduled_at: new Date(Date.now() + 180_000).toISOString() },
+    });
+    expect(rescheduled.statusCode).toBe(201);
+    const generationAfterReschedule = rescheduled.json<{ data: { generation: number } }>().data.generation;
+    expect(generationAfterReschedule).toBe(2);
+
+    await sys.publication.update({ where: { id: publicationId }, data: { status: 'failed_retryable' } });
+    const retry = await mutate(auth, publicationId, 'retry');
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json<{ data: { status: string; generation: number } }>().data).toMatchObject({
+      status: 'scheduled',
+      generation: 3,
+    });
+
+    await sys.publication.update({
+      where: { id: publicationId },
+      data: { status: 'needs_review', needsReviewReason: 'ambiguous' },
+    });
+    const retryAnyway = await mutate(auth, publicationId, 'retry-anyway');
+    expect(retryAnyway.statusCode).toBe(201);
+    expect(
+      retryAnyway.json<{ data: { status: string; generation: number }; warning: string }>().warning,
+    ).toBe('MAY_DUPLICATE');
+
+    await sys.publication.update({ where: { id: publicationId }, data: { status: 'unknown' } });
+    const invalidCancel = await mutate(auth, publicationId, 'cancel');
+    expect(invalidCancel.statusCode).toBe(409);
+    expect(
+      invalidCancel.json<{ error: { code: string; details: { from: string; allowed: string[] } } }>().error,
+    ).toMatchObject({
+      code: 'INVALID_TRANSITION',
+      details: { from: 'unknown', allowed: ['scheduled', 'failed_retryable', 'needs_review'] },
+    });
+
+    await sys.publication.update({ where: { id: publicationId }, data: { status: 'scheduled' } });
+    await sys.publicationAttempt.create({
+      data: {
+        organizationId: orgA,
+        publicationId,
+        attemptNo: 1,
+        generation: 1,
+        outcome: 'not_sent',
+        requestSummary: { kind: 'text', bodyLength: 16 },
+        responseSummary: { status: 429 },
+      },
+    });
+    const attempts = await app.inject({
+      method: 'GET',
+      url: '/api/v1/publications/' + publicationId + '/attempts',
+      headers: { cookie: auth.cookies },
+    });
+    expect(attempts.statusCode).toBe(200);
+    expect(attempts.json<{ data: Array<{ attemptNo: number; outcome: string }> }>().data).toMatchObject([
+      { attemptNo: 1, outcome: 'not_sent' },
+    ]);
+
+    const authB = await login(emailB, orgSlugB);
+    const cross = await app.inject({
+      method: 'GET',
+      url: '/api/v1/publications/' + publicationId,
+      headers: { cookie: authB.cookies },
+    });
+    expect(cross.statusCode).toBe(404);
+  });
+});
+
+async function login(email: string, organizationSlug: string) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: { email, password, organizationSlug },
+  });
+  expect(response.statusCode).toBe(200);
+  return {
+    cookies: cookieHeader(response.headers['set-cookie']),
+    csrf: response.json<{ csrfToken: string }>().csrfToken,
+  };
+}
+
+function authHeaders(auth: { cookies: string; csrf: string }) {
+  return { cookie: auth.cookies, 'x-csrf-token': auth.csrf };
+}
+
+function mutate(auth: { cookies: string; csrf: string }, id: string, action: string) {
+  return app.inject({
+    method: 'POST',
+    url: '/api/v1/publications/' + id + '/' + action,
+    headers: authHeaders(auth),
+  });
+}
+
+function cookieHeader(setCookie: string | string[] | undefined): string {
+  const values = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
+  return values.map((value) => value.split(';', 1)[0]).join('; ');
+}

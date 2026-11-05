@@ -8,10 +8,13 @@ import { loggerOptions, parseEnv, workerEnvSchema } from '@phobo/shared';
 import { OutboxDispatcher } from './dispatcher/dispatcher.js';
 import { beat, HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
 import { checkMediaDisk, processMediaJob } from './processors/media-process.js';
+import { processPublish } from './processors/publish.js';
+import { processReconcile } from './processors/reconcile.js';
 import { runMaintenance } from './processors/maintenance.js';
 import { processNotifyDeliveries, scheduleNotifyConsumer } from './processors/notify.js';
 import { registerProcessor, scheduleMaintenance, startRegisteredProcessors } from './processors/registry.js';
 import { WorkerSecrets } from './secrets.js';
+import { startPublicationScheduler } from './scheduler/publications.js';
 
 const env = parseEnv(workerEnvSchema, process.env);
 const workerId = hostname() + '-' + process.pid;
@@ -27,6 +30,7 @@ const adapter =
   env.META_APP_ID && env.META_APP_SECRET
     ? createMetaAdapter(env, {
         logger: log.child({ component: 'meta-adapter' }),
+        loadMedia: async (storageKey) => ({ data: await storage.get(storageKey) }),
       })
     : null;
 const secrets = new WorkerSecrets(process.env);
@@ -40,6 +44,8 @@ registerProcessor('maintenance', async (job, ctx) => {
 registerProcessor('notify', async (_job, ctx) => {
   await processNotifyDeliveries(ctx);
 });
+registerProcessor('publish', processPublish);
+registerProcessor('reconcile', processReconcile);
 
 const dispatcher = new OutboxDispatcher({
   redisUrl: env.REDIS_URL,
@@ -67,6 +73,7 @@ if (maintenanceQueue) await scheduleMaintenance(maintenanceQueue);
 const notifyQueue = processors.queues.find((queue) => queue.name === 'notify');
 if (notifyQueue) await scheduleNotifyConsumer(notifyQueue);
 dispatcher.start();
+const stopPublicationScheduler = startPublicationScheduler(log.child({ component: 'publication-scheduler' }));
 
 log.info(
   { workerId, db: await pingDatabase(), redis: true, processors: processors.workers.length },
@@ -90,6 +97,7 @@ async function shutdown(signal: string) {
   log.info({ signal }, 'worker dừng');
   clearInterval(heartbeatTimer);
   clearInterval(diskTimer);
+  stopPublicationScheduler();
   await dispatcher.stop();
   await Promise.all(processors.workers.map((worker) => worker.close()));
   await Promise.all(processors.queues.map((queue) => queue.close()));

@@ -71,3 +71,13 @@ export { ContentVariantRepository } from './content-variant.repository.js';
 export type { ContentVariantDetail, UpsertContentVariantInput } from './content-variant.repository.js';
 export { ApprovalRepository } from './approval.repository.js';
 export type { CreateApprovalInput } from './approval.repository.js';
+export { PublicationRepository, PublicationSystemRepository } from './publication.repository.js';
+export type {
+  PublicationListQuery,
+  CreateFrozenPublicationInput,
+  PublicationPatch,
+} from './publication.repository.js';
+export { PublicationAttemptRepository } from './publication-attempt.repository.js';
+export type { AppendPublicationAttemptInput } from './publication-attempt.repository.js';
+export { SeedCommentRepository } from './seed-comment.repository.js';
+export type { CreateSeedCommentInput } from './seed-comment.repository.js';

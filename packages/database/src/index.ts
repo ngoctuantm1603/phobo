@@ -35,6 +35,12 @@ export type {
   ContentStatus,
   MediaMode,
   ApprovalDecision,
+  Publication,
+  PublicationStatus,
+  PublicationAttempt,
+  PublicationAttemptOutcome,
+  SeedComment,
+  SeedCommentStatus,
 } from '@prisma/client';
 export { getBasePrisma, disconnectPrisma } from './client.js';
 export {

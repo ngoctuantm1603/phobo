@@ -113,6 +113,40 @@ enum ApprovalDecision {
   @@map("approval_decision")
 }
 
+enum PublicationStatus {
+  scheduled
+  queued
+  processing
+  published
+  failed_retryable
+  failed_permanent
+  unknown
+  reconciling
+  needs_review
+  cancelled
+
+  @@map("publication_status")
+}
+
+enum PublicationAttemptOutcome {
+  ok
+  not_sent
+  sent_unknown
+  permission
+  fatal
+
+  @@map("publication_attempt_outcome")
+}
+
+enum SeedCommentStatus {
+  pending
+  posted
+  failed
+  skipped
+
+  @@map("seed_comment_status")
+}
+
 enum ActorType {
   user
   system
@@ -189,6 +223,9 @@ model Organization {
   approvals            Approval[]
   notificationChannels NotificationChannel[]
   notificationLogs     NotificationLog[]
+  publications         Publication[]
+  publicationAttempts  PublicationAttempt[]
+  seedComments         SeedComment[]
 
   @@map("organizations")
 }
@@ -261,6 +298,7 @@ model FacebookPage {
   groupMembers    PageGroupMember[]
   tagLinks        PageTagLink[]
   contentVariants ContentVariant[]
+  publications    Publication[]
 
   @@unique([organizationId, providerPageId])
   @@unique([id, organizationId])
@@ -348,6 +386,7 @@ model User {
   contentVersionsCreated ContentVersion[] @relation("ContentVersionCreatedBy")
   contentVariantsCreated ContentVariant[] @relation("ContentVariantCreatedBy")
   approvalsDecided       Approval[]       @relation("ApprovalDecidedBy")
+  publicationsCreated    Publication[]    @relation("PublicationCreatedBy")
 
   @@map("users")
 }
@@ -471,6 +510,7 @@ model ContentItem {
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  publications   Publication[]
   brand          Brand?           @relation(fields: [brandId, organizationId], references: [id, organizationId])
   createdByUser  User             @relation("ContentItemCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   currentVersion ContentVersion?  @relation("CurrentContentVersion", fields: [currentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
@@ -502,6 +542,7 @@ model ContentVersion {
   createdByUser   User                  @relation("ContentVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   media           ContentVersionMedia[]
   approvals       Approval[]
+  publications    Publication[]
   currentForItems ContentItem[]         @relation("CurrentContentVersion")
 
   @@unique([contentItemId, versionNo])
@@ -542,6 +583,7 @@ model ContentVariant {
   facebookPage  FacebookPage          @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Cascade)
   createdByUser User                  @relation("ContentVariantCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   media         ContentVariantMedia[]
+  publications  Publication[]
 
   @@unique([contentItemId, facebookPageId])
   @@unique([id, organizationId])
@@ -579,11 +621,102 @@ model Approval {
   contentItem    ContentItem    @relation(fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Cascade)
   contentVersion ContentVersion @relation(fields: [contentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
   decidedByUser  User           @relation("ApprovalDecidedBy", fields: [decidedBy], references: [id], onDelete: Restrict)
+  publications   Publication[]
 
   @@unique([id, organizationId])
+  @@unique([id, organizationId, contentVersionId])
   @@index([organizationId, contentItemId, decidedAt(sort: Desc)])
   @@index([organizationId, contentVersionId, decidedAt(sort: Desc)])
   @@map("approvals")
+}
+
+model Publication {
+  id                   String            @id @default(uuid(7)) @db.Uuid
+  organizationId       String            @map("organization_id") @db.Uuid
+  campaignId           String?           @map("campaign_id") @db.Uuid
+  campaignGenerationId String?           @map("campaign_generation_id") @db.Uuid
+  contentItemId        String            @map("content_item_id") @db.Uuid
+  contentVersionId     String            @map("content_version_id") @db.Uuid
+  contentVariantId     String?           @map("content_variant_id") @db.Uuid
+  approvalId           String            @map("approval_id") @db.Uuid
+  facebookPageId       String            @map("facebook_page_id") @db.Uuid
+  scheduledAt          DateTime          @map("scheduled_at") @db.Timestamptz
+  status               PublicationStatus @default(scheduled)
+  generation           Int               @default(1)
+  renderedPayload      Json              @map("rendered_payload")
+  fingerprint          String
+  attemptsCount        Int               @default(0) @map("attempts_count")
+  nextRetryAt          DateTime?         @map("next_retry_at") @db.Timestamptz
+  providerPostId       String?           @map("provider_post_id")
+  providerPermalink    String?           @map("provider_permalink")
+  publishedAt          DateTime?         @map("published_at") @db.Timestamptz
+  lastErrorClass       String?           @map("last_error_class")
+  lastErrorMessage     String?           @map("last_error_message")
+  needsReviewReason    String?           @map("needs_review_reason")
+  createdBy            String            @map("created_by") @db.Uuid
+  pausedAt             DateTime?         @map("paused_at") @db.Timestamptz
+  cancelledAt          DateTime?         @map("cancelled_at") @db.Timestamptz
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contentItem    ContentItem          @relation(fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  contentVersion ContentVersion       @relation(fields: [contentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  contentVariant ContentVariant?      @relation(fields: [contentVariantId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  approval       Approval             @relation(fields: [approvalId, organizationId, contentVersionId], references: [id, organizationId, contentVersionId], onDelete: Restrict)
+  facebookPage   FacebookPage         @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdByUser  User                 @relation("PublicationCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  attempts       PublicationAttempt[]
+  seedComments   SeedComment[]
+
+  @@unique([id, organizationId])
+  @@index([status, scheduledAt])
+  @@index([fingerprint])
+  @@index([campaignId])
+  @@index([organizationId, facebookPageId, scheduledAt])
+  @@map("publications")
+}
+
+/// Append-only: không sửa hoặc xóa attempts sau khi ghi.
+model PublicationAttempt {
+  id                   String                    @id @default(uuid(7)) @db.Uuid
+  organizationId       String                    @map("organization_id") @db.Uuid
+  publicationId        String                    @map("publication_id") @db.Uuid
+  attemptNo            Int                       @map("attempt_no")
+  generation           Int
+  startedAt            DateTime                  @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt           DateTime?                 @map("finished_at") @db.Timestamptz
+  outcome              PublicationAttemptOutcome?
+  requestSummary       Json                      @default("{}") @map("request_summary")
+  responseSummary      Json                      @default("{}") @map("response_summary")
+  providerErrorCode    String?                   @map("provider_error_code")
+  providerErrorSubcode String?                   @map("provider_error_subcode")
+  latencyMs            Int?                      @map("latency_ms")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  publication  Publication  @relation(fields: [publicationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([publicationId, attemptNo])
+  @@index([organizationId, publicationId, attemptNo])
+  @@map("publication_attempts")
+}
+
+model SeedComment {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  organizationId    String            @map("organization_id") @db.Uuid
+  publicationId     String            @map("publication_id") @db.Uuid
+  sortOrder         Int               @map("sort_order")
+  body              String
+  status            SeedCommentStatus @default(pending)
+  providerCommentId String?           @map("provider_comment_id")
+  error             String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  publication  Publication  @relation(fields: [publicationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([publicationId, sortOrder])
+  @@index([organizationId, publicationId])
+  @@map("seed_comments")
 }
 
 /// Append-only. Role DB của app không có UPDATE/DELETE (ARCHITECTURE-v0.2 §8).

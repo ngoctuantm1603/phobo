@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { DomainEventDelivery, EventConsumer, JobOutbox } from '@prisma/client';
+import type { DomainEventDelivery, EventConsumer, JobOutbox, Publication } from '@prisma/client';
 import type { SystemDb } from '../repositories/base.js';
 
 // Nơi duy nhất (cùng ping.ts) được raw query. Tham số chỉ là number/Date/enum đã kiểm tra — không chuỗi người dùng.
@@ -111,5 +111,96 @@ function mapDelivery(r: DeliveryRow): DomainEventDelivery {
     lastError: r.last_error,
     nextAttemptAt: r.next_attempt_at,
     processedAt: r.processed_at,
+  };
+}
+
+/**
+ * Claim scheduled publications atomically. Must execute within the caller's
+ * system transaction; caller must enqueue publish outbox records in that same tx.
+ */
+export function claimDuePublications(
+  db: SystemDb,
+  limit: number,
+  now: Date = new Date(),
+): Promise<Publication[]> {
+  const n = assertLimit(limit);
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new RangeError('invalid now');
+  return db
+    .$queryRaw<PublicationRow[]>(
+      Prisma.sql`
+    UPDATE "publications" p SET "status" = 'queued'::"publication_status", "updated_at" = now()
+    WHERE p."id" IN (
+      SELECT "id" FROM "publications"
+      WHERE "status" = 'scheduled'::"publication_status"
+        AND "paused_at" IS NULL AND "scheduled_at" <= ${now}
+      ORDER BY "scheduled_at" ASC, "id" ASC
+      LIMIT ${n}
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING p.*
+  `,
+    )
+    .then((rows) => rows.map(mapPublication));
+}
+
+type PublicationRow = {
+  id: string;
+  organization_id: string;
+  campaign_id: string | null;
+  campaign_generation_id: string | null;
+  content_item_id: string;
+  content_version_id: string;
+  content_variant_id: string | null;
+  approval_id: string;
+  facebook_page_id: string;
+  scheduled_at: Date;
+  status: Publication['status'];
+  generation: number;
+  rendered_payload: Publication['renderedPayload'];
+  fingerprint: string;
+  attempts_count: number;
+  next_retry_at: Date | null;
+  provider_post_id: string | null;
+  provider_permalink: string | null;
+  published_at: Date | null;
+  last_error_class: string | null;
+  last_error_message: string | null;
+  needs_review_reason: string | null;
+  created_by: string;
+  paused_at: Date | null;
+  cancelled_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+function mapPublication(r: PublicationRow): Publication {
+  return {
+    id: r.id,
+    organizationId: r.organization_id,
+    campaignId: r.campaign_id,
+    campaignGenerationId: r.campaign_generation_id,
+    contentItemId: r.content_item_id,
+    contentVersionId: r.content_version_id,
+    contentVariantId: r.content_variant_id,
+    approvalId: r.approval_id,
+    facebookPageId: r.facebook_page_id,
+    scheduledAt: r.scheduled_at,
+    status: r.status,
+    generation: r.generation,
+    renderedPayload: r.rendered_payload,
+    fingerprint: r.fingerprint,
+    attemptsCount: r.attempts_count,
+    nextRetryAt: r.next_retry_at,
+    providerPostId: r.provider_post_id,
+    providerPermalink: r.provider_permalink,
+    publishedAt: r.published_at,
+    lastErrorClass: r.last_error_class,
+    lastErrorMessage: r.last_error_message,
+    needsReviewReason: r.needs_review_reason,
+    createdBy: r.created_by,
+    pausedAt: r.paused_at,
+    cancelledAt: r.cancelled_at,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
   };
 }
