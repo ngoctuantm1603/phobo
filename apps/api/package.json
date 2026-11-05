@@ -16,6 +16,7 @@
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-fastify": "^11.0.0",
+    "@phobo/auth": "workspace:*",
     "@phobo/database": "workspace:*",
     "@phobo/permissions": "workspace:*",
     "@phobo/shared": "workspace:*",
@@ -23,7 +24,8 @@
     "ioredis": "^5.4.2",
     "pino": "^9.6.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
     "@nestjs/testing": "^11.0.0",

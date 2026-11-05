@@ -1,5 +1,6 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import { HealthService } from './health.service.js';
+import { Public } from '../auth/auth.decorators.js';
 
 @Controller('admin')
 export class AdminController {
@@ -7,6 +8,7 @@ export class AdminController {
   constructor(@Inject(HealthService) private readonly health: HealthService) {}
 
   // RBAC-01 sẽ gắn @Can('admin.health'); DB-00 để mở cho smoke test.
+  @Public()
   @Get('health')
   getHealth() {
     return this.health.check();

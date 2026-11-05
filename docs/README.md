@@ -36,6 +36,7 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - `.env` chỉ ở root; script trong package dùng `dotenv -e ../../.env --`. Seed cần `SEED_OWNER_PASSWORD`; không bao giờ log secret.
 - Lỗi 5xx chỉ log qua pino của Fastify (`request.log`) sau khi `redactString`; không `new Logger()` tự do cho lỗi.
 - `import { Redis } from 'ioredis'` (named import) dưới NodeNext ESM.
+- Session AUTH: cookie `phobo_sid` httpOnly, `phobo_csrf` double-submit; `SESSION_TTL_HOURS` mặc định 12. `COOKIE_SECURE` mặc định bật khi `NODE_ENV=production`. `SESSION_SECRET` chưa dùng để hash session token; token 256-bit random chỉ lưu SHA-256 trong DB.
 
 ## Truy cập DB (DB-01)
 

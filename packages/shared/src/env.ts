@@ -36,6 +36,11 @@ export const baseEnvSchema = z.object({
 
 export const apiEnvSchema = baseEnvSchema.extend({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+  COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === 'true')),
 });
 
 export type BaseEnv = z.infer<typeof baseEnvSchema>;

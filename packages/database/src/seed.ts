@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync } from 'node:crypto';
+import { hashPassword } from '@phobo/auth';
 import { getBasePrisma, disconnectPrisma } from './client.js';
 
 // Seed dev: org TDH + owner. Mật khẩu owner BẮT BUỘC qua env SEED_OWNER_PASSWORD và không bao giờ in ra log.
@@ -14,8 +14,7 @@ async function main() {
     update: {},
     create: { name: 'TDH Company', slug: 'tdh', timezone: 'Asia/Ho_Chi_Minh' },
   });
-  const salt = randomBytes(16).toString('hex');
-  const hash = `scrypt$${salt}$${scryptSync(password, salt, 32).toString('hex')}`;
+  const hash = await hashPassword(password);
   const owner = await prisma.user.upsert({
     where: { email: 'owner@tdh.local' },
     update: {},

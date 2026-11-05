@@ -1,0 +1,209 @@
+import { randomBytes, scryptSync } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { hashPassword } from '@phobo/auth';
+import { createSystemClient, disconnectPrisma } from '@phobo/database';
+import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
+import { systemContext } from '@phobo/shared';
+import { createApp } from '../app.js';
+
+const sys = createSystemClient(systemContext('auth-e2e-setup'));
+let app: Awaited<ReturnType<typeof createApp>>;
+let orgA = '';
+let orgB = '';
+let userId = '';
+let membershipA = '';
+const email = `auth-${Date.now()}@test.local`;
+const password = 'Auth-01-Test-Password!';
+
+beforeAll(async () => {
+  app = await createApp();
+  await app.init();
+  const stamp = Date.now();
+  const a = await sys.organization.create({ data: { name: 'Auth A', slug: `auth-a-${stamp}` } });
+  const b = await sys.organization.create({ data: { name: 'Auth B', slug: `auth-b-${stamp}` } });
+  orgA = a.id;
+  orgB = b.id;
+  const user = await sys.user.create({
+    data: { email, passwordHash: await hashPassword(password), displayName: 'Auth Test' },
+  });
+  userId = user.id;
+  const ma = await sys.membership.create({
+    data: { organizationId: orgA, userId, role: 'owner', acceptedAt: new Date() },
+  });
+  membershipA = ma.id;
+  await sys.membership.create({
+    data: { organizationId: orgB, userId, role: 'admin', acceptedAt: new Date() },
+  });
+});
+
+afterAll(async () => {
+  await app.close();
+  await deleteTestOrgs([orgA, orgB]);
+  await deleteTestUsers([userId]);
+  await disconnectPrisma();
+});
+
+describe('AUTH-01 e2e', () => {
+  it('login -> me -> CSRF -> logout', async () => {
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email, password },
+    });
+    expect(login.statusCode).toBe(200);
+    const body = login.json<{ csrfToken: string; organization: { id: string } }>();
+    expect(body.organization.id).toBe(orgA);
+    const cookies = cookieHeader(login.headers['set-cookie']);
+    expect(cookies).toContain('phobo_sid=');
+    expect(cookies).toContain('phobo_csrf=');
+
+    const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: cookies } });
+    expect(me.statusCode).toBe(200);
+    expect(me.json<{ organization: { id: string } }>().organization.id).toBe(orgA);
+
+    const noCsrf = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: { cookie: cookies },
+    });
+    expect(noCsrf.statusCode).toBe(403);
+    expect(noCsrf.json<{ error: { details: { reason: string } } }>().error.details.reason).toBe('CSRF');
+
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: { cookie: cookies, 'x-csrf-token': body.csrfToken },
+    });
+    expect(logout.statusCode).toBe(200);
+    const after = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: cookies } });
+    expect(after.statusCode).toBe(401);
+  });
+
+  it('email sai và password sai cùng envelope; lần thứ 5 bị rate limit', async () => {
+    const badEmail = `missing-${Date.now()}@test.local`;
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      remoteAddress: '203.0.113.10',
+      payload: { email: badEmail, password: 'wrong' },
+    });
+    expect(first.statusCode).toBe(401);
+    const badPass = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      remoteAddress: '203.0.113.10',
+      payload: { email, password: 'wrong' },
+    });
+    expect(badPass.statusCode).toBe(401);
+    expect(badPass.json().error.message).toBe(first.json().error.message);
+
+    for (let i = 0; i < 3; i++) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        remoteAddress: '203.0.113.10',
+        payload: { email: badEmail, password: 'wrong' },
+      });
+    }
+    const fifth = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      remoteAddress: '203.0.113.10',
+      payload: { email: badEmail, password: 'wrong' },
+    });
+    expect(fifth.statusCode).toBe(429);
+  });
+
+  it('switch-org đổi tenant và rotate session', async () => {
+    const { cookies, csrf } = await loginAs(email, password);
+    const switched = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/switch-org',
+      headers: { cookie: cookies, 'x-csrf-token': csrf },
+      payload: { organizationId: orgB },
+    });
+    expect(switched.statusCode).toBe(200);
+    const nextCookies = cookieHeader(switched.headers['set-cookie']);
+    const nextCsrf = switched.json<{ csrfToken: string }>().csrfToken;
+    expect(nextCsrf).toBeTruthy();
+    const oldMe = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: cookies } });
+    expect(oldMe.statusCode).toBe(401);
+    const newMe = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { cookie: nextCookies },
+    });
+    expect(newMe.json<{ organization: { id: string } }>().organization.id).toBe(orgB);
+  });
+
+  it('revoke session làm cookie đó 401', async () => {
+    const { cookies, csrf } = await loginAs(email, password);
+    const sessions = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/sessions',
+      headers: { cookie: cookies },
+    });
+    const rows = sessions.json<Array<{ id: string }>>();
+    const target = rows[0];
+    expect(target).toBeTruthy();
+    const revoked = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/auth/sessions/${target!.id}`,
+      headers: { cookie: cookies, 'x-csrf-token': csrf },
+    });
+    expect(revoked.statusCode).toBe(200);
+    const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: cookies } });
+    expect(me.statusCode).toBe(401);
+  });
+
+  it('membership disabled bị từ chối ngay request kế tiếp', async () => {
+    const { cookies } = await loginAs(email, password);
+    await sys.membership.update({ where: { id: membershipA }, data: { disabledAt: new Date() } });
+    const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: cookies } });
+    expect(me.statusCode).toBe(401);
+    await sys.membership.update({ where: { id: membershipA }, data: { disabledAt: null } });
+  });
+
+  it('legacy scrypt login được và rehash thành argon2id', async () => {
+    const legacyEmail = `legacy-${Date.now()}@test.local`;
+    const legacyPass = 'legacy-password';
+    const salt = randomBytes(16).toString('hex');
+    const legacy = `scrypt$${salt}$${scryptSync(legacyPass, salt, 32).toString('hex')}`;
+    const u = await sys.user.create({
+      data: { email: legacyEmail, passwordHash: legacy, displayName: 'Legacy' },
+    });
+    await sys.membership.create({
+      data: { organizationId: orgA, userId: u.id, role: 'viewer', acceptedAt: new Date() },
+    });
+    try {
+      const login = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { email: legacyEmail, password: legacyPass },
+      });
+      expect(login.statusCode).toBe(200);
+      const refreshed = await sys.user.findUniqueOrThrow({ where: { id: u.id } });
+      expect(refreshed.passwordHash).toMatch(/^\$argon2id\$/);
+    } finally {
+      await sys.user.delete({ where: { id: u.id } });
+    }
+  });
+});
+
+async function loginAs(loginEmail: string, loginPassword: string) {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: { email: loginEmail, password: loginPassword },
+  });
+  expect(response.statusCode).toBe(200);
+  return {
+    cookies: cookieHeader(response.headers['set-cookie']),
+    csrf: response.json<{ csrfToken: string }>().csrfToken,
+  };
+}
+
+function cookieHeader(setCookie: string | string[] | undefined): string {
+  const values = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
+  return values.map((v) => v.split(';', 1)[0]).join('; ');
+}
