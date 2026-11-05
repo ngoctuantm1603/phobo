@@ -37,9 +37,9 @@ export class NotificationChannelRepository extends TenantRepository {
   async setEnabled(id: string, enabled: boolean): Promise<NotificationChannel | null> {
     const result = await this.db.notificationChannel.updateMany({ where: { id }, data: { enabled } });
     return result.count === 1
-      ? this.db.notificationChannel.findFirst({ where: { id } }).then((row) =>
-          row ? assertTenantRow(row, this.ctx, 'NotificationChannel') : null,
-        )
+      ? this.db.notificationChannel
+          .findFirst({ where: { id } })
+          .then((row) => (row ? assertTenantRow(row, this.ctx, 'NotificationChannel') : null))
       : null;
   }
 }

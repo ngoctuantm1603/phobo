@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-imports -- integration fixture setup needs direct DB test helpers */
 import pino from 'pino';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
