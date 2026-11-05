@@ -29,6 +29,14 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - Mọi call Meta đi qua `packages/meta-adapter`; literal `facebook.com` ở nơi khác → lint fail.
 - Truy cập DB qua `createTenantClient(ctx)` với `TenantContext`; job hệ thống dùng `createSystemClient(reason)`.
 
+## Convention code (bắt buộc)
+
+- NestJS DI: luôn `@Inject(Token)` tường minh ở constructor (`constructor(@Inject(HealthService) private readonly health: HealthService)`), vì tsx/vitest (esbuild) không emit decorator metadata — thiếu sẽ nhận `undefined` lúc test/dev.
+- Import workspace package qua tên `@phobo/*`; dev/test resolve từ `src` (`customConditions: ["development"]`), CI build ra `dist`.
+- `.env` chỉ ở root; script trong package dùng `dotenv -e ../../.env --`. Seed cần `SEED_OWNER_PASSWORD`; không bao giờ log secret.
+- Lỗi 5xx chỉ log qua pino của Fastify (`request.log`) sau khi `redactString`; không `new Logger()` tự do cho lỗi.
+- `import { Redis } from 'ioredis'` (named import) dưới NodeNext ESM.
+
 ## Quy trình
 
 - 1 ticket = 1 nhánh = 1 PR (`feat/DB-00-...`). CI phải xanh. Claude merge; PR kiến trúc do Claude viết cần Codex review chéo.

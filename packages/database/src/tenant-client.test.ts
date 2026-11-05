@@ -11,6 +11,7 @@ describe('TENANT_SCOPED_MODELS', () => {
       'AuditLog',
       'JobOutbox',
       'DomainEvent',
+      'DomainEventDelivery',
       'FeatureFlag',
     ]) {
       expect(TENANT_SCOPED_MODELS.has(m), m).toBe(true);

@@ -1,13 +1,6 @@
-import {
-  Catch,
-  HttpException,
-  HttpStatus,
-  Logger,
-  type ArgumentsHost,
-  type ExceptionFilter,
-} from '@nestjs/common';
-import type { FastifyReply } from 'fastify';
-import { AppError, ErrorCodes, toErrorEnvelope } from '@phobo/shared';
+import { Catch, HttpException, HttpStatus, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { AppError, ErrorCodes, redactString, toErrorEnvelope } from '@phobo/shared';
 
 const STATUS_TO_CODE: Record<number, string> = {
   400: ErrorCodes.VALIDATION,
@@ -38,18 +31,28 @@ export function toEnvelope(exception: unknown): { status: number; body: ReturnTy
   };
 }
 
+/** Chuẩn hóa lỗi 5xx thành bản ghi log đã redact (ARCHITECTURE-v0.2 §8: không secret ra log). */
+export function toLogRecord(exception: unknown): { err: string; stack?: string } {
+  if (exception instanceof Error) {
+    return {
+      err: redactString(`${exception.name}: ${exception.message}`),
+      ...(exception.stack ? { stack: redactString(exception.stack) } : {}),
+    };
+  }
+  return { err: redactString(String(exception)) };
+}
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(HttpExceptionFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost) {
-    const reply = host.switchToHttp().getResponse<FastifyReply>();
+    const http = host.switchToHttp();
+    const reply = http.getResponse<FastifyReply>();
     const { status, body } = toEnvelope(exception);
-    // Lỗi 5xx không bao giờ được nuốt im: log stack (message đã qua envelope nên không lộ ra ngoài).
+    // Lỗi 5xx không bao giờ được nuốt im, nhưng chỉ đi qua pino của Fastify (có redact paths)
+    // và message/stack đã qua redactString của shared trước khi log.
     if (status >= 500) {
-      this.logger.error(
-        exception instanceof Error ? (exception.stack ?? exception.message) : String(exception),
-      );
+      const log = http.getRequest<FastifyRequest>()?.log ?? reply.log;
+      log?.error(toLogRecord(exception), 'unhandled 5xx');
     }
     reply.status(status).send(body);
   }

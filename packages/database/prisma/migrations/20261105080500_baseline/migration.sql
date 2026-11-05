@@ -1,5 +1,8 @@
--- Extension cho kiểu citext (email không phân biệt hoa thường)
+-- Baseline DB-00 (FREEZE v0.2.1). Extension citext cho users.email (case-insensitive unique).
 CREATE EXTENSION IF NOT EXISTS citext;
+
+-- CreateSchema
+CREATE SCHEMA IF NOT EXISTS "public";
 
 -- CreateEnum
 CREATE TYPE "organization_status" AS ENUM ('active', 'suspended');
@@ -148,6 +151,7 @@ CREATE TABLE "domain_events" (
 -- CreateTable
 CREATE TABLE "domain_event_deliveries" (
     "event_id" UUID NOT NULL,
+    "organization_id" UUID NOT NULL,
     "consumer" "event_consumer" NOT NULL,
     "status" "delivery_status" NOT NULL DEFAULT 'pending',
     "attempts" INTEGER NOT NULL DEFAULT 0,
@@ -213,7 +217,13 @@ CREATE INDEX "domain_events_organization_id_occurred_at_idx" ON "domain_events"(
 CREATE INDEX "domain_events_aggregate_type_aggregate_id_idx" ON "domain_events"("aggregate_type", "aggregate_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "domain_events_id_organization_id_key" ON "domain_events"("id", "organization_id");
+
+-- CreateIndex
 CREATE INDEX "domain_event_deliveries_status_next_attempt_at_idx" ON "domain_event_deliveries"("status", "next_attempt_at");
+
+-- CreateIndex
+CREATE INDEX "domain_event_deliveries_organization_id_status_next_attempt_idx" ON "domain_event_deliveries"("organization_id", "status", "next_attempt_at");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "feature_flags_key_organization_id_key" ON "feature_flags"("key", "organization_id");
@@ -243,7 +253,11 @@ ALTER TABLE "job_outbox" ADD CONSTRAINT "job_outbox_organization_id_fkey" FOREIG
 ALTER TABLE "domain_events" ADD CONSTRAINT "domain_events_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "domain_event_deliveries" ADD CONSTRAINT "domain_event_deliveries_event_id_fkey" FOREIGN KEY ("event_id") REFERENCES "domain_events"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "domain_event_deliveries" ADD CONSTRAINT "domain_event_deliveries_event_id_organization_id_fkey" FOREIGN KEY ("event_id", "organization_id") REFERENCES "domain_events"("id", "organization_id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "domain_event_deliveries" ADD CONSTRAINT "domain_event_deliveries_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "feature_flags" ADD CONSTRAINT "feature_flags_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+

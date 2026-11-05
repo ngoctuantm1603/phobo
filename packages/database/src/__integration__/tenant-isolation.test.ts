@@ -72,6 +72,23 @@ describe('tenant isolation', () => {
     );
   });
 
+  it('domain_event_deliveries scope theo tenant và FK composite chặn event khác org', async () => {
+    const ev = await sys.domainEvent.create({
+      data: { organizationId: orgB, type: 'test.ev', aggregateType: 't', aggregateId: 'x' },
+    });
+    await sys.domainEventDelivery.create({
+      data: { eventId: ev.id, organizationId: orgB, consumer: 'notify' },
+    });
+    const dbA = createTenantClient(tenantContext(orgA, null), getBasePrisma());
+    expect(await dbA.domainEventDelivery.count()).toBe(0);
+    // Tenant A tự gắn organizationId=A nhưng event thuộc B → composite FK (event_id, organization_id) từ chối.
+    await expect(
+      dbA.domainEventDelivery.create({ data: { eventId: ev.id, consumer: 'audit' } }),
+    ).rejects.toThrow();
+    const dbB = createTenantClient(tenantContext(orgB, null), getBasePrisma());
+    expect(await dbB.domainEventDelivery.count()).toBe(1);
+  });
+
   it('membership của org B không hiện trong org A', async () => {
     await sys.membership.create({ data: { organizationId: orgB, userId, role: 'viewer' } });
     const dbA = createTenantClient(tenantContext(orgA, null), getBasePrisma());
