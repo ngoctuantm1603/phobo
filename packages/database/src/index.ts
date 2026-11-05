@@ -21,8 +21,11 @@ export {
   createTenantClient,
   createSystemClient,
   TENANT_SCOPED_MODELS,
+  RELATION_FIELDS,
   TenantViolationError,
 } from './tenant-client.js';
 export type { TenantClient, SystemClient } from './tenant-client.js';
 export { pingDatabase } from './tooling/ping.js';
+export { withAppendOnlyBypass } from './tooling/append-only-bypass.js';
+export * from './repositories/index.js';
 export type { TenantContext, SystemContext, DbContext } from '@phobo/shared';

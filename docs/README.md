@@ -37,6 +37,14 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - Lỗi 5xx chỉ log qua pino của Fastify (`request.log`) sau khi `redactString`; không `new Logger()` tự do cho lỗi.
 - `import { Redis } from 'ioredis'` (named import) dưới NodeNext ESM.
 
+## Truy cập DB (DB-01)
+
+- Module nghiệp vụ **không** cầm Prisma client; chỉ dùng repository trong `@phobo/database` với `TenantContext` (từ session) hoặc `SystemContext(reason)`.
+- Ghi nhiều bảng phải cùng transaction: `withTenantTx(ctx, async (tx) => { new AuditLogRepository(ctx, tx).append(...); new JobOutboxRepository(ctx, tx).enqueue(...); })`.
+- Không nested relation write (`user: { connect }`): extension ném `TenantViolationError`; truyền scalar FK và để repository kiểm tra tenant.
+- `audit_logs`, `domain_events` append-only (trigger DB). Raw query chỉ trong `packages/database/src/tooling/`.
+- Test isolation: `import { createTestOrgs, expectTenantIsolation } from '@phobo/database/testing'` — mỗi repository mới phải có 1 case qua harness.
+
 ## Quy trình
 
 - 1 ticket = 1 nhánh = 1 PR (`feat/DB-00-...`). CI phải xanh. Claude merge; PR kiến trúc do Claude viết cần Codex review chéo.
