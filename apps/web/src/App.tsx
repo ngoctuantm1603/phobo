@@ -19,6 +19,7 @@ export default function App() {
   if (window.location.pathname === '/pages') return <PagesScreen />;
   if (window.location.pathname === '/audit') return <AuditScreen />;
   if (window.location.pathname === '/admin') return <AdminScreen />;
+  if (window.location.pathname === '/notifications') return <NotificationsScreen />;
   if (window.location.pathname === '/meta/connections') return <MetaConnectionsScreen />;
   if (window.location.pathname === '/media') return <MediaScreen />;
   const inviteToken = window.location.pathname.startsWith('/invite/')
@@ -223,6 +224,258 @@ export default function App() {
           {acceptUrl && <p className="mt-2 text-sm break-all">acceptUrl: {acceptUrl}</p>}
         </section>
       )}
+    </main>
+  );
+}
+
+const NOTIFICATION_EVENT_OPTIONS = [
+  'worker.heartbeat_missed',
+  'worker.heartbeat_restored',
+  'worker.job_failed',
+  'connection.needs_reconnect',
+  'page.capability_changed',
+  'media.disk_low',
+  'campaign.completed',
+  'publication.published',
+  'publication.failed',
+  'publication.needs_review',
+] as const;
+
+interface NotificationChannelView {
+  id: string;
+  kind: string;
+  chatIdMasked: string;
+  events: string[];
+  enabled: boolean;
+  updatedAt: string;
+}
+
+interface NotificationLogView {
+  id: string;
+  eventId: string;
+  dedupKey: string;
+  sentAt: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+function NotificationsScreen() {
+  const [channel, setChannel] = useState<NotificationChannelView | null>(null);
+  const [logs, setLogs] = useState<NotificationLogView[]>([]);
+  const [botToken, setBotToken] = useState('');
+  const [chatId, setChatId] = useState('');
+  const [events, setEvents] = useState<string[]>([]);
+  const [enabled, setEnabled] = useState(true);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, []);
+
+  async function loadNotifications() {
+    setMessage(null);
+    const [channelResponse, logResponse] = await Promise.all([
+      fetch('/api/v1/notifications/channels/telegram', { credentials: 'include' }),
+      fetch('/api/v1/notifications/log?limit=50', { credentials: 'include' }),
+    ]);
+    if (!channelResponse.ok || !logResponse.ok) {
+      setMessage(
+        channelResponse.status === 401 || logResponse.status === 401
+          ? 'Cần đăng nhập trước khi mở trang thông báo.'
+          : 'Không tải được cấu hình thông báo. Chức năng này chỉ dành cho Owner/Admin.',
+      );
+      return;
+    }
+    const channelBody = (await channelResponse.json()) as { data: NotificationChannelView | null };
+    const logBody = (await logResponse.json()) as { data: NotificationLogView[] };
+    setChannel(channelBody.data);
+    setEvents(channelBody.data?.events ?? []);
+    setEnabled(channelBody.data?.enabled ?? true);
+    setLogs(logBody.data ?? []);
+  }
+
+  async function saveChannel(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const csrf = readCookie('phobo_csrf') ?? '';
+      const response = await fetch('/api/v1/notifications/channels/telegram', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+        body: JSON.stringify({
+          ...(botToken.trim() ? { botToken: botToken.trim() } : {}),
+          chatId: chatId.trim(),
+          events,
+          enabled,
+        }),
+      });
+      const body = (await response.json()) as {
+        data?: NotificationChannelView;
+        error?: { message?: string };
+      };
+      if (!response.ok) {
+        setMessage(body.error?.message ?? 'Không lưu được cấu hình Telegram.');
+        return;
+      }
+      setChannel(body.data ?? null);
+      setBotToken('');
+      setChatId('');
+      setMessage('Đã lưu kênh Telegram.');
+      await loadNotifications();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testChannel() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await fetch('/api/v1/notifications/channels/telegram/test', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'x-csrf-token': readCookie('phobo_csrf') ?? '' },
+      });
+      const body = (await response.json()) as { error?: { message?: string } };
+      setMessage(response.ok ? 'Đã gửi tin nhắn kiểm tra.' : (body.error?.message ?? 'Gửi thử thất bại.'));
+      if (response.ok) await loadNotifications();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleEvent(event: string) {
+    setEvents((current) =>
+      current.includes(event) ? current.filter((item) => item !== event) : [...current, event],
+    );
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-8 text-slate-900">
+      <div className="mx-auto max-w-5xl">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold">Thông báo Telegram</h1>
+            <p className="mt-1 text-slate-600">Cấu hình sự kiện cảnh báo và xem lịch sử gửi.</p>
+          </div>
+          <a className="text-sm underline" href="/">
+            Về trang chính
+          </a>
+        </div>
+        {message && <p className="mt-4 text-sm">{message}</p>}
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-medium">Kênh Telegram</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                {channel
+                  ? 'Đang cấu hình Chat ID ' +
+                    channel.chatIdMasked +
+                    '. Token không bao giờ được hiển thị lại.'
+                  : 'Chưa có kênh Telegram.'}
+              </p>
+            </div>
+            <button
+              className="rounded border px-3 py-2 text-sm"
+              type="button"
+              disabled={!channel || busy}
+              onClick={() => void testChannel()}
+            >
+              Gửi thử
+            </button>
+          </div>
+          <form className="mt-5 space-y-4" onSubmit={saveChannel}>
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="text-sm">
+                Bot token {channel ? '(để trống nếu giữ token cũ)' : ''}
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  type="password"
+                  autoComplete="off"
+                  value={botToken}
+                  onChange={(e) => setBotToken(e.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                Chat ID {channel ? '(hiện tại ' + channel.chatIdMasked + '; nhập lại khi lưu)' : ''}
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  value={chatId}
+                  onChange={(e) => setChatId(e.target.value)}
+                  placeholder="-100123456789"
+                  required
+                />
+              </label>
+            </div>
+            <div>
+              <div className="text-sm font-medium">Sự kiện nhận thông báo</div>
+              <div className="mt-2 grid gap-2 md:grid-cols-2">
+                {NOTIFICATION_EVENT_OPTIONS.map((event) => (
+                  <label className="flex items-center gap-2 text-sm" key={event}>
+                    <input
+                      type="checkbox"
+                      checked={events.includes(event)}
+                      onChange={() => toggleEvent(event)}
+                    />
+                    <span className="font-mono text-xs">{event}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+              Bật kênh Telegram
+            </label>
+            <button className="rounded border px-3 py-2" type="submit" disabled={busy}>
+              Lưu cấu hình
+            </button>
+          </form>
+        </section>
+
+        <section className="mt-6 overflow-auto rounded-xl border bg-white p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-medium">Lịch sử gửi gần nhất</h2>
+            <button
+              className="rounded border px-3 py-1 text-sm"
+              type="button"
+              onClick={() => void loadNotifications()}
+            >
+              Tải lại
+            </button>
+          </div>
+          <table className="mt-3 min-w-full text-sm">
+            <thead>
+              <tr className="border-b text-left">
+                <th className="p-2">Thời gian</th>
+                <th className="p-2">Event</th>
+                <th className="p-2">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((row) => (
+                <tr className="border-b" key={row.id}>
+                  <td className="p-2 whitespace-nowrap">{new Date(row.createdAt).toLocaleString()}</td>
+                  <td className="p-2 font-mono text-xs">{row.eventId}</td>
+                  <td className="p-2">
+                    {row.sentAt ? 'Đã gửi' : row.error ? 'Lỗi: ' + row.error : 'Đang xử lý'}
+                  </td>
+                </tr>
+              ))}
+              {logs.length === 0 && (
+                <tr>
+                  <td className="p-3 text-slate-500" colSpan={3}>
+                    Chưa có lịch sử gửi.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </section>
+      </div>
     </main>
   );
 }

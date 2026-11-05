@@ -24,6 +24,9 @@ export type {
   MediaAsset,
   MediaKind,
   MediaStatus,
+  NotificationChannel,
+  NotificationLog,
+  NotificationKind,
 } from '@prisma/client';
 export { getBasePrisma, disconnectPrisma } from './client.js';
 export {

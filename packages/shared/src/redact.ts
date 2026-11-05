@@ -3,11 +3,13 @@ const SENSITIVE_KEY = /(token|cookie|passw|secret|authorization|session|api_?key
 const EAA_TOKEN = /EAA[A-Za-z0-9]{20,}/g;
 const KV_IN_STRING = /((?:access_?token|token|cookie|password|secret|api_?key)=)[^&\s"']+/gi;
 const LONG_B64 = /[A-Za-z0-9+/=_-]{80,}/g;
+const TELEGRAM_BOT_URL = /(https:\/\/api\.telegram\.org\/bot)[^/\s]+/gi;
 
 export const REDACTED = '***';
 
 export function redactString(input: string): string {
   return input
+    .replace(TELEGRAM_BOT_URL, '$1***')
     .replace(EAA_TOKEN, 'EAA***')
     .replace(KV_IN_STRING, `$1${REDACTED}`)
     .replace(LONG_B64, '<b64***>');

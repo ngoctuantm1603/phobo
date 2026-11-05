@@ -53,3 +53,9 @@ export type {
   MediaAssetListQuery,
   MediaReadyInput,
 } from './media-asset.repository.js';
+export {
+  NotificationChannelRepository,
+  NotificationChannelSystemRepository,
+} from './notification-channel.repository.js';
+export type { UpsertNotificationChannelInput } from './notification-channel.repository.js';
+export { NotificationLogRepository, NotificationLogSystemRepository } from './notification-log.repository.js';

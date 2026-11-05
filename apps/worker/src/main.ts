@@ -9,6 +9,7 @@ import { OutboxDispatcher } from './dispatcher/dispatcher.js';
 import { beat, HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
 import { checkMediaDisk, processMediaJob } from './processors/media-process.js';
 import { runMaintenance } from './processors/maintenance.js';
+import { processNotifyDeliveries, scheduleNotifyConsumer } from './processors/notify.js';
 import { registerProcessor, scheduleMaintenance, startRegisteredProcessors } from './processors/registry.js';
 import { WorkerSecrets } from './secrets.js';
 
@@ -36,6 +37,9 @@ registerProcessor('media_process', async (job) => {
 registerProcessor('maintenance', async (job, ctx) => {
   await runMaintenance(job.payload, ctx);
 });
+registerProcessor('notify', async (_job, ctx) => {
+  await processNotifyDeliveries(ctx);
+});
 
 const dispatcher = new OutboxDispatcher({
   redisUrl: env.REDIS_URL,
@@ -60,6 +64,8 @@ const processors = await startRegisteredProcessors({
 });
 const maintenanceQueue = processors.queues.find((queue) => queue.name === 'maintenance');
 if (maintenanceQueue) await scheduleMaintenance(maintenanceQueue);
+const notifyQueue = processors.queues.find((queue) => queue.name === 'notify');
+if (notifyQueue) await scheduleNotifyConsumer(notifyQueue);
 dispatcher.start();
 
 log.info(
