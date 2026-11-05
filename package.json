@@ -31,7 +31,8 @@
       "@prisma/client",
       "@prisma/engines",
       "prisma",
-      "esbuild"
+      "esbuild",
+      "sharp"
     ]
   },
   "devDependencies": {
