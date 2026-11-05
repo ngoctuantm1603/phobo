@@ -123,6 +123,160 @@ describe('ORG-01 e2e', () => {
     expect(serialized).not.toContain(invitedEmail);
   });
 
+  it('existing user phải xác thực; 401 không consume token; password đúng thì accept được', async () => {
+    const existingEmail = `existing-pass-${stamp}@test.local`;
+    const existing = await sys.user.create({
+      data: {
+        email: existingEmail,
+        passwordHash: await hashPassword(password),
+        displayName: 'Existing User',
+      },
+    });
+    createdUsers.push(existing.id);
+    const owner = await login(ownerEmail);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/invitations',
+      headers: authHeaders(owner),
+      payload: { email: existingEmail, role: 'viewer' },
+    });
+    expect(created.statusCode).toBe(201);
+    const invitation = created.json<{ invitationId: string; acceptUrl: string }>();
+    const token = invitation.acceptUrl.split('/').pop()!;
+
+    const missingAuth = await app.inject({
+      method: 'POST',
+      url: `/api/v1/invitations/${token}/accept`,
+      payload: {},
+    });
+    expect(missingAuth.statusCode).toBe(401);
+    expect(missingAuth.json<{ error: { details?: { reason?: string } } }>().error.details?.reason).toBe(
+      'EXISTING_USER_AUTH_REQUIRED',
+    );
+    expect(
+      (await sys.invitation.findUnique({ where: { id: invitation.invitationId } }))?.acceptedAt,
+    ).toBeNull();
+
+    const accepted = await app.inject({
+      method: 'POST',
+      url: `/api/v1/invitations/${token}/accept`,
+      payload: { password },
+    });
+    expect(accepted.statusCode).toBe(200);
+    const membership = await sys.membership.findFirst({
+      where: { organizationId: orgA, userId: existing.id },
+    });
+    expect(membership?.acceptedAt).not.toBeNull();
+    expect(membership?.disabledAt).toBeNull();
+  });
+
+  it('existing user có session hợp lệ của chính mình thì accept và rotate session sang org mời', async () => {
+    const existingEmail = `existing-session-${stamp}@test.local`;
+    const existing = await sys.user.create({
+      data: { email: existingEmail, passwordHash: await hashPassword(password), displayName: 'Session User' },
+    });
+    createdUsers.push(existing.id);
+    await sys.membership.create({
+      data: { organizationId: orgB, userId: existing.id, role: 'viewer', acceptedAt: new Date() },
+    });
+    const existingAuth = await loginAt(existingEmail, `org-b-${stamp}`);
+    const owner = await login(ownerEmail);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/invitations',
+      headers: authHeaders(owner),
+      payload: { email: existingEmail, role: 'editor' },
+    });
+    const token = created.json<{ acceptUrl: string }>().acceptUrl.split('/').pop()!;
+
+    const accepted = await app.inject({
+      method: 'POST',
+      url: `/api/v1/invitations/${token}/accept`,
+      headers: { cookie: existingAuth.cookies },
+      payload: {},
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: existingAuth.cookies } }))
+        .statusCode,
+    ).toBe(401);
+    const rotatedCookies = cookieHeader(accepted.headers['set-cookie']);
+    const me = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { cookie: rotatedCookies },
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json<{ organization: { id: string } }>().organization.id).toBe(orgA);
+  });
+
+  it('invitation mới cùng email revoke link pending cũ; membership disabled không tự enable khi accept', async () => {
+    const owner = await login(ownerEmail);
+    const duplicateEmail = `duplicate-${stamp}@test.local`;
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/invitations',
+      headers: authHeaders(owner),
+      payload: { email: duplicateEmail, role: 'viewer' },
+    });
+    const second = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/invitations',
+      headers: authHeaders(owner),
+      payload: { email: duplicateEmail, role: 'editor' },
+    });
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(201);
+    const firstToken = first.json<{ acceptUrl: string }>().acceptUrl.split('/').pop()!;
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: `/api/v1/invitations/${firstToken}/accept`,
+          payload: { displayName: 'Old Link', password: 'Duplicate-Password-123!' },
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    const disabledEmail = `disabled-${stamp}@test.local`;
+    const disabledUser = await sys.user.create({
+      data: {
+        email: disabledEmail,
+        passwordHash: await hashPassword(password),
+        displayName: 'Disabled User',
+      },
+    });
+    createdUsers.push(disabledUser.id);
+    const disabledMembership = await sys.membership.create({
+      data: {
+        organizationId: orgA,
+        userId: disabledUser.id,
+        role: 'viewer',
+        acceptedAt: new Date(),
+        disabledAt: new Date(),
+      },
+    });
+    const disabledInvite = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/invitations',
+      headers: authHeaders(owner),
+      payload: { email: disabledEmail, role: 'editor' },
+    });
+    const disabledToken = disabledInvite.json<{ acceptUrl: string }>().acceptUrl.split('/').pop()!;
+    const disabledAccept = await app.inject({
+      method: 'POST',
+      url: `/api/v1/invitations/${disabledToken}/accept`,
+      payload: { password },
+    });
+    expect(disabledAccept.statusCode).toBe(409);
+    expect(disabledAccept.json<{ error: { details?: { reason?: string } } }>().error.details?.reason).toBe(
+      'MEMBERSHIP_DISABLED',
+    );
+    expect(
+      (await sys.membership.findUnique({ where: { id: disabledMembership.id } }))?.disabledAt,
+    ).not.toBeNull();
+  });
+
   it('disable member thu hồi session ngay; enable thì login lại được', async () => {
     const owner = await login(ownerEmail);
     const editor = await login(editorEmail);
@@ -174,13 +328,31 @@ describe('ORG-01 e2e', () => {
     });
     expect(demoted.statusCode).toBe(409);
   });
+
+  it('PATCH member của organization khác trả 404', async () => {
+    const owner = await login(ownerEmail);
+    const crossMembership = await sys.membership.findFirstOrThrow({
+      where: { organizationId: orgB, user: { email: ownerEmail } },
+    });
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/org/members/${crossMembership.id}`,
+      headers: authHeaders(owner),
+      payload: { role: 'viewer' },
+    });
+    expect(response.statusCode).toBe(404);
+  });
 });
 
 async function login(email: string) {
+  return loginAt(email, `org-a-${stamp}`);
+}
+
+async function loginAt(email: string, organizationSlug: string) {
   const response = await app.inject({
     method: 'POST',
     url: '/api/v1/auth/login',
-    payload: { email, password, organizationSlug: `org-a-${stamp}` },
+    payload: { email, password, organizationSlug },
   });
   expect(response.statusCode).toBe(200);
   return {

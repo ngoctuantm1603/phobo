@@ -171,7 +171,12 @@ export class OrgController {
   ) {
     if (!/^[A-Za-z0-9_-]{40,60}$/.test(token))
       throw new AppError(ErrorCodes.NOT_FOUND, 'Invitation không tồn tại hoặc đã hết hạn', 404);
-    const result = await this.org.acceptInvitation(token, parse(acceptSchema, raw), requestMeta(req));
+    const result = await this.org.acceptInvitation(
+      token,
+      parse(acceptSchema, raw),
+      requestMeta(req),
+      req.cookies?.[SESSION_COOKIE],
+    );
     setAuthCookies(reply, result.cookies);
     return result.body;
   }

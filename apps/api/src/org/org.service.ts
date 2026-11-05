@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { generateCsrfToken, generateSessionToken, hashPassword, hashSessionToken } from '@phobo/auth';
+import {
+  generateCsrfToken,
+  generateSessionToken,
+  hashPassword,
+  hashSessionToken,
+  verifyPassword,
+} from '@phobo/auth';
 import {
   AuditLogRepository,
   AuditLogSystemRepository,
@@ -222,6 +228,11 @@ export class OrgService {
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60_000);
     const invitation = await withTenantTx(ctx, async (tx) => {
+      const invitations = new InvitationRepository(ctx, tx);
+      const pending = await invitations.listPending();
+      for (const old of pending) {
+        if (old.email === email) await invitations.revoke(old.id);
+      }
       const row = await new InvitationRepository(ctx, tx).create({
         email,
         role,
@@ -274,6 +285,7 @@ export class OrgService {
     token: string,
     input: { displayName?: string; password?: string },
     meta: RequestMeta,
+    rawSessionToken?: string,
   ) {
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const sys = systemContext('invitation-accept', meta.requestId);
@@ -281,6 +293,30 @@ export class OrgService {
     if (!invitation) throw notFound('Invitation không tồn tại hoặc đã hết hạn');
     const ctx = tenantContext(invitation.organizationId, null, meta.requestId);
     const existingUser = await new UserRepository(sys).findByEmail(invitation.email);
+    let currentSessionId: string | null = null;
+    if (existingUser) {
+      if (existingUser.status !== 'active') throw existingUserAuthRequired();
+
+      if (rawSessionToken) {
+        const sessions = new SessionSystemRepository(sys);
+        const session = await sessions.findActiveByTokenHash(hashSessionToken(rawSessionToken));
+        if (session?.userId === existingUser.id) {
+          const memberships = await new UserRepository(sys).listMembershipsForUser(existingUser.id);
+          const currentMembership = memberships.find(
+            (membership) =>
+              membership.organizationId === session.organizationId &&
+              membership.acceptedAt !== null &&
+              membership.disabledAt === null,
+          );
+          if (currentMembership) currentSessionId = session.id;
+        }
+      }
+
+      const passwordValid = input.password
+        ? (await verifyPassword(input.password, existingUser.passwordHash)).valid
+        : false;
+      if (!currentSessionId && !passwordValid) throw existingUserAuthRequired();
+    }
     if (!existingUser && (!input.password || input.password.length < 10 || !input.displayName?.trim())) {
       throw new AppError(
         ErrorCodes.VALIDATION,
@@ -311,7 +347,7 @@ export class OrgService {
       );
       const old = await memberships.findByUser(user.id);
       if (old) {
-        if (old.disabledAt) await memberships.enable(old.id);
+        if (old.disabledAt) throw conflict('Membership đã bị vô hiệu hóa', 'MEMBERSHIP_DISABLED');
         if (old.role !== invitation.role) await memberships.updateRole(old.id, invitation.role);
       } else {
         await memberships.create({
@@ -323,7 +359,8 @@ export class OrgService {
       }
       const accepted = await new InvitationSystemRepository(sys, systemDb).markAccepted(invitation.id);
       if (accepted !== 1) throw notFound('Invitation không tồn tại hoặc đã hết hạn');
-      await new SessionSystemRepository(sys, systemDb).create({
+      const sessions = new SessionSystemRepository(sys, systemDb);
+      await sessions.create({
         userId: user.id,
         organizationId: invitation.organizationId,
         tokenHash: hashSessionToken(sessionToken),
@@ -343,6 +380,7 @@ export class OrgService {
       });
       return { user };
     });
+    if (currentSessionId) await new SessionSystemRepository(sys).revoke(currentSessionId);
     return {
       cookies: { sessionToken, csrfToken, expiresAt } satisfies AuthCookies,
       body: {
@@ -353,6 +391,12 @@ export class OrgService {
       },
     };
   }
+}
+
+function existingUserAuthRequired(): AppError {
+  return new AppError(ErrorCodes.UNAUTHENTICATED, 'Cần xác thực tài khoản hiện có để nhận lời mời', 401, {
+    reason: 'EXISTING_USER_AUTH_REQUIRED',
+  });
 }
 
 function auditInput(

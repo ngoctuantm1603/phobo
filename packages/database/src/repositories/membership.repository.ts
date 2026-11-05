@@ -45,7 +45,7 @@ export class MembershipRepository extends TenantRepository {
   }
 
   countActiveByRole(role: MembershipRole): Promise<number> {
-    return this.db.membership.count({ where: { role, disabledAt: null } });
+    return this.db.membership.count({ where: { role, disabledAt: null, acceptedAt: { not: null } } });
   }
 
   /** Caller truyền scalar userId; extension chặn nested `user: { connect }`. */
