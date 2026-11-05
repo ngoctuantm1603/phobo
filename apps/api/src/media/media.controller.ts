@@ -1,6 +1,7 @@
 import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { AppError, ErrorCodes, type TenantContext } from '@phobo/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { Readable } from 'node:stream';
 import '@fastify/multipart';
 import { z } from 'zod';
 import { CurrentTenant } from '../auth/auth.decorators.js';
@@ -102,13 +103,79 @@ export class MediaController {
     reply
       .header('cache-control', 'private, max-age=300')
       .header('etag', file.etag)
-      .header('content-type', file.contentType);
+      .header('content-type', file.contentType)
+      .header('x-content-type-options', 'nosniff')
+      .header('content-disposition', `inline; filename="${id}.${file.extension}"`);
     if (req.headers['if-none-match'] === file.etag) {
       file.stream.destroy();
       return reply.status(304).send();
     }
+    if (!thumbnail && file.kind === 'video' && file.sizeBytes !== null) {
+      const size = Number(file.sizeBytes);
+      reply.header('accept-ranges', 'bytes');
+      const requested = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+      if (requested) {
+        const range = parseByteRange(requested, size);
+        if (!range) {
+          file.stream.destroy();
+          return reply.header('content-range', `bytes */${size}`).status(416).send();
+        }
+        reply
+          .status(206)
+          .header('content-range', `bytes ${range.start}-${range.end}/${size}`)
+          .header('content-length', String(range.end - range.start + 1));
+        return reply.send(sliceReadable(file.stream, range.start, range.end));
+      }
+      reply.header('content-length', String(size));
+    }
     return reply.send(file.stream);
   }
+}
+
+export function parseByteRange(value: string, size: number): { start: number; end: number } | null {
+  if (!Number.isSafeInteger(size) || size <= 0 || !value.startsWith('bytes=')) return null;
+  const spec = value.slice(6).trim();
+  if (!spec || spec.includes(',')) return null;
+  const [rawStart, rawEnd] = spec.split('-', 2);
+  if (rawStart === undefined || rawEnd === undefined) return null;
+  if (rawStart === '') {
+    const suffix = Number(rawEnd);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return null;
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(rawStart);
+  const end = rawEnd === '' ? size - 1 : Number(rawEnd);
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 0 ||
+    end < start ||
+    start >= size
+  ) {
+    return null;
+  }
+  return { start, end: Math.min(end, size - 1) };
+}
+
+function sliceReadable(source: Readable, start: number, end: number): Readable {
+  return Readable.from(
+    (async function* () {
+      let offset = 0;
+      for await (const value of source) {
+        const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value);
+        const chunkStart = offset;
+        const chunkEnd = offset + chunk.length - 1;
+        offset += chunk.length;
+        if (chunkEnd < start) continue;
+        if (chunkStart > end) break;
+        const from = Math.max(0, start - chunkStart);
+        const to = Math.min(chunk.length, end - chunkStart + 1);
+        if (to > from) yield chunk.subarray(from, to);
+        if (chunkEnd >= end) break;
+      }
+      source.destroy();
+    })(),
+  );
 }
 
 function invalidQuery() {

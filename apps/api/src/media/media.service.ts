@@ -126,6 +126,9 @@ export class MediaService {
       stream: await this.storage.streamGet(key),
       contentType: thumbnail ? 'image/webp' : row.mime,
       etag: thumbnail ? `"${row.sha256}-thumb"` : `"${row.sha256}"`,
+      sizeBytes: thumbnail ? null : row.sizeBytes,
+      kind: thumbnail ? ('image' as const) : row.kind,
+      extension: thumbnail ? 'webp' : extensionForMime(row.mime),
     };
   }
 
@@ -179,4 +182,17 @@ function toDto(row: MediaAsset) {
 
 function notFound() {
   return new AppError(ErrorCodes.NOT_FOUND, 'Không tìm thấy media', 404);
+}
+
+function extensionForMime(mime: string): string {
+  const known: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'video/mp4': 'mp4',
+    'video/webm': 'webm',
+    'video/quicktime': 'mov',
+  };
+  return known[mime.toLowerCase()] ?? 'bin';
 }
