@@ -7,6 +7,7 @@ import {
   PublicationRepository,
   createSystemClient,
   disconnectPrisma,
+  withTenantTx,
 } from '../index.js';
 import {
   createTestOrgs,
@@ -97,6 +98,7 @@ async function publicationFor(
   campaignId: string,
   status: 'scheduled' | 'queued' | 'processing' | 'failed_retryable' | 'needs_review',
   offsetMs: number,
+  campaignGenerationId?: string,
 ) {
   const userId = userForOrg.get(org)!;
   const item = await contentFor(org);
@@ -120,6 +122,7 @@ async function publicationFor(
   });
   const publication = await new PublicationRepository(tenantCtx(org)).createFrozen({
     campaignId,
+    campaignGenerationId,
     contentItemId: item.id,
     contentVersionId: version.id,
     approvalId: approval.id,
@@ -163,22 +166,157 @@ describe('CAMPAIGN-01 database contracts', () => {
     });
   });
 
-  it('CampaignGenerationRepository cô lập tenant và unique idempotency key theo organization', async () => {
+  it('CampaignGenerationRepository giữ Idempotency-Key 24h rồi cho reuse mà không xóa history', async () => {
     const campaignA1 = await campaignFor(A);
     const campaignA2 = await campaignFor(A);
     const campaignB = await campaignFor(B);
     const key = 'idem-' + randomUUID();
+    const now = new Date('2026-11-06T00:00:00.000Z');
+    const input = {
+      campaignId: campaignA1.id,
+      planHash: randomUUID().replaceAll('-', ''),
+      idempotencyKey: key,
+      createdBy: userForOrg.get(A)!,
+      publicationCount: 0,
+    };
+    const repoA = new CampaignGenerationRepository(tenantCtx(A));
+    const repoB = new CampaignGenerationRepository(tenantCtx(B));
 
-    const firstA = await generationFor(A, campaignA1.id, key);
-    const firstB = await generationFor(B, campaignB.id, key);
-    expect((await new CampaignGenerationRepository(tenantCtx(A)).findByIdempotencyKey(key))?.id).toBe(
-      firstA.id,
+    const first = await repoA.createIdempotent(input, now);
+    expect(first.kind).toBe('created');
+    if (first.kind !== 'created') throw new Error('expected created generation');
+    const replay = await repoA.createIdempotent(
+      { ...input, planHash: randomUUID().replaceAll('-', '') },
+      now,
     );
-    expect((await new CampaignGenerationRepository(tenantCtx(B)).findByIdempotencyKey(key))?.id).toBe(
-      firstB.id,
+    expect(replay.kind).toBe('replay');
+    if (replay.kind !== 'replay') throw new Error('expected replay generation');
+    expect(replay.generation.id).toBe(first.generation.id);
+
+    const conflict = await repoA.createIdempotent(
+      { ...input, campaignId: campaignA2.id, planHash: randomUUID().replaceAll('-', '') },
+      new Date(now.getTime() + 1),
     );
-    await expect(generationFor(A, campaignA2.id, key)).rejects.toThrow();
+    expect(conflict).toEqual({ kind: 'conflict', campaignId: campaignA1.id });
+
+    const firstB = await repoB.createIdempotent(
+      {
+        campaignId: campaignB.id,
+        planHash: randomUUID().replaceAll('-', ''),
+        idempotencyKey: key,
+        createdBy: userForOrg.get(B)!,
+        publicationCount: 0,
+      },
+      now,
+    );
+    expect(firstB.kind).toBe('created');
+
+    const referenced = await publicationFor(A, campaignA1.id, 'scheduled', 70 * 60_000, first.generation.id);
+    const afterExpiry = new Date(now.getTime() + 24 * 60 * 60_000 + 1);
+    const reused = await repoA.createIdempotent(
+      { ...input, campaignId: campaignA2.id, planHash: randomUUID().replaceAll('-', '') },
+      afterExpiry,
+    );
+    expect(reused.kind).toBe('created');
+    if (reused.kind !== 'created') throw new Error('expected reused key to create');
+    expect(reused.generation.id).not.toBe(first.generation.id);
+    expect(await repoA.findByIdempotencyKey(key, afterExpiry)).toMatchObject({ id: reused.generation.id });
+    expect(await sys.campaignGeneration.count({ where: { organizationId: A, idempotencyKey: key } })).toBe(2);
+    expect(await sys.campaignGeneration.findUnique({ where: { id: first.generation.id } })).not.toBeNull();
+    expect(
+      (await sys.publication.findUniqueOrThrow({ where: { id: referenced.id } })).campaignGenerationId,
+    ).toBe(first.generation.id);
     expect(await new CampaignGenerationRepository(tenantCtx(A)).listByCampaign(campaignB.id)).toEqual([]);
+  });
+
+  it('createIdempotent concurrent cùng key chỉ tạo một immutable generation', async () => {
+    const campaign = await campaignFor(A);
+    const key = 'race-' + randomUUID();
+    const now = new Date('2026-11-06T01:00:00.000Z');
+    const input = {
+      campaignId: campaign.id,
+      planHash: randomUUID().replaceAll('-', ''),
+      idempotencyKey: key,
+      createdBy: userForOrg.get(A)!,
+      publicationCount: 0,
+    };
+    const [left, right] = await Promise.all([
+      new CampaignGenerationRepository(tenantCtx(A)).createIdempotent(input, now),
+      new CampaignGenerationRepository(tenantCtx(A)).createIdempotent(input, now),
+    ]);
+    expect([left.kind, right.kind].sort()).toEqual(['created', 'replay']);
+    const ids = [left, right]
+      .filter(
+        (result): result is Extract<typeof result, { kind: 'created' | 'replay' }> =>
+          result.kind !== 'conflict',
+      )
+      .map((result) => result.generation.id);
+    expect(new Set(ids).size).toBe(1);
+    expect(await sys.campaignGeneration.count({ where: { organizationId: A, idempotencyKey: key } })).toBe(1);
+  });
+
+  it('createFrozenIfNoConflict trả null thay vì abort transaction khi exact active schedule đã tồn tại', async () => {
+    const campaign = await campaignFor(A);
+    const userId = userForOrg.get(A)!;
+    const item = await contentFor(A);
+    const version = await sys.contentVersion.create({
+      data: {
+        organizationId: A,
+        contentItemId: item.id,
+        versionNo: 1,
+        body: 'duplicate-safe',
+        createdBy: userId,
+      },
+    });
+    const approval = await sys.approval.create({
+      data: {
+        organizationId: A,
+        contentItemId: item.id,
+        contentVersionId: version.id,
+        decision: 'approved',
+        decidedBy: userId,
+      },
+    });
+    const scheduledAt = new Date(Date.now() + 80 * 60_000);
+    const input = {
+      campaignId: campaign.id,
+      contentItemId: item.id,
+      contentVersionId: version.id,
+      approvalId: approval.id,
+      facebookPageId: pageForOrg.get(A)!,
+      scheduledAt,
+      renderedPayload: {
+        content_type: 'text',
+        body: 'duplicate-safe',
+        media: [],
+        seed_comments: [],
+      },
+      fingerprint: randomUUID().replaceAll('-', ''),
+      createdBy: userId,
+    };
+
+    await withTenantTx(tenantCtx(A), async (tx) => {
+      const repo = new PublicationRepository(tenantCtx(A), tx);
+      expect(await repo.createFrozenIfNoConflict(input)).not.toBeNull();
+      expect(
+        await repo.createFrozenIfNoConflict({ ...input, fingerprint: randomUUID().replaceAll('-', '') }),
+      ).toBeNull();
+      expect(
+        await new CampaignRepository(tenantCtx(A), tx).setStatus(campaign.id, ['draft'], 'active'),
+      ).not.toBeNull();
+    });
+    expect(
+      await sys.publication.count({
+        where: {
+          organizationId: A,
+          facebookPageId: input.facebookPageId,
+          contentVersionId: input.contentVersionId,
+          scheduledAt,
+          status: { not: 'cancelled' },
+        },
+      }),
+    ).toBe(1);
+    expect((await sys.campaign.findUniqueOrThrow({ where: { id: campaign.id } })).status).toBe('active');
   });
 
   it('composite FK chặn target/content/generation khác tenant', async () => {
