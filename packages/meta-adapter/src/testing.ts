@@ -35,6 +35,9 @@ interface FakeMetaPageState {
 export interface FakeMetaAdapterOptions {
   pageSize?: number;
   now?: () => Date;
+  providerUserId?: string;
+  scopes?: string[];
+  expiresAt?: string | null;
 }
 
 export class FakeMetaAdapter implements MetaAdapter {
@@ -45,10 +48,16 @@ export class FakeMetaAdapter implements MetaAdapter {
   private commentSequence = 0;
   private readonly pageSize: number;
   private readonly now: () => Date;
+  private readonly providerUserId: string;
+  private readonly scopes: string[];
+  private readonly expiresAt: string | null | undefined;
 
   constructor(options: FakeMetaAdapterOptions = {}) {
     this.pageSize = Math.max(1, options.pageSize ?? 100);
     this.now = options.now ?? (() => new Date());
+    this.providerUserId = options.providerUserId ?? 'fake-provider-user';
+    this.scopes = options.scopes ?? ['pages_show_list'];
+    this.expiresAt = options.expiresAt;
   }
 
   addPage(input: FakeMetaPageInput): ManagedPage {
@@ -75,9 +84,15 @@ export class FakeMetaAdapter implements MetaAdapter {
     return page;
   }
 
-  failNext(op: MetaOperation, kind: MetaErrorKind, retryAfterMs?: number): void {
+  failNext(
+    op: MetaOperation,
+    kind: MetaErrorKind,
+    retryAfterMs?: number,
+    code?: number,
+    subcode?: number,
+  ): void {
     const queue = this.failures.get(op) ?? [];
-    queue.push(new MetaApiError(kind, `FakeMetaAdapter ${op} failure`, undefined, undefined, retryAfterMs));
+    queue.push(new MetaApiError(kind, 'FakeMetaAdapter ' + op + ' failure', code, subcode, retryAfterMs));
     this.failures.set(op, queue);
   }
 
@@ -98,12 +113,21 @@ export class FakeMetaAdapter implements MetaAdapter {
     _code: string,
     _redirectUri: string,
     _signal?: AbortSignal,
-  ): Promise<{ userToken: string; expiresAt: string | null; scopes: string[] }> {
+  ): Promise<{
+    providerUserId: string;
+    userToken: string;
+    expiresAt: string | null;
+    scopes: string[];
+  }> {
     this.before('exchangeCode');
     return {
+      providerUserId: this.providerUserId,
       userToken: 'fake-user-token',
-      expiresAt: new Date(this.now().getTime() + 60 * 24 * 60 * 60 * 1000).toISOString(),
-      scopes: ['pages_show_list'],
+      expiresAt:
+        this.expiresAt === undefined
+          ? new Date(this.now().getTime() + 60 * 24 * 60 * 60 * 1000).toISOString()
+          : this.expiresAt,
+      scopes: [...this.scopes],
     };
   }
 

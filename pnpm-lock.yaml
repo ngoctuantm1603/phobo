@@ -61,6 +61,9 @@ importers:
       '@phobo/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@phobo/meta-adapter':
+        specifier: workspace:*
+        version: link:../../packages/meta-adapter
       '@phobo/permissions':
         specifier: workspace:*
         version: link:../../packages/permissions

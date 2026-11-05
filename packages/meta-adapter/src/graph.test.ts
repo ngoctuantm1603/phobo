@@ -44,6 +44,7 @@ describe('GraphMetaAdapter', () => {
           { permission: 'email', status: 'declined' },
         ],
       }),
+      response({ id: 'provider-user-123' }),
     );
     const logger = { info: vi.fn() };
     const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch, logger });
@@ -60,13 +61,17 @@ describe('GraphMetaAdapter', () => {
 
     const result = await adapter.exchangeCode('oauth-code', 'https://app.test/callback');
     expect(result.userToken).toBe('long-user-token');
+    expect(result.providerUserId).toBe('provider-user-123');
     expect(result.expiresAt).toBeTruthy();
     expect(result.scopes).toEqual(['pages_show_list', 'pages_manage_posts']);
-    expect(mock.calls).toHaveLength(3);
+    expect(mock.calls).toHaveLength(4);
     expect(mock.calls[0]!.url).toContain('/v26.0/oauth/access_token');
-    expect(mock.calls[1]!.url).toContain('grant_type=fb_exchange_token');
+    expect(mock.calls[0]!.init?.method).toBe('POST');
+    expect(mock.calls[1]!.url).toContain('/v26.0/oauth/access_token');
+    expect(mock.calls[1]!.init?.method).toBe('POST');
     expect(mock.calls[2]!.init?.headers).toBeInstanceOf(Headers);
     expect((mock.calls[2]!.init?.headers as Headers).get('authorization')).toBe('Bearer long-user-token');
+    expect(mock.calls[3]!.url).toContain('/v26.0/me?fields=id');
     const logs = JSON.stringify(logger.info.mock.calls);
     expect(logs).not.toContain('app-secret-456');
     expect(logs).not.toContain('short-user-token');

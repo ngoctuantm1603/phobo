@@ -38,7 +38,11 @@ export type { FlagValue } from './feature-flag.repository.js';
 export { MetaConnectionRepository } from './meta-connection.repository.js';
 export type { CreateMetaConnectionInput } from './meta-connection.repository.js';
 export { FacebookPageRepository } from './facebook-page.repository.js';
-export type { CreateFacebookPageInput, FacebookPageListQuery } from './facebook-page.repository.js';
+export type {
+  CreateFacebookPageInput,
+  FacebookPageListQuery,
+  UpdateFacebookPageInput,
+} from './facebook-page.repository.js';
 export { PageGrantRepository } from './page-grant.repository.js';
 export type { ReplacePageGrantInput } from './page-grant.repository.js';
 export { MediaAssetRepository, MediaAssetSystemRepository } from './media-asset.repository.js';
