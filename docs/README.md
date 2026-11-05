@@ -49,4 +49,12 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 ## Quy trình
 
 - 1 ticket = 1 nhánh = 1 PR (`feat/DB-00-...`). CI phải xanh. Claude merge; PR kiến trúc do Claude viết cần Codex review chéo.
+
+## Secret encryption / key rotation (SEC-01)
+
+- Tạo khóa 32 byte base64, ví dụ PowerShell: `[Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))`.
+- `PHOBO_MASTER_KEYS` theo thứ tự mới → cũ, ví dụ `2026-11:<base64-new>,2026-10:<base64-old>`. **Kid đầu tiên là active key**.
+- Secret gắn resource phải dùng AAD ổn định dạng `<resourceType>:<resourceId>:<capability>`; DB chỉ lưu `enc:v1:<kid>:<iv>:<tag>:<ct>`.
+- Rotate an toàn: thêm kid mới lên đầu → `pnpm --filter @phobo/database rotate-secrets --dry-run` → `pnpm --filter @phobo/database rotate-secrets --apply` → chạy dry-run lại đến khi `remaining=0` → mới bỏ kid cũ khỏi env.
+- CLI chỉ log số dòng, không log plaintext/ciphertext. Mỗi cột `*_enc` mới phải đăng ký trong `SECRET_COLUMNS` của `packages/database/src/tooling/rotate-secrets.ts`.
 - Migration forward-only (`prisma migrate deploy`), expand → deploy → contract; backup trước migration nguy hiểm.
