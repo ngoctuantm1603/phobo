@@ -24,7 +24,7 @@ describe('publication reconcile fingerprint matching', () => {
     expect(matchesPublishedPost(post({ message: 'Different' }), 'page', payload, fingerprint)).toBe(false);
   });
 
-  it('requires a photo attachment and preserves frozen media hashes for photo candidates', () => {
+  it('never auto-matches photo candidates because provider data lacks the original media hash', () => {
     const media = [{ media_id: 'm1', storage_key: 'org/m1.jpg', sha256: 'a'.repeat(64) }];
     const payload = parseRenderedPublication({ content_type: 'photo', body: 'Approved body', media });
     const fingerprint = publicationFingerprint({
@@ -41,11 +41,11 @@ describe('publication reconcile fingerprint matching', () => {
         payload,
         fingerprint,
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(matchesPublishedPost(post(), 'page', payload, fingerprint)).toBe(false);
   });
 
-  it('matches link publications using the frozen link and rejects photo attachments', () => {
+  it('never auto-matches links because provider data lacks the original target URL', () => {
     const payload = parseRenderedPublication({
       content_type: 'link',
       body: 'Approved body',
@@ -58,7 +58,7 @@ describe('publication reconcile fingerprint matching', () => {
       link: payload.link,
     });
 
-    expect(matchesPublishedPost(post(), 'page', payload, fingerprint)).toBe(true);
+    expect(matchesPublishedPost(post(), 'page', payload, fingerprint)).toBe(false);
     expect(
       matchesPublishedPost(
         post({ attachments: [{ type: 'photo', mediaType: 'photo' }] }),

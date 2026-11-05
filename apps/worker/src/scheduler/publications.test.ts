@@ -3,7 +3,7 @@ import type { Logger } from 'pino';
 import { scheduleDuePublications, type PublicationSchedulerDependencies } from './publications.js';
 
 function logger(): Logger {
-  return { info: vi.fn(), error: vi.fn() } as unknown as Logger;
+  return { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as Logger;
 }
 
 describe('publication scheduler', () => {
@@ -13,6 +13,7 @@ describe('publication scheduler', () => {
       listActiveOrganizationIds: async () => ['org-enabled', 'org-disabled'],
       publishingEnabled: async (organizationId) => organizationId === 'org-enabled',
       claimDueAndEnqueue: claim,
+      recoverStaleProcessing: vi.fn(async () => 0),
     };
     const now = new Date('2026-11-06T00:00:00.000Z');
 
@@ -27,9 +28,26 @@ describe('publication scheduler', () => {
       listActiveOrganizationIds: async () => ['org-disabled'],
       publishingEnabled: async () => false,
       claimDueAndEnqueue: claim,
+      recoverStaleProcessing: vi.fn(async () => 0),
     };
 
     await expect(scheduleDuePublications(logger(), new Date(), dependencies)).resolves.toBe(0);
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it('recovers stale processing even while publishing is disabled', async () => {
+    const recover = vi.fn(async () => 1);
+    const claim = vi.fn(async () => []);
+    const dependencies: PublicationSchedulerDependencies = {
+      listActiveOrganizationIds: async () => ['org-disabled'],
+      publishingEnabled: async () => false,
+      claimDueAndEnqueue: claim,
+      recoverStaleProcessing: recover,
+    };
+    const now = new Date('2026-11-06T00:00:00.000Z');
+
+    await expect(scheduleDuePublications(logger(), now, dependencies)).resolves.toBe(0);
+    expect(recover).toHaveBeenCalledWith('org-disabled', now);
     expect(claim).not.toHaveBeenCalled();
   });
 });

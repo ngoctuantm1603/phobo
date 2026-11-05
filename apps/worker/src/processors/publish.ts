@@ -13,6 +13,7 @@ import { MetaApiError, type FrozenPayload } from '@phobo/meta-adapter';
 import { publicationRetryDelayMs, tenantContext } from '@phobo/shared';
 import type { StorageAdapter } from '@phobo/storage';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
+import { isProcessingStale, recoverProcessingPublication } from '../scheduler/processing-recovery.js';
 import type { ProcessorContext } from './registry.js';
 
 export interface RenderedPublication {
@@ -88,6 +89,10 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
     return;
   }
   if (row.generation !== job.generation) return;
+  if (row.status === 'processing') {
+    if (isProcessingStale(row.updatedAt)) await recoverProcessingPublication(row);
+    return;
+  }
   if (row.status === 'failed_retryable') {
     if (!row.nextRetryAt || row.nextRetryAt.getTime() > Date.now()) return;
     if (!(await publications.transition(row.id, ['failed_retryable'], 'queued', { nextRetryAt: null })))
@@ -95,9 +100,23 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
   } else if (row.status !== 'queued') {
     return;
   }
-  if (!(await publications.transition(row.id, ['queued'], 'processing'))) return;
   const started = Date.now();
   const attemptNo = row.attemptsCount + 1;
+  const processingStarted = await withTenantTx(org, async (tx) => {
+    const moved = await new PublicationRepository(org, tx).transition(row.id, ['queued'], 'processing');
+    if (!moved) return false;
+    await new DomainEventRepository(org, tx).append(
+      {
+        type: 'publication.processing_started',
+        aggregateType: 'publication',
+        aggregateId: row.id,
+        payload: { generation: row.generation, attemptNo },
+      },
+      [],
+    );
+    return true;
+  });
+  if (!processingStarted) return;
   let outcome: 'ok' | 'not_sent' | 'sent_unknown' | 'permission' | 'fatal' = 'fatal';
   let provider: { providerPostId: string; permalink?: string } | null = null;
   let failure: unknown;
@@ -339,13 +358,26 @@ export async function deliverSeedComments(
       await repo.transition(comment.id, 'pending', 'skipped', { error: 'CAPABILITY_MISSING' });
       continue;
     }
+    // There is no provider idempotency key for createComment. Claim by moving pending
+    // to failed/uncertain before the provider call. A crash after Meta accepts the
+    // comment therefore cannot cause an automatic resend on replay.
+    const claimed = await repo.transition(comment.id, 'pending', 'failed', { error: 'SEND_UNCERTAIN' });
+    if (!claimed) continue;
+    let result: { providerCommentId: string };
     try {
-      const result = await ctx.adapter.createComment(token, objectId, comment.body);
-      await repo.transition(comment.id, 'pending', 'posted', { providerCommentId: result.providerCommentId });
+      result = await ctx.adapter.createComment(token, objectId, comment.body);
     } catch (error) {
-      await repo.transition(comment.id, 'pending', 'failed', {
+      await repo.transition(comment.id, 'failed', 'failed', {
         error: error instanceof MetaApiError ? error.kind : 'COMMENT_FAILED',
       });
+      continue;
+    }
+    const posted = await repo.transition(comment.id, 'failed', 'posted', {
+      providerCommentId: result.providerCommentId,
+      error: null,
+    });
+    if (!posted) {
+      throw new Error('SEED_COMMENT_POST_STATE_LOST');
     }
   }
 }

@@ -1,6 +1,7 @@
 import { FeatureFlagRepository, OrganizationRepository, PublicationSystemRepository } from '@phobo/database';
 import { systemContext, tenantContext } from '@phobo/shared';
 import type { Logger } from 'pino';
+import { recoverStaleProcessingForOrganization } from './processing-recovery.js';
 
 export const PUBLICATION_POLL_MS = 30_000;
 const SYSTEM = systemContext('worker:publication-scheduler');
@@ -9,6 +10,7 @@ export interface PublicationSchedulerDependencies {
   listActiveOrganizationIds(): Promise<string[]>;
   publishingEnabled(organizationId: string): Promise<boolean>;
   claimDueAndEnqueue(organizationId: string, limit: number, now: Date): Promise<readonly { id: string }[]>;
+  recoverStaleProcessing(organizationId: string, now: Date): Promise<number>;
 }
 
 const defaultDependencies: PublicationSchedulerDependencies = {
@@ -22,6 +24,7 @@ const defaultDependencies: PublicationSchedulerDependencies = {
   claimDueAndEnqueue(organizationId, limit, now) {
     return new PublicationSystemRepository(SYSTEM).claimDueAndEnqueue(organizationId, limit, now);
   },
+  recoverStaleProcessing: recoverStaleProcessingForOrganization,
 };
 
 /** Claim and enqueue are a single database transaction, including on competing scheduler instances. */
@@ -33,6 +36,10 @@ export async function scheduleDuePublications(
   const organizations = await dependencies.listActiveOrganizationIds();
   const enabled = new Set<string>();
   for (const organizationId of organizations) {
+    const recovered = await dependencies.recoverStaleProcessing(organizationId, now);
+    if (recovered > 0) {
+      logger.warn({ organizationId, recovered }, 'stale publication processing moved to reconcile');
+    }
     if (await dependencies.publishingEnabled(organizationId)) enabled.add(organizationId);
   }
   if (enabled.size === 0) return 0;

@@ -20,13 +20,11 @@ export function matchesPublishedPost(
   payload: RenderedPublication,
   expectedFingerprint: string,
 ): boolean {
-  const hasPhotoAttachment = post.attachments.some((attachment) => {
-    const kind = `${attachment.type} ${attachment.mediaType ?? ''}`.toLowerCase();
-    return kind.includes('photo') || kind.includes('image');
-  });
-  if ((payload.content_type === 'photo' || payload.content_type === 'multi_photo') !== hasPhotoAttachment) {
-    return false;
-  }
+  // Current PublishedPost data exposes neither original media sha256 nor link target.
+  // Reusing the frozen values would only prove "same message + expected payload", not
+  // that Meta actually contains the same media/link. Be conservative: only text posts
+  // have enough provider data to reproduce the frozen fingerprint exactly.
+  if (payload.content_type !== 'text') return false;
   if (payload.content_type === 'text' && post.attachments.length > 0) return false;
   return (
     publicationFingerprint({
@@ -149,9 +147,11 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
     }
     const reason = unavailable
       ? 'RECONCILE_UNAVAILABLE'
-      : matches.length > 1
-        ? 'MULTIPLE_MATCHES'
-        : 'NO_MATCH';
+      : frozenPayload?.content_type !== 'text'
+        ? 'UNVERIFIABLE_FINGERPRINT'
+        : matches.length > 1
+          ? 'MULTIPLE_MATCHES'
+          : 'NO_MATCH';
     if (await repo.transition(row.id, ['reconciling'], 'needs_review', { needsReviewReason: reason })) {
       await events.append(
         {
