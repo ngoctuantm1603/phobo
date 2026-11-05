@@ -57,4 +57,18 @@ describe('FakeMetaAdapter', () => {
       providerCommentId: 'p1_1_comment_1',
     });
   });
+
+  it('exchangeCode cho phép cấu hình provider user/scopes để test OAuth', async () => {
+    const fake = new FakeMetaAdapter({
+      providerUserId: 'provider-user-test',
+      scopes: ['pages_show_list', 'read_insights'],
+      expiresAt: null,
+    });
+    await expect(fake.exchangeCode('code', 'https://app.test/callback')).resolves.toEqual({
+      providerUserId: 'provider-user-test',
+      userToken: 'fake-user-token',
+      expiresAt: null,
+      scopes: ['pages_show_list', 'read_insights'],
+    });
+  });
 });

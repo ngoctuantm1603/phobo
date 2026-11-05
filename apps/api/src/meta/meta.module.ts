@@ -17,7 +17,7 @@ import { META_ADAPTER } from './meta.tokens.js';
     {
       provide: META_ADAPTER,
       useFactory: () => {
-        if (process.env.NODE_ENV === 'test') return new FakeMetaAdapter();
+        if (process.env.NODE_ENV === 'test' || process.env.VITEST) return new FakeMetaAdapter();
         const cfg = getConfig();
         return createMetaAdapter({
           META_APP_ID: cfg.META_APP_ID,

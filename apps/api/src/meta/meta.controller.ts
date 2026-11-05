@@ -64,7 +64,10 @@ export class MetaController {
         req.cookies?.[OAUTH_COOKIE],
         requestMeta(req),
       );
-      return reply.redirect('/meta/connections?connected=' + encodeURIComponent(connection.id));
+      return reply
+        .status(302)
+        .header('location', '/meta/connections?connected=' + encodeURIComponent(connection.id))
+        .send();
     } finally {
       reply.clearCookie(OAUTH_COOKIE, {
         path: '/api/v1/meta/connect',

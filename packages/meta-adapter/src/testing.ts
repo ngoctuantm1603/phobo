@@ -84,9 +84,15 @@ export class FakeMetaAdapter implements MetaAdapter {
     return page;
   }
 
-  failNext(op: MetaOperation, kind: MetaErrorKind, retryAfterMs?: number): void {
+  failNext(
+    op: MetaOperation,
+    kind: MetaErrorKind,
+    retryAfterMs?: number,
+    code?: number,
+    subcode?: number,
+  ): void {
     const queue = this.failures.get(op) ?? [];
-    queue.push(new MetaApiError(kind, `FakeMetaAdapter ${op} failure`, undefined, undefined, retryAfterMs));
+    queue.push(new MetaApiError(kind, 'FakeMetaAdapter ' + op + ' failure', code, subcode, retryAfterMs));
     this.failures.set(op, queue);
   }
 
