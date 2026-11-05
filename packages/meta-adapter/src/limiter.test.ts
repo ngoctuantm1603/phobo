@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MetaApiError } from './core.js';
+import type { MetaApiError } from './core.js';
 import { TokenBucketRateLimiter, parseUsage } from './limiter.js';
 
 describe('TokenBucketRateLimiter', () => {

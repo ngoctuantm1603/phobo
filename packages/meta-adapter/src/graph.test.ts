@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_META_CONFIG,
   GraphMetaAdapter,
-  MetaApiError,
   TokenBucketRateLimiter,
   createMetaAdapter,
   type MetaAdapterConfig,
