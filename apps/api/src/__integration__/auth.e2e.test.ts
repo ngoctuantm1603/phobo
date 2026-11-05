@@ -136,6 +136,24 @@ describe('AUTH-01 e2e', () => {
     expect(newMe.json<{ organization: { id: string } }>().organization.id).toBe(orgB);
   });
 
+  it('switch-org sang organization không có membership trả 403', async () => {
+    const orphanOrg = await sys.organization.create({
+      data: { name: 'Auth No Membership', slug: `auth-no-membership-${Date.now()}` },
+    });
+    try {
+      const { cookies, csrf } = await loginAs(email, password);
+      const denied = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/switch-org',
+        headers: { cookie: cookies, 'x-csrf-token': csrf },
+        payload: { organizationId: orphanOrg.id },
+      });
+      expect(denied.statusCode).toBe(403);
+    } finally {
+      await sys.organization.delete({ where: { id: orphanOrg.id } });
+    }
+  });
+
   it('revoke session làm cookie đó 401', async () => {
     const { cookies, csrf } = await loginAs(email, password);
     const sessions = await app.inject({
@@ -154,6 +172,39 @@ describe('AUTH-01 e2e', () => {
     expect(revoked.statusCode).toBe(200);
     const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { cookie: cookies } });
     expect(me.statusCode).toBe(401);
+  });
+
+  it('viewer DELETE session của user khác trả 403', async () => {
+    const viewer = await sys.user.create({
+      data: {
+        email: `auth-viewer-${Date.now()}@test.local`,
+        passwordHash: await hashPassword(password),
+        displayName: 'Auth Viewer',
+      },
+    });
+    await sys.membership.create({
+      data: { organizationId: orgA, userId: viewer.id, role: 'viewer', acceptedAt: new Date() },
+    });
+    try {
+      const ownerAuth = await loginAs(email, password);
+      const ownerSessions = await app.inject({
+        method: 'GET',
+        url: '/api/v1/auth/sessions',
+        headers: { cookie: ownerAuth.cookies },
+      });
+      const target = ownerSessions.json<Array<{ id: string }>>()[0];
+      expect(target).toBeTruthy();
+
+      const viewerAuth = await loginAs(viewer.email, password);
+      const denied = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/auth/sessions/${target!.id}`,
+        headers: { cookie: viewerAuth.cookies, 'x-csrf-token': viewerAuth.csrf },
+      });
+      expect(denied.statusCode).toBe(403);
+    } finally {
+      await sys.user.delete({ where: { id: viewer.id } });
+    }
   });
 
   it('membership disabled bị từ chối ngay request kế tiếp', async () => {

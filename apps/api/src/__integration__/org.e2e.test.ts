@@ -170,6 +170,40 @@ describe('ORG-01 e2e', () => {
     expect(membership?.disabledAt).toBeNull();
   });
 
+  it('existing user accept bằng password dùng cùng email+IP rate limit như login', async () => {
+    const existingEmail = `existing-rate-${stamp}@test.local`;
+    const existing = await sys.user.create({
+      data: {
+        email: existingEmail,
+        passwordHash: await hashPassword(password),
+        displayName: 'Existing Rate User',
+      },
+    });
+    createdUsers.push(existing.id);
+    const owner = await login(ownerEmail);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/invitations',
+      headers: authHeaders(owner),
+      payload: { email: existingEmail, role: 'viewer' },
+    });
+    expect(created.statusCode).toBe(201);
+    const invitation = created.json<{ invitationId: string; acceptUrl: string }>();
+    const token = invitation.acceptUrl.split('/').pop()!;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/invitations/${token}/accept`,
+        remoteAddress: '203.0.113.88',
+        payload: { password: 'wrong-password' },
+      });
+      expect(response.statusCode).toBe(attempt === 5 ? 429 : 401);
+    }
+    expect(
+      (await sys.invitation.findUnique({ where: { id: invitation.invitationId } }))?.acceptedAt,
+    ).toBeNull();
+  });
+
   it('existing user có session hợp lệ của chính mình thì accept và rotate session sang org mời', async () => {
     const existingEmail = `existing-session-${stamp}@test.local`;
     const existing = await sys.user.create({

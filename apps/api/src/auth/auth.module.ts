@@ -17,6 +17,6 @@ import { AuditModule } from '../audit/audit.module.js';
     { provide: APP_GUARD, useClass: SessionGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
   ],
-  exports: [AuthService],
+  exports: [AuthService, LoginRateLimitService],
 })
 export class AuthModule {}
