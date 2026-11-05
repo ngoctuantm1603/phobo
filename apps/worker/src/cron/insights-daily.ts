@@ -30,7 +30,13 @@ export interface InsightsDailyDependencies {
   activeOrganizations(): Promise<string[]>;
   enabled(organizationId: string): Promise<boolean>;
   eligiblePages(organizationId: string): Promise<string[]>;
-  enqueue(organizationId: string, pageId: string, generation: number, since: string, until: string): Promise<void>;
+  enqueue(
+    organizationId: string,
+    pageId: string,
+    generation: number,
+    since: string,
+    until: string,
+  ): Promise<void>;
 }
 
 const defaults: InsightsDailyDependencies = {
@@ -40,7 +46,8 @@ const defaults: InsightsDailyDependencies = {
     );
   },
   async enabled(organizationId) {
-    return (await new FeatureFlagRepository(tenantContext(organizationId, null)).get('insights_sync')).enabled;
+    return (await new FeatureFlagRepository(tenantContext(organizationId, null)).get('insights_sync'))
+      .enabled;
   },
   async eligiblePages(organizationId) {
     const pages = await new FacebookPageRepository(tenantContext(organizationId, null)).exportRows({
