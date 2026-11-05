@@ -102,6 +102,7 @@ export type MetaOperation =
   | 'exchangeCode'
   | 'exchangeLongLivedToken'
   | 'listScopes'
+  | 'getUserProfile'
   | 'listManagedPages'
   | 'checkCapabilities'
   | 'getPageSnapshot'
@@ -159,7 +160,12 @@ export interface MetaAdapter {
     code: string,
     redirectUri: string,
     signal?: AbortSignal,
-  ): Promise<{ userToken: string; expiresAt: string | null; scopes: string[] }>;
+  ): Promise<{
+    providerUserId: string;
+    userToken: string;
+    expiresAt: string | null;
+    scopes: string[];
+  }>;
   listManagedPages(
     userToken: string,
     cursor?: string,

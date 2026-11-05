@@ -81,38 +81,51 @@ export class GraphMetaAdapter implements MetaAdapter {
     code: string,
     redirectUri: string,
     signal?: AbortSignal,
-  ): Promise<{ userToken: string; expiresAt: string | null; scopes: string[] }> {
+  ): Promise<{
+    providerUserId: string;
+    userToken: string;
+    expiresAt: string | null;
+    scopes: string[];
+  }> {
+    const shortBody = new URLSearchParams();
+    shortBody.set('client_id', this.config.appId);
+    shortBody.set('client_secret', this.config.appSecret);
+    shortBody.set('redirect_uri', redirectUri);
+    shortBody.set('code', code);
     const short = await this.requestJson<{ access_token: string; expires_in?: number }>(
       'exchangeCode',
       'oauth/access_token',
       {
-        query: {
-          client_id: this.config.appId,
-          client_secret: this.config.appSecret,
-          redirect_uri: redirectUri,
-          code,
-        },
+        method: 'POST',
+        body: shortBody,
         signal,
       },
     );
+    const longBody = new URLSearchParams();
+    longBody.set('grant_type', 'fb_exchange_token');
+    longBody.set('client_id', this.config.appId);
+    longBody.set('client_secret', this.config.appSecret);
+    longBody.set('fb_exchange_token', short.access_token);
     const long = await this.requestJson<{ access_token: string; expires_in?: number }>(
       'exchangeLongLivedToken',
       'oauth/access_token',
       {
-        query: {
-          grant_type: 'fb_exchange_token',
-          client_id: this.config.appId,
-          client_secret: this.config.appSecret,
-          fb_exchange_token: short.access_token,
-        },
+        method: 'POST',
+        body: longBody,
         signal,
       },
     );
     const permissions = await this.requestJson<{
       data?: Array<{ permission?: string; status?: string }>;
     }>('listScopes', 'me/permissions', { token: long.access_token, signal });
-    const expiresIn = long.expires_in ?? short.expires_in;
+    const profile = await this.requestJson<{ id?: string }>('getUserProfile', 'me', {
+      query: { fields: 'id' },
+      token: long.access_token,
+      signal,
+    });
+    const expiresIn = long.expires_in ?? short.expires_in ?? 60 * 24 * 60 * 60;
     return {
+      providerUserId: requiredId(profile.id, 'getUserProfile'),
       userToken: long.access_token,
       expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : null,
       scopes: (permissions.data ?? [])

@@ -19,6 +19,7 @@
     "@nestjs/platform-fastify": "^11.0.0",
     "@phobo/auth": "workspace:*",
     "@phobo/database": "workspace:*",
+    "@phobo/meta-adapter": "workspace:*",
     "@phobo/permissions": "workspace:*",
     "@phobo/shared": "workspace:*",
     "@phobo/storage": "workspace:*",

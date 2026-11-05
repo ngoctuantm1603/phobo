@@ -21,7 +21,10 @@ export const AUDIT_ACTIONS = {
   'flag.update': { targetType: 'feature_flag', keys: ['key', 'scope', 'from', 'to'] },
   'meta.connect': { targetType: 'meta_connection', keys: ['providerUserId', 'scopes'] },
   'meta.revoke': { targetType: 'meta_connection', keys: ['connectionId'] },
-  'page.import': { targetType: 'facebook_page', keys: ['pageId', 'providerPageId'] },
+  'page.import': {
+    targetType: 'facebook_page',
+    keys: ['pageId', 'providerPageId', 'count', 'providerPageIds'],
+  },
   'media.upload': { targetType: 'media_asset', keys: ['mediaId', 'kind', 'sizeBytes', 'sha256'] },
   'media.delete': { targetType: 'media_asset', keys: ['mediaId'] },
   'content.submit': { targetType: 'content', keys: ['contentId', 'pageId'] },

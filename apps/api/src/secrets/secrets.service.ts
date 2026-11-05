@@ -7,6 +7,7 @@ export interface SecretRevealMeta {
   capability: string;
   resourceType: string;
   resourceId: string;
+  aadField?: string;
 }
 
 @Injectable()
@@ -44,5 +45,5 @@ export class SecretsService {
 }
 
 export function resourceAad(meta: SecretRevealMeta): string {
-  return `${meta.resourceType}:${meta.resourceId}:${meta.capability}`;
+  return meta.resourceType + ':' + meta.resourceId + ':' + (meta.aadField ?? meta.capability);
 }
