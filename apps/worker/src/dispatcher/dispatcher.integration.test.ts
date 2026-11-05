@@ -5,16 +5,15 @@ import {
   disconnectPrisma,
   JobOutboxRepository,
   JobOutboxSystemRepository,
-  OrganizationRepository,
   withTenantTx,
 } from '@phobo/database';
+import { createTestOrgs, deleteTestOrgs } from '@phobo/database/testing';
 import { systemContext, tenantContext } from '@phobo/shared';
 import { OutboxDispatcher, type OutboxJob } from './dispatcher.js';
 
 const redisUrl = process.env.REDIS_URL;
 const stamp = Date.now();
 const orgIds: string[] = [];
-const organizations = new OrganizationRepository(systemContext('outbox-integration-setup'));
 const logger = pino({ level: 'silent' });
 const queueName = 'outbox-integration-' + stamp;
 let queue: Queue<OutboxJob>;
@@ -23,8 +22,8 @@ let handled = 0;
 
 describe.skipIf(!redisUrl)('OUTBOX-01 Redis integration', () => {
   beforeAll(async () => {
-    const org = await organizations.create({ name: 'OUTBOX Integration', slug: 'outbox-it-' + stamp });
-    orgIds.push(org.id);
+    const orgs = await createTestOrgs(1, 'outbox-it-' + stamp);
+    orgIds.push(...orgs.ids);
     const connection = { url: redisUrl!, maxRetriesPerRequest: null };
     queue = new Queue<OutboxJob>(queueName, { connection: { url: redisUrl!, maxRetriesPerRequest: 1 } });
     await queue.obliterate({ force: true }).catch(() => undefined);
@@ -44,7 +43,7 @@ describe.skipIf(!redisUrl)('OUTBOX-01 Redis integration', () => {
       await queue.obliterate({ force: true }).catch(() => undefined);
       await queue.close();
     }
-    for (const orgId of orgIds) await organizations.update(orgId, { status: 'archived' });
+    await deleteTestOrgs(orgIds);
     await disconnectPrisma();
   });
 
