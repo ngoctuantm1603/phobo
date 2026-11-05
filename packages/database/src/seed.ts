@@ -2,7 +2,7 @@ import { hashPassword } from '@phobo/auth';
 import { getBasePrisma, disconnectPrisma } from './client.js';
 
 // Seed dev: org TDH + owner. Mật khẩu owner BẮT BUỘC qua env SEED_OWNER_PASSWORD và không bao giờ in ra log.
-// Hash scrypt tạm cho DB-00; AUTH-01 chuyển sang argon2id.
+// AUTH-01: hash owner bằng Argon2id.
 async function main() {
   const password = process.env.SEED_OWNER_PASSWORD;
   if (!password || password.length < 8) {
@@ -24,6 +24,11 @@ async function main() {
     where: { organizationId_userId: { organizationId: org.id, userId: owner.id } },
     update: {},
     create: { organizationId: org.id, userId: owner.id, role: 'owner', acceptedAt: new Date() },
+  });
+  await prisma.brand.upsert({
+    where: { organizationId_slug: { organizationId: org.id, slug: 'ribeto' } },
+    update: {},
+    create: { organizationId: org.id, name: 'Ribeto', slug: 'ribeto' },
   });
   console.log(`Seed OK: org=${org.slug} owner=${owner.email}`);
 }
