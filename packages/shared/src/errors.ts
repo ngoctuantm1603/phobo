@@ -10,6 +10,8 @@ export const ErrorCodes = {
   TENANT_MISMATCH: 'TENANT_MISMATCH',
   META_UNAVAILABLE: 'META_UNAVAILABLE',
   META_PERMISSION: 'META_PERMISSION',
+  STALE_VERSION: 'STALE_VERSION',
+  SELF_APPROVAL: 'SELF_APPROVAL',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
