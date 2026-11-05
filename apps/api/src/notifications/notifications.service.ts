@@ -34,7 +34,7 @@ export class NotificationsService {
 
   async getTelegram(ctx: TenantContext) {
     const row = await new NotificationChannelRepository(ctx).get('telegram');
-    return { data: row ? this.safeChannel(row, this.openConfig(row.id, row.configEnc)) : null };
+    return { data: row ? this.safeChannel(row) : null };
   }
 
   async putTelegram(ctx: TenantContext, input: PutTelegramInput, req: FastifyRequest) {
@@ -53,6 +53,7 @@ export class NotificationsService {
       id,
       kind: 'telegram',
       configEnc: sealed,
+      chatIdMasked: maskChatId(input.chatId),
       events: input.events,
       enabled: input.enabled,
     });
@@ -71,7 +72,7 @@ export class NotificationsService {
       },
       req,
     );
-    return { data: this.safeChannel(row, config) };
+    return { data: this.safeChannel(row) };
   }
 
   async testTelegram(ctx: TenantContext, req: FastifyRequest) {
@@ -134,14 +135,19 @@ export class NotificationsService {
     return 'notification_channels:' + id + ':config';
   }
 
-  private safeChannel(
-    row: { id: string; kind: string; events: string[]; enabled: boolean; createdAt: Date; updatedAt: Date },
-    config: TelegramConfig,
-  ) {
+  private safeChannel(row: {
+    id: string;
+    kind: string;
+    chatIdMasked?: string | null;
+    events: string[];
+    enabled: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  }) {
     return {
       id: row.id,
       kind: row.kind,
-      chatIdMasked: maskChatId(config.chatId),
+      chatIdMasked: row.chatIdMasked ?? null,
       events: row.events,
       enabled: row.enabled,
       createdAt: row.createdAt,

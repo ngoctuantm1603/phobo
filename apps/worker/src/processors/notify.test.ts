@@ -71,7 +71,15 @@ function harness(send = vi.fn(async () => undefined)) {
     digest: new NotificationDigest(),
     now: () => new Date('2026-11-06T00:00:00.000Z'),
   };
-  return { ctx, dependencies, send, markDelivery, rows, logs };
+  return {
+    ctx,
+    dependencies,
+    send,
+    markDelivery,
+    rows,
+    logs,
+    reveal: ctx.secrets.reveal as ReturnType<typeof vi.fn>,
+  };
 }
 
 describe('NOTIF-01 notify processor', () => {
@@ -92,6 +100,39 @@ describe('NOTIF-01 notify processor', () => {
     await processNotifyDeliveries(h.ctx, h.dependencies);
     expect(h.send).toHaveBeenCalledTimes(1);
     expect(h.markDelivery).toHaveBeenCalledTimes(2);
+  });
+
+  it('reveal secret đúng 1 lần/channel trong một batch nhiều delivery', async () => {
+    const h = harness();
+    const second = { ...event, id: '11111111-1111-7111-8111-111111111112', aggregateId: 'worker-b' };
+    const claim = h.ctx.systemDb.events.claimDeliveries as ReturnType<typeof vi.fn>;
+    const find = h.ctx.systemDb.events.findEvent as ReturnType<typeof vi.fn>;
+    claim.mockResolvedValueOnce([
+      {
+        eventId: event.id,
+        organizationId: event.organizationId,
+        consumer: 'notify',
+        status: 'pending',
+        attempts: 1,
+        lastError: null,
+        nextAttemptAt: new Date(),
+        processedAt: null,
+      },
+      {
+        eventId: second.id,
+        organizationId: second.organizationId,
+        consumer: 'notify',
+        status: 'pending',
+        attempts: 1,
+        lastError: null,
+        nextAttemptAt: new Date(),
+        processedAt: null,
+      },
+    ]);
+    find.mockImplementation(async (id: string) => (id === second.id ? second : event));
+    await processNotifyDeliveries(h.ctx, h.dependencies);
+    expect(h.send).toHaveBeenCalledTimes(2);
+    expect(h.reveal).toHaveBeenCalledTimes(1);
   });
 
   it('Telegram 429 retry theo retry_after', async () => {

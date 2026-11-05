@@ -972,6 +972,7 @@ model NotificationChannel {
   organizationId String           @map("organization_id") @db.Uuid
   kind           NotificationKind @default(telegram)
   configEnc      String           @map("config_enc")
+  chatIdMasked   String?          @map("chat_id_masked")
   events         String[]         @default([])
   enabled        Boolean          @default(true)
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz

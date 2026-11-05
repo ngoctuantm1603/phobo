@@ -82,6 +82,7 @@ describe('NOTIF-01 notifications API', () => {
     expect(row.organizationId).toBe(orgA);
     expect(row.configEnc).toMatch(/^enc:v1:/);
     expect(row.configEnc).not.toContain('VERY_SECRET');
+    expect(row.chatIdMasked).toBe('***6789');
 
     const get = await app.inject({
       method: 'GET',
