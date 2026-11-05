@@ -12,6 +12,7 @@ describe('MediaController file hardening', () => {
     expect(parseByteRange('bytes=7-', 10)).toEqual({ start: 7, end: 9 });
     expect(parseByteRange('bytes=-3', 10)).toEqual({ start: 7, end: 9 });
     expect(parseByteRange('bytes=1-2,4-5', 10)).toBeNull();
+    expect(parseByteRange('bytes=1-2-3', 10)).toBeNull();
     expect(parseByteRange('bytes=10-', 10)).toBeNull();
   });
 

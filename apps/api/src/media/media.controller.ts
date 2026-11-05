@@ -135,7 +135,7 @@ export class MediaController {
 export function parseByteRange(value: string, size: number): { start: number; end: number } | null {
   if (!Number.isSafeInteger(size) || size <= 0 || !value.startsWith('bytes=')) return null;
   const spec = value.slice(6).trim();
-  if (!spec || spec.includes(',')) return null;
+  if (!/^\d*-\d*$/.test(spec)) return null;
   const [rawStart, rawEnd] = spec.split('-', 2);
   if (rawStart === undefined || rawEnd === undefined) return null;
   if (rawStart === '') {
