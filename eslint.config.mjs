@@ -50,6 +50,23 @@ const databaseToolingRestriction = {
   ],
 };
 
+const databaseClientFactoryRestriction = {
+  paths: [
+    {
+      name: '@phobo/database',
+      importNames: ['createTenantClient', 'createSystemClient'],
+      message:
+        'apps/** phải truy cập DB qua repository; cấm createTenantClient/createSystemClient (ARCHITECTURE §1.5).',
+    },
+  ],
+  patterns: [
+    {
+      group: ['**/packages/database/src/tenant-client.*', '**/database/src/tenant-client.*'],
+      message: 'apps/** không được import tenant-client trực tiếp (ARCHITECTURE §1.5).',
+    },
+  ],
+};
+
 export default tseslint.config(
   {
     ignores: ['**/dist/**', '**/node_modules/**', '**/.turbo/**', '**/coverage/**', 'pnpm-lock.yaml'],
@@ -82,7 +99,15 @@ export default tseslint.config(
   {
     files: ['apps/**/*.{ts,tsx}', 'packages/!(database)/**/*.{ts,tsx}'],
     ignores: ['apps/api/src/__integration__/**'],
-    rules: { 'no-restricted-imports': ['error', databaseToolingRestriction] },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [...databaseToolingRestriction.paths, ...databaseClientFactoryRestriction.paths],
+          patterns: [...databaseToolingRestriction.patterns, ...databaseClientFactoryRestriction.patterns],
+        },
+      ],
+    },
   },
   // no-restricted-syntax: ESLint thay cả config khi block sau cùng rule, nên 3 block dưới KHÔNG được chồng file.
   // (a) Mặc định: cấm raw query (ARCHITECTURE §1.5) và cấm literal facebook.com (§1.2).
@@ -113,6 +138,7 @@ export default tseslint.config(
           paths: [
             ...prismaClientRestriction.paths,
             ...databaseToolingRestriction.paths,
+            ...databaseClientFactoryRestriction.paths,
             {
               name: '@phobo/database',
               importNames: ['AuditLogRepository', 'AuditLogSystemRepository'],
@@ -122,6 +148,7 @@ export default tseslint.config(
           patterns: [
             ...prismaClientRestriction.patterns,
             ...databaseToolingRestriction.patterns,
+            ...databaseClientFactoryRestriction.patterns,
             {
               group: ['**/audit-log.repository.*', '**/repositories/audit-log.repository.*'],
               message: 'apps/api ngoài module audit không được import audit-log.repository trực tiếp.',

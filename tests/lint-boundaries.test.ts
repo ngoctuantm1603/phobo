@@ -81,6 +81,36 @@ describe('lint boundaries', () => {
     );
     expect(siblingTooling.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
   });
+  it('apps không được bypass repository bằng createTenantClient/createSystemClient', async () => {
+    for (const name of ['createTenantClient', 'createSystemClient']) {
+      const api = await lintAt(
+        'apps/api/src/repository-bypass.ts',
+        'import { ' + name + " } from '@phobo/database';\nexport const x = " + name + ';\n',
+      );
+      expect(
+        api.some((m) => m.startsWith('no-restricted-imports')),
+        name,
+      ).toBe(true);
+      const worker = await lintAt(
+        'apps/worker/src/repository-bypass.ts',
+        'import { ' + name + " } from '@phobo/database';\nexport const x = " + name + ';\n',
+      );
+      expect(
+        worker.some((m) => m.startsWith('no-restricted-imports')),
+        name,
+      ).toBe(true);
+    }
+    const relative = await lintAt(
+      'apps/api/src/repository-bypass-relative.ts',
+      "import { createTenantClient } from '../../../packages/database/src/tenant-client.js';\nexport const x = createTenantClient;\n",
+    );
+    expect(relative.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
+    const integration = await lintAt(
+      'apps/api/src/__integration__/allowed.ts',
+      "import { createSystemClient } from '@phobo/database';\nexport const x = createSystemClient;\n",
+    );
+    expect(integration.some((m) => m.startsWith('no-restricted-imports'))).toBe(false);
+  });
   it('console bị cấm trong product code nhưng database tooling được phép', async () => {
     const app = await lintAt('apps/api/src/console.ts', "console.log('x');\n");
     expect(app.some((m) => m.startsWith('no-console'))).toBe(true);

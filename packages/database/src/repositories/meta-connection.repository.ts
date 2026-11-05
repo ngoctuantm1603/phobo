@@ -1,4 +1,4 @@
-import type { MetaConnection, MetaConnectionStatus } from '@prisma/client';
+import type { MetaConnection, MetaConnectionStatus, Prisma } from '@prisma/client';
 import {
   assertTenantRow,
   assertTenantRows,
@@ -22,6 +22,11 @@ export interface CreateMetaConnectionInput {
 }
 
 export class MetaConnectionRepository extends TenantRepository {
+  async listNewest(): Promise<MetaConnection[]> {
+    const rows = await this.db.metaConnection.findMany({ orderBy: { createdAt: 'desc' } });
+    return assertTenantRows(rows, this.ctx, 'MetaConnection');
+  }
+
   async list(q: CursorQuery = {}): Promise<Page<MetaConnection>> {
     const limit = clampLimit(q.limit);
     const rows = await this.db.metaConnection.findMany({
@@ -34,6 +39,11 @@ export class MetaConnectionRepository extends TenantRepository {
 
   async findById(id: string): Promise<MetaConnection | null> {
     const row = await this.db.metaConnection.findFirst({ where: { id } });
+    return row ? assertTenantRow(row, this.ctx, 'MetaConnection') : null;
+  }
+
+  async findByProviderUserId(providerUserId: string): Promise<MetaConnection | null> {
+    const row = await this.db.metaConnection.findFirst({ where: { providerUserId } });
     return row ? assertTenantRow(row, this.ctx, 'MetaConnection') : null;
   }
 
@@ -54,8 +64,15 @@ export class MetaConnectionRepository extends TenantRepository {
     });
   }
 
-  async setStatus(id: string, status: MetaConnectionStatus): Promise<MetaConnection | null> {
-    const updated = await this.db.metaConnection.updateMany({ where: { id }, data: { status } });
+  async update(
+    id: string,
+    data: Prisma.MetaConnectionUpdateManyMutationInput,
+  ): Promise<MetaConnection | null> {
+    const updated = await this.db.metaConnection.updateMany({ where: { id }, data });
     return updated.count === 1 ? this.findById(id) : null;
+  }
+
+  async setStatus(id: string, status: MetaConnectionStatus): Promise<MetaConnection | null> {
+    return this.update(id, { status });
   }
 }

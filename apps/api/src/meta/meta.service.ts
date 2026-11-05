@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   DomainEventRepository,
-  createTenantClient,
+  FacebookPageRepository,
+  MetaConnectionRepository,
   withTenantTx,
   type FacebookPage,
   type MetaConnection,
@@ -76,18 +77,16 @@ export class MetaService {
       this.adapter.exchangeCode(code, cfg.META_REDIRECT_URI, AbortSignal.timeout(8_000)),
     );
     const row = await withTenantTx(ctx, async (tx) => {
-      const existing = await tx.metaConnection.findFirst({
-        where: { providerUserId: exchanged.providerUserId },
-      });
+      const connections = new MetaConnectionRepository(ctx, tx);
+      const existing = await connections.findByProviderUserId(exchanged.providerUserId);
       let connection: MetaConnection;
       if (existing) {
         const sealed = this.secrets.seal(
           exchanged.userToken,
           'meta_connections:' + existing.id + ':user_token',
         );
-        connection = await tx.metaConnection.update({
-          where: { id: existing.id },
-          data: {
+        connection =
+          (await connections.update(existing.id, {
             connectedByUserId: record.userId,
             providerAppId: cfg.META_APP_ID ?? 'fake-app',
             userTokenEnc: sealed,
@@ -96,31 +95,25 @@ export class MetaService {
             status: 'active',
             lastCheckedAt: new Date(),
             lastError: null,
-          },
-        });
+          })) ?? existing;
       } else {
-        const created = await tx.metaConnection.create({
-          data: {
-            organizationId: ctx.organizationId,
-            connectedByUserId: record.userId,
-            providerUserId: exchanged.providerUserId,
-            providerAppId: cfg.META_APP_ID ?? 'fake-app',
-            userTokenEnc: '',
-            tokenExpiresAt: exchanged.expiresAt ? new Date(exchanged.expiresAt) : null,
-            grantedScopes: exchanged.scopes,
-            status: 'active',
-            lastCheckedAt: new Date(),
-          },
+        const created = await connections.create({
+          connectedByUserId: record.userId,
+          providerUserId: exchanged.providerUserId,
+          providerAppId: cfg.META_APP_ID ?? 'fake-app',
+          userTokenEnc: '',
+          tokenExpiresAt: exchanged.expiresAt ? new Date(exchanged.expiresAt) : null,
+          grantedScopes: exchanged.scopes,
+          status: 'active',
+          lastCheckedAt: new Date(),
         });
-        connection = await tx.metaConnection.update({
-          where: { id: created.id },
-          data: {
+        connection =
+          (await connections.update(created.id, {
             userTokenEnc: this.secrets.seal(
               exchanged.userToken,
               'meta_connections:' + created.id + ':user_token',
             ),
-          },
-        });
+          })) ?? created;
       }
       await this.audit.record(
         ctx,
@@ -142,24 +135,23 @@ export class MetaService {
   }
 
   async list(ctx: TenantContext) {
-    const rows = await createTenantClient(ctx).metaConnection.findMany({
-      orderBy: { createdAt: 'desc' },
-    });
+    const rows = await new MetaConnectionRepository(ctx).listNewest();
     return { data: rows.map(connectionDto) };
   }
 
   async revoke(ctx: TenantContext, id: string, requestMeta: AuditRequestMeta) {
     await withTenantTx(ctx, async (tx) => {
-      const row = await tx.metaConnection.findFirst({ where: { id } });
+      const connections = new MetaConnectionRepository(ctx, tx);
+      const pages = new FacebookPageRepository(ctx, tx);
+      const row = await connections.findById(id);
       if (!row) throw notFound();
-      await tx.metaConnection.update({
-        where: { id },
-        data: { status: 'revoked', userTokenEnc: '', lastCheckedAt: new Date(), lastError: null },
+      await connections.update(id, {
+        status: 'revoked',
+        userTokenEnc: '',
+        lastCheckedAt: new Date(),
+        lastError: null,
       });
-      await tx.facebookPage.updateMany({
-        where: { metaConnectionId: id, archivedAt: null },
-        data: { status: 'disconnected' },
-      });
+      await pages.updateForConnection(id, { status: 'disconnected' });
       await this.audit.record(
         ctx,
         'meta.revoke',
@@ -193,11 +185,11 @@ export class MetaService {
       };
       await this.state.setPageCache(id, cursor, cached);
     }
-    const importedRows = await createTenantClient(ctx).facebookPage.findMany({
-      where: { providerPageId: { in: cached.data.map((page) => page.providerPageId) }, archivedAt: null },
-      select: { providerPageId: true },
-    });
-    const imported = new Set(importedRows.map((page) => page.providerPageId));
+    const imported = new Set(
+      await new FacebookPageRepository(ctx).findImportedProviderIds(
+        cached.data.map((page) => page.providerPageId),
+      ),
+    );
     return {
       data: cached.data.map((page) => ({ ...page, imported: imported.has(page.providerPageId) })),
       next_cursor: cached.nextCursor,
@@ -227,61 +219,49 @@ export class MetaService {
     }
 
     const imported = await withTenantTx(ctx, async (tx) => {
+      const pages = new FacebookPageRepository(ctx, tx);
       const rows: FacebookPage[] = [];
       for (const item of prepared) {
-        const existing = await tx.facebookPage.findFirst({
-          where: { providerPageId: item.page.id, archivedAt: null },
-        });
+        const existing = await pages.findByProviderPageId(item.page.id);
         if (existing) {
-          rows.push(
-            await tx.facebookPage.update({
-              where: { id: existing.id },
-              data: {
-                metaConnectionId: connectionId,
-                name: item.page.name,
-                category: item.page.category,
-                pictureUrl: item.page.pictureUrl,
-                pageTokenEnc: this.secrets.seal(
-                  item.page.pageToken,
-                  'facebook_pages:' + existing.id + ':page_token',
-                ),
-                tasks: [...item.page.tasks],
-                capabilities: item.capabilities,
-                capabilityCheckedAt: new Date(item.capabilities.checkedAt),
-                status: 'active',
-                importedAt: new Date(),
-              },
-            }),
-          );
-          continue;
-        }
-        const created = await tx.facebookPage.create({
-          data: {
-            organizationId: ctx.organizationId,
+          const updated = await pages.update(existing.id, {
             metaConnectionId: connectionId,
-            providerPageId: item.page.id,
             name: item.page.name,
             category: item.page.category,
             pictureUrl: item.page.pictureUrl,
-            pageTokenEnc: '',
+            pageTokenEnc: this.secrets.seal(
+              item.page.pageToken,
+              'facebook_pages:' + existing.id + ':page_token',
+            ),
             tasks: [...item.page.tasks],
             capabilities: item.capabilities,
             capabilityCheckedAt: new Date(item.capabilities.checkedAt),
             status: 'active',
             importedAt: new Date(),
-          },
+          });
+          if (updated) rows.push(updated);
+          continue;
+        }
+        const created = await pages.create({
+          metaConnectionId: connectionId,
+          providerPageId: item.page.id,
+          name: item.page.name,
+          category: item.page.category,
+          pictureUrl: item.page.pictureUrl,
+          pageTokenEnc: '',
+          tasks: [...item.page.tasks],
+          capabilities: item.capabilities,
+          capabilityCheckedAt: new Date(item.capabilities.checkedAt),
+          status: 'active',
+          importedAt: new Date(),
         });
-        rows.push(
-          await tx.facebookPage.update({
-            where: { id: created.id },
-            data: {
-              pageTokenEnc: this.secrets.seal(
-                item.page.pageToken,
-                'facebook_pages:' + created.id + ':page_token',
-              ),
-            },
-          }),
-        );
+        const updated = await pages.update(created.id, {
+          pageTokenEnc: this.secrets.seal(
+            item.page.pageToken,
+            'facebook_pages:' + created.id + ':page_token',
+          ),
+        });
+        rows.push(updated ?? created);
       }
       await this.audit.record(
         ctx,
@@ -301,11 +281,7 @@ export class MetaService {
 
   async refreshCapabilities(ctx: TenantContext, connectionId: string) {
     await this.connection(ctx, connectionId);
-    const db = createTenantClient(ctx);
-    const pages = await db.facebookPage.findMany({
-      where: { metaConnectionId: connectionId, archivedAt: null },
-      orderBy: { id: 'asc' },
-    });
+    const pages = await new FacebookPageRepository(ctx).listForConnection(connectionId);
     const updates: Array<{
       page: FacebookPage;
       capabilities?: PageCapabilities;
@@ -337,20 +313,20 @@ export class MetaService {
     }
 
     await withTenantTx(ctx, async (tx) => {
+      const pageRepo = new FacebookPageRepository(ctx, tx);
+      const connectionRepo = new MetaConnectionRepository(ctx, tx);
       for (const update of updates) {
-        await tx.facebookPage.update({
-          where: { id: update.page.id },
-          data: {
-            status: update.status,
-            capabilityCheckedAt: new Date(),
-            ...(update.capabilities ? { capabilities: update.capabilities } : {}),
-          },
+        await pageRepo.update(update.page.id, {
+          status: update.status,
+          capabilityCheckedAt: new Date(),
+          ...(update.capabilities ? { capabilities: update.capabilities } : {}),
         });
       }
       if (needsReconnect) {
-        await tx.metaConnection.update({
-          where: { id: connectionId },
-          data: { status: 'needs_reconnect', lastCheckedAt: new Date(), lastError: 'token_190' },
+        await connectionRepo.update(connectionId, {
+          status: 'needs_reconnect',
+          lastCheckedAt: new Date(),
+          lastError: 'token_190',
         });
         await new DomainEventRepository(ctx, tx).append(
           {
@@ -362,9 +338,10 @@ export class MetaService {
           ['notify'],
         );
       } else {
-        await tx.metaConnection.update({
-          where: { id: connectionId },
-          data: { status: 'active', lastCheckedAt: new Date(), lastError: null },
+        await connectionRepo.update(connectionId, {
+          status: 'active',
+          lastCheckedAt: new Date(),
+          lastError: null,
         });
       }
     });
@@ -372,7 +349,7 @@ export class MetaService {
   }
 
   private async connection(ctx: TenantContext, id: string): Promise<MetaConnection> {
-    const row = await createTenantClient(ctx).metaConnection.findFirst({ where: { id } });
+    const row = await new MetaConnectionRepository(ctx).findById(id);
     if (!row) throw notFound();
     return row;
   }

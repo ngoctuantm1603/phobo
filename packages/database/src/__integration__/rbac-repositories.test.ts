@@ -7,6 +7,7 @@ import {
   PageGrantRepository,
   createSystemClient,
   disconnectPrisma,
+  withTenantTx,
 } from '../index.js';
 import {
   createTestOrgs,
@@ -113,6 +114,43 @@ describe('RBAC-01 repository tenant isolation', () => {
           } as never,
         });
       },
+    });
+  });
+
+  it('Meta/Facebook repository methods dùng chung tenant transaction', async () => {
+    const ctx = tenantCtx(A);
+    const member = await membershipFor(A);
+    const providerUserId = 'provider-tx-' + Date.now();
+    const providerPageId = 'page-tx-' + Date.now();
+    await withTenantTx(ctx, async (tx) => {
+      const metas = new MetaConnectionRepository(ctx, tx);
+      const pages = new FacebookPageRepository(ctx, tx);
+      const meta = await metas.create({
+        connectedByUserId: member.userId,
+        providerUserId,
+        providerAppId: 'test-app',
+        userTokenEnc: '',
+      });
+      expect((await metas.findByProviderUserId(providerUserId))?.id).toBe(meta.id);
+      expect((await metas.update(meta.id, { userTokenEnc: 'enc:user', lastError: null }))?.userTokenEnc).toBe(
+        'enc:user',
+      );
+      expect((await metas.listNewest()).some((row) => row.id === meta.id)).toBe(true);
+
+      const page = await pages.create({
+        metaConnectionId: meta.id,
+        providerPageId,
+        name: 'Tx Page',
+        pageTokenEnc: '',
+      });
+      expect((await pages.findByProviderPageId(providerPageId))?.id).toBe(page.id);
+      expect(await pages.findImportedProviderIds([providerPageId, 'missing'])).toEqual([providerPageId]);
+      expect((await pages.listForConnection(meta.id)).map((row) => row.id)).toContain(page.id);
+      expect((await pages.update(page.id, { pageTokenEnc: 'enc:page', status: 'limited' }))?.status).toBe(
+        'limited',
+      );
+      expect(await pages.updateForConnection(meta.id, { status: 'disconnected' })).toBeGreaterThanOrEqual(1);
+      expect((await pages.findById(page.id))?.status).toBe('disconnected');
     });
   });
 

@@ -23,10 +23,25 @@ export interface CreateFacebookPageInput {
   pictureUrl?: string | null;
   pageTokenEnc: string;
   tasks?: string[];
-  capabilities?: Prisma.InputJsonValue;
+  capabilities?: object;
   capabilityCheckedAt?: Date | null;
   status?: FacebookPageStatus;
   importedAt?: Date;
+}
+
+export interface UpdateFacebookPageInput {
+  brandId?: string | null;
+  metaConnectionId?: string;
+  name?: string;
+  category?: string | null;
+  pictureUrl?: string | null;
+  pageTokenEnc?: string;
+  tasks?: string[];
+  capabilities?: object;
+  capabilityCheckedAt?: Date | null;
+  status?: FacebookPageStatus;
+  importedAt?: Date;
+  archivedAt?: Date | null;
 }
 
 export class FacebookPageRepository extends TenantRepository {
@@ -50,6 +65,31 @@ export class FacebookPageRepository extends TenantRepository {
     return row ? assertTenantRow(row, this.ctx, 'FacebookPage') : null;
   }
 
+  async findByProviderPageId(providerPageId: string): Promise<FacebookPage | null> {
+    const row = await this.db.facebookPage.findFirst({
+      where: { providerPageId, archivedAt: null },
+    });
+    return row ? assertTenantRow(row, this.ctx, 'FacebookPage') : null;
+  }
+
+  async findImportedProviderIds(providerPageIds: string[]): Promise<string[]> {
+    if (providerPageIds.length === 0) return [];
+    const rows = await this.db.facebookPage.findMany({
+      where: { providerPageId: { in: providerPageIds }, archivedAt: null },
+      select: { providerPageId: true, organizationId: true },
+    });
+    assertTenantRows(rows, this.ctx, 'FacebookPage');
+    return rows.map((row) => row.providerPageId);
+  }
+
+  async listForConnection(metaConnectionId: string): Promise<FacebookPage[]> {
+    const rows = await this.db.facebookPage.findMany({
+      where: { metaConnectionId, archivedAt: null },
+      orderBy: { id: 'asc' },
+    });
+    return assertTenantRows(rows, this.ctx, 'FacebookPage');
+  }
+
   create(input: CreateFacebookPageInput): Promise<FacebookPage> {
     return this.db.facebookPage.create({
       data: {
@@ -62,12 +102,28 @@ export class FacebookPageRepository extends TenantRepository {
         pictureUrl: input.pictureUrl ?? null,
         pageTokenEnc: input.pageTokenEnc,
         tasks: input.tasks ?? [],
-        capabilities: input.capabilities ?? {},
+        capabilities: (input.capabilities ?? {}) as Prisma.InputJsonValue,
         capabilityCheckedAt: input.capabilityCheckedAt ?? null,
         status: input.status ?? 'active',
         importedAt: input.importedAt ?? new Date(),
       },
     });
+  }
+
+  async update(id: string, input: UpdateFacebookPageInput): Promise<FacebookPage | null> {
+    const updated = await this.db.facebookPage.updateMany({
+      where: { id, archivedAt: null },
+      data: toUpdateData(input),
+    });
+    return updated.count === 1 ? this.findById(id) : null;
+  }
+
+  async updateForConnection(metaConnectionId: string, input: UpdateFacebookPageInput): Promise<number> {
+    const updated = await this.db.facebookPage.updateMany({
+      where: { metaConnectionId, archivedAt: null },
+      data: toUpdateData(input),
+    });
+    return updated.count;
   }
 
   async archive(id: string): Promise<FacebookPage | null> {
@@ -79,4 +135,23 @@ export class FacebookPageRepository extends TenantRepository {
     const row = await this.db.facebookPage.findFirst({ where: { id } });
     return row ? assertTenantRow(row, this.ctx, 'FacebookPage') : null;
   }
+}
+
+function toUpdateData(input: UpdateFacebookPageInput): Prisma.FacebookPageUpdateManyMutationInput {
+  return {
+    ...(input.brandId !== undefined ? { brandId: input.brandId } : {}),
+    ...(input.metaConnectionId !== undefined ? { metaConnectionId: input.metaConnectionId } : {}),
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.category !== undefined ? { category: input.category } : {}),
+    ...(input.pictureUrl !== undefined ? { pictureUrl: input.pictureUrl } : {}),
+    ...(input.pageTokenEnc !== undefined ? { pageTokenEnc: input.pageTokenEnc } : {}),
+    ...(input.tasks !== undefined ? { tasks: input.tasks } : {}),
+    ...(input.capabilities !== undefined
+      ? { capabilities: input.capabilities as Prisma.InputJsonValue }
+      : {}),
+    ...(input.capabilityCheckedAt !== undefined ? { capabilityCheckedAt: input.capabilityCheckedAt } : {}),
+    ...(input.status !== undefined ? { status: input.status } : {}),
+    ...(input.importedAt !== undefined ? { importedAt: input.importedAt } : {}),
+    ...(input.archivedAt !== undefined ? { archivedAt: input.archivedAt } : {}),
+  };
 }
