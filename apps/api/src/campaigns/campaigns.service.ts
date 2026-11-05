@@ -392,13 +392,25 @@ export class CampaignsService {
         const campaign = await campaigns.findById(campaignId);
         if (!campaign) throw notFound();
         if (!['draft', 'active', 'paused'].includes(campaign.status)) throw conflict('Campaign đã đóng');
-        const generation = await generations.create({
-          campaignId,
-          planHash,
-          idempotencyKey,
-          createdBy: actor.userId,
-          publicationCount: 0,
-        });
+        const idempotent = await generations.createIdempotent(
+          {
+            campaignId,
+            planHash,
+            idempotencyKey,
+            createdBy: actor.userId,
+            publicationCount: 0,
+          },
+          now,
+        );
+        if (idempotent.kind === 'conflict') {
+          throw new AppError(
+            ErrorCodes.IDEMPOTENCY_CONFLICT,
+            'Idempotency-Key đã dùng cho campaign khác',
+            409,
+          );
+        }
+        if (idempotent.kind === 'replay') return this.replayGeneration(idempotent.generation, campaignId);
+        const generation = idempotent.generation;
         let created = 0;
         const skipped: Array<{ pageId: string; contentItemId: string; reason: string }> = [];
         const publications = new PublicationRepository(ctx, tx);
@@ -422,15 +434,6 @@ export class CampaignsService {
             throw new AppError(ErrorCodes.PLAN_CHANGED, 'Page permission/capability đã thay đổi', 409);
           }
           const at = new Date(item.scheduledAtUtc);
-          const exact = await publications.findConflicts(item.pageId, item.versionId, at, 0);
-          if (exact.length) {
-            skipped.push({
-              pageId: item.pageId,
-              contentItemId: item.contentItemId,
-              reason: 'DUPLICATE_EXACT',
-            });
-            continue;
-          }
           const resolved = await this.resolveForPage(ctx, tx, item.contentItemId, item.pageId);
           if (resolved.versionId !== item.versionId || resolved.approvalId !== item.approvalId) {
             throw new AppError(ErrorCodes.PLAN_CHANGED, 'Frozen content đã thay đổi', 409);
@@ -453,7 +456,7 @@ export class CampaignsService {
             link: resolved.link,
             media: resolved.media,
           });
-          const publication = await publications.createFrozen({
+          const publication = await publications.createFrozenIfNoConflict({
             campaignId,
             campaignGenerationId: generation.id,
             contentItemId: item.contentItemId,
@@ -466,6 +469,14 @@ export class CampaignsService {
             fingerprint,
             createdBy: actor.userId,
           });
+          if (!publication) {
+            skipped.push({
+              pageId: item.pageId,
+              contentItemId: item.contentItemId,
+              reason: 'DUPLICATE_EXACT',
+            });
+            continue;
+          }
           await new DomainEventRepository(ctx, tx).append(
             {
               type: 'publication.scheduled',

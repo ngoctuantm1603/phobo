@@ -216,6 +216,75 @@ describe('CAMPAIGN-01 API integration', () => {
     expect(reusedForOther.json<{ error: { code: string } }>().error.code).toBe('IDEMPOTENCY_CONFLICT');
   });
 
+  it('reuses an Idempotency-Key only after its 24h lease expires', async () => {
+    const owner = await login(ownerEmail, orgSlugA);
+    const campaignId = await createCampaignRow('Expired idempotency campaign', ownerId, [], []);
+    const previewResponse = await preview(owner, campaignId);
+    const planHash = previewResponse.json<PreviewResponse>().plan_hash;
+    const key = randomUUID();
+
+    const first = await generate(owner, campaignId, key, planHash);
+    expect(first.statusCode).toBe(201);
+    const firstGeneration = first.json<GenerationResponse>().data.generationId;
+    const activeLease = await sys.idempotencyKey.findFirstOrThrow({
+      where: { organizationId: orgA, scope: 'campaign.generate', key },
+    });
+    expect(activeLease.expiresAt.getTime() - activeLease.createdAt.getTime()).toBeGreaterThanOrEqual(
+      23 * 60 * 60 * 1000,
+    );
+
+    await sys.idempotencyKey.update({
+      where: { id: activeLease.id },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+    const afterExpiry = await generate(owner, campaignId, key, planHash);
+    expect(afterExpiry.statusCode).toBe(201);
+    expect(afterExpiry.json<GenerationResponse>().data.generationId).not.toBe(firstGeneration);
+    expect(await sys.campaignGeneration.count({ where: { organizationId: orgA, campaignId } })).toBe(2);
+  });
+
+  it('concurrent campaigns racing the same page/version/slot skip the loser without aborting either generation', async () => {
+    const owner = await login(ownerEmail, orgSlugA);
+    const raceContent = await createApprovedContent('Campaign race content', 'Race-safe frozen body');
+    const raceSettings = {
+      ...settings,
+      schedule: {
+        ...settings.schedule,
+        slots: ['09:00'],
+        startAt: '2026-11-11T00:00:00+07:00',
+        endAt: '2026-11-11T23:59:00+07:00',
+      },
+    };
+    const [campaignA, campaignB] = await Promise.all([
+      createCampaignRow('Race campaign A', ownerId, [page3], [raceContent.itemId], raceSettings),
+      createCampaignRow('Race campaign B', ownerId, [page3], [raceContent.itemId], raceSettings),
+    ]);
+    const [previewA, previewB] = await Promise.all([preview(owner, campaignA), preview(owner, campaignB)]);
+    const hashA = previewA.json<PreviewResponse>().plan_hash;
+    const hashB = previewB.json<PreviewResponse>().plan_hash;
+
+    const [generatedA, generatedB] = await Promise.all([
+      generate(owner, campaignA, randomUUID(), hashA),
+      generate(owner, campaignB, randomUUID(), hashB),
+    ]);
+    expect(generatedA.statusCode).toBe(201);
+    expect(generatedB.statusCode).toBe(201);
+    const bodies = [generatedA.json<GenerationResponse>().data, generatedB.json<GenerationResponse>().data];
+    expect(bodies.reduce((sum, body) => sum + body.publication_count, 0)).toBe(1);
+    expect(bodies.flatMap((body) => body.skipped)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ reason: 'DUPLICATE_EXACT' })]),
+    );
+    expect(
+      await sys.publication.count({
+        where: {
+          organizationId: orgA,
+          campaignId: { in: [campaignA, campaignB] },
+          contentVersionId: raceContent.versionId,
+        },
+      }),
+    ).toBe(1);
+  });
+
   it('enforces campaign.manage and filters manager targets by publish grant/capability; cross-tenant is 404', async () => {
     const [viewer, manager, otherOwner] = await Promise.all([
       login(viewerEmail, orgSlugA),
