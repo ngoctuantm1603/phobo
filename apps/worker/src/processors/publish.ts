@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import {
+  completeCampaignIfReady,
   DomainEventRepository,
-  FacebookPageRepository,
   JobOutboxRepository,
-  MetaConnectionRepository,
   PublicationAttemptRepository,
   PublicationRepository,
   SeedCommentRepository,
@@ -13,6 +12,7 @@ import { MetaApiError, type FrozenPayload } from '@phobo/meta-adapter';
 import { publicationRetryDelayMs, tenantContext } from '@phobo/shared';
 import type { StorageAdapter } from '@phobo/storage';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
+import { markConnectionNeedsReconnect } from '../meta-connection.js';
 import { isProcessingStale, recoverProcessingPublication } from '../scheduler/processing-recovery.js';
 import type { ProcessorContext } from './registry.js';
 
@@ -102,20 +102,7 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
   }
   const started = Date.now();
   const attemptNo = row.attemptsCount + 1;
-  const processingStarted = await withTenantTx(org, async (tx) => {
-    const moved = await new PublicationRepository(org, tx).transition(row.id, ['queued'], 'processing');
-    if (!moved) return false;
-    await new DomainEventRepository(org, tx).append(
-      {
-        type: 'publication.processing_started',
-        aggregateType: 'publication',
-        aggregateId: row.id,
-        payload: { generation: row.generation, attemptNo },
-      },
-      [],
-    );
-    return true;
-  });
+  const processingStarted = await publications.transition(row.id, ['queued'], 'processing');
   if (!processingStarted) return;
   let outcome: 'ok' | 'not_sent' | 'sent_unknown' | 'permission' | 'fatal' = 'fatal';
   let provider: { providerPostId: string; permalink?: string } | null = null;
@@ -256,21 +243,19 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
           availableAt: new Date(now.getTime() + retryMs),
         });
       if (outcome === 'permission' && page) {
-        await new FacebookPageRepository(org, tx).update(page.id, { status: 'limited' });
-        await new MetaConnectionRepository(org, tx).setStatus(page.metaConnectionId, 'needs_reconnect');
-        await new DomainEventRepository(org, tx).append(
-          {
-            type: 'connection.needs_reconnect',
-            aggregateType: 'meta_connection',
-            aggregateId: page.metaConnectionId,
-            payload: {},
-          },
-          ['notify'],
-        );
+        await markConnectionNeedsReconnect(org, tx, page.metaConnectionId, {
+          pageId: page.id,
+          pageStatus: failure instanceof MetaApiError && failure.code === 190 ? 'disconnected' : 'limited',
+          lastError: failure instanceof MetaApiError && failure.code === 190 ? 'token_190' : 'permission',
+        });
       }
     }
     return true;
   });
+
+  if (updated && row.campaignId && ['published', 'failed_permanent'].includes(newStatus)) {
+    await completeCampaignIfReady(org, row.campaignId);
+  }
 
   if (updated && outcome === 'ok' && payload && token && provider && page) {
     await ensureAndDeliverSeedComments(
@@ -373,8 +358,9 @@ export async function deliverSeedComments(
     try {
       result = await ctx.adapter.createComment(token, objectId, comment.body);
     } catch (error) {
-      await repo.transition(comment.id, 'failed', 'failed', {
-        error: error instanceof MetaApiError ? error.kind : 'COMMENT_FAILED',
+      const errorKind = error instanceof MetaApiError ? error.kind : 'COMMENT_FAILED';
+      await repo.transition(comment.id, 'failed', errorKind === 'NOT_SENT' ? 'pending' : 'failed', {
+        error: errorKind,
       });
       continue;
     }

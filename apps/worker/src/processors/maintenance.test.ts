@@ -15,6 +15,8 @@ vi.mock('@phobo/database', () => ({
   },
   JobOutboxSystemRepository: class {
     deleteClaimedOlderThan = mocks.deleteClaimedOlderThan;
+  },
+  MediaAssetSystemRepository: class {
     listOrphanMedia = mocks.listOrphanMedia;
     deleteOrphanMedia = mocks.deleteOrphanMedia;
   },

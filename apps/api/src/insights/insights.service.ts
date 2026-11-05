@@ -10,7 +10,7 @@ import {
   withTenantTx,
   type FacebookPage,
 } from '@phobo/database';
-import { AppError, ErrorCodes, type TenantContext } from '@phobo/shared';
+import { AppError, ErrorCodes, escapeSpreadsheetFormula, type TenantContext } from '@phobo/shared';
 import ExcelJS from 'exceljs';
 import type { FastifyRequest } from 'fastify';
 import { AuditService } from '../audit/audit.service.js';
@@ -161,8 +161,8 @@ export class InsightsService {
     for (const page of pages) {
       const totals = buildTotalsForPage(rows, page.id, query.metrics);
       pageSheet.addRow([
-        escapeSpreadsheetCell(page.id),
-        escapeSpreadsheetCell(page.name),
+        escapeSpreadsheetFormula(page.id),
+        escapeSpreadsheetFormula(page.name),
         followers.get(page.id) ?? null,
         ...query.metrics.map((metric) => totals[metric] ?? 0),
       ]);
@@ -174,9 +174,9 @@ export class InsightsService {
     for (const row of rows) {
       dailySheet.addRow([
         dateKey(row.metricDate),
-        escapeSpreadsheetCell(row.facebookPageId),
-        escapeSpreadsheetCell(pageNames.get(row.facebookPageId) ?? ''),
-        escapeSpreadsheetCell(row.metric),
+        escapeSpreadsheetFormula(row.facebookPageId),
+        escapeSpreadsheetFormula(pageNames.get(row.facebookPageId) ?? ''),
+        escapeSpreadsheetFormula(row.metric),
         metricNumber(row.value),
       ]);
     }
@@ -216,6 +216,14 @@ export class InsightsService {
       throw validation('Khoảng sync tối đa 90 ngày');
     }
     const pages = await this.selectSyncPages(ctx, actor, input.page_ids);
+    if (pages.length > 50) {
+      throw new AppError(
+        ErrorCodes.VALIDATION,
+        'Sync thủ công tối đa 50 Page/lần; dùng cron hằng ngày cho nhiều Page',
+        422,
+        { maxPages: 50, suggestion: 'insights_sync cron' },
+      );
+    }
     const now = new Date();
     const generation = Math.floor(now.getTime() / 60_000);
     const runIds = await withTenantTx(ctx, async (tx) => {
@@ -356,10 +364,6 @@ export class InsightsService {
       throw forbidden(permission === 'view' ? 'insights.view' : 'insights.export');
     }
   }
-}
-
-export function escapeSpreadsheetCell(value: string): string {
-  return /^[=+\-@]/.test(value) ? `'${value}` : value;
 }
 
 export function comparePercent(current: number | null, previous: number | null): number | null {

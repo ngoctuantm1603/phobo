@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  DomainEventRepository,
   FacebookPageRepository,
   MetaConnectionRepository,
   withTenantTx,
@@ -15,6 +14,7 @@ import { getConfig } from '../config.js';
 import { SecretsService } from '../secrets/secrets.service.js';
 import { META_ADAPTER } from './meta.tokens.js';
 import { MetaStateStore, type OAuthStateRecord } from './meta-state.store.js';
+import { markConnectionNeedsReconnect } from './connection-health.js';
 
 interface AvailablePageDto {
   providerPageId: string;
@@ -209,14 +209,13 @@ export class MetaService {
     if (selected.size !== pageIds.length) {
       throw new AppError(ErrorCodes.VALIDATION, 'Có Page không thuộc tài khoản Meta đã kết nối', 400);
     }
-    const prepared: ImportPrepared[] = [];
-    for (const pageId of pageIds) {
+    const prepared = await mapWithConcurrency(pageIds, 5, async (pageId): Promise<ImportPrepared> => {
       const page = selected.get(pageId)!;
       const capabilities = await this.callMeta(() =>
         this.adapter.checkCapabilities(page.pageToken, AbortSignal.timeout(8_000)),
       );
-      prepared.push({ page, capabilities });
-    }
+      return { page, capabilities };
+    });
 
     const imported = await withTenantTx(ctx, async (tx) => {
       const pages = new FacebookPageRepository(ctx, tx);
@@ -286,6 +285,7 @@ export class MetaService {
       page: FacebookPage;
       capabilities?: PageCapabilities;
       status: 'active' | 'limited' | 'disconnected';
+      reconnectError?: string;
     }> = [];
     let needsReconnect = false;
     for (const page of pages) {
@@ -301,11 +301,12 @@ export class MetaService {
       } catch (error) {
         if (error instanceof MetaApiError && error.code === 190) {
           needsReconnect = true;
-          updates.push({ page, status: 'disconnected' });
+          updates.push({ page, status: 'disconnected', reconnectError: 'token_190' });
           continue;
         }
         if (error instanceof MetaApiError && error.kind === 'PERMISSION') {
-          updates.push({ page, status: 'limited' });
+          needsReconnect = true;
+          updates.push({ page, status: 'limited', reconnectError: 'permission' });
           continue;
         }
         throw mapMetaError(error);
@@ -314,31 +315,23 @@ export class MetaService {
 
     await withTenantTx(ctx, async (tx) => {
       const pageRepo = new FacebookPageRepository(ctx, tx);
-      const connectionRepo = new MetaConnectionRepository(ctx, tx);
       for (const update of updates) {
+        if (update.reconnectError) {
+          await markConnectionNeedsReconnect(ctx, tx, connectionId, {
+            pageId: update.page.id,
+            pageStatus: update.status as 'limited' | 'disconnected',
+            lastError: update.reconnectError,
+          });
+          continue;
+        }
         await pageRepo.update(update.page.id, {
           status: update.status,
           capabilityCheckedAt: new Date(),
           ...(update.capabilities ? { capabilities: update.capabilities } : {}),
         });
       }
-      if (needsReconnect) {
-        await connectionRepo.update(connectionId, {
-          status: 'needs_reconnect',
-          lastCheckedAt: new Date(),
-          lastError: 'token_190',
-        });
-        await new DomainEventRepository(ctx, tx).append(
-          {
-            type: 'connection.needs_reconnect',
-            aggregateType: 'meta_connection',
-            aggregateId: connectionId,
-            payload: { connectionId },
-          },
-          ['notify'],
-        );
-      } else {
-        await connectionRepo.update(connectionId, {
+      if (!needsReconnect) {
+        await new MetaConnectionRepository(ctx, tx).update(connectionId, {
           status: 'active',
           lastCheckedAt: new Date(),
           lastError: null,
@@ -394,6 +387,25 @@ export class MetaService {
       throw mapMetaError(error);
     }
   }
+}
+
+export async function mapWithConcurrency<T, R>(
+  values: readonly T[],
+  concurrency: number,
+  mapper: (value: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (!Number.isInteger(concurrency) || concurrency < 1) throw new RangeError('concurrency must be >= 1');
+  const results = new Array<R>(values.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, values.length) }, async () => {
+    for (;;) {
+      const index = next++;
+      if (index >= values.length) return;
+      results[index] = await mapper(values[index]!, index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 function connectionDto(row: MetaConnection) {

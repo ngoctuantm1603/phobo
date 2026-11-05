@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { AuditLogRepository, AuditLogSystemRepository } from '@phobo/database';
+import { AuditLogRepository, AuditLogSystemRepository, UserRepository } from '@phobo/database';
 import {
   REDACTED,
   addAuditRequestId,
@@ -72,6 +72,63 @@ describe('audit payload policy', () => {
 });
 
 describe('AuditService actor/context rules', () => {
+  it('list batch-load actor bằng findByIds đúng một query', async () => {
+    const list = vi.spyOn(AuditLogRepository.prototype, 'list').mockResolvedValue({
+      data: [
+        {
+          id: '019a0000-0000-7000-8000-000000000011',
+          organizationId: '019a0000-0000-7000-8000-000000000001',
+          actorUserId: '019a0000-0000-7000-8000-000000000002',
+          actorType: 'user',
+          action: 'brand.delete',
+          targetType: 'brand',
+          targetId: '019a0000-0000-7000-8000-000000000012',
+          payload: {},
+          ip: null,
+          userAgent: null,
+          createdAt: new Date(),
+        },
+        {
+          id: '019a0000-0000-7000-8000-000000000013',
+          organizationId: '019a0000-0000-7000-8000-000000000001',
+          actorUserId: '019a0000-0000-7000-8000-000000000002',
+          actorType: 'user',
+          action: 'brand.delete',
+          targetType: 'brand',
+          targetId: '019a0000-0000-7000-8000-000000000014',
+          payload: {},
+          ip: null,
+          userAgent: null,
+          createdAt: new Date(),
+        },
+      ] as never,
+      nextCursor: null,
+    });
+    const findByIds = vi.spyOn(UserRepository.prototype, 'findByIds').mockResolvedValue([
+      {
+        id: '019a0000-0000-7000-8000-000000000002',
+        email: 'actor@test.local',
+        displayName: 'Actor',
+      } as never,
+    ]);
+    const findById = vi.spyOn(UserRepository.prototype, 'findById');
+    try {
+      const result = await new AuditService().list(
+        tenantContext('019a0000-0000-7000-8000-000000000001', '019a0000-0000-7000-8000-000000000009'),
+        'owner',
+        {},
+      );
+      expect(findByIds).toHaveBeenCalledTimes(1);
+      expect(findByIds).toHaveBeenCalledWith(['019a0000-0000-7000-8000-000000000002']);
+      expect(findById).not.toHaveBeenCalled();
+      expect(result.data[0]?.actor).toEqual({ email: 'actor@test.local', displayName: 'Actor' });
+    } finally {
+      list.mockRestore();
+      findByIds.mockRestore();
+      findById.mockRestore();
+    }
+  });
+
   it('TenantContext ép actorUserId từ ctx, không cho caller giả actor', async () => {
     const append = vi.spyOn(AuditLogRepository.prototype, 'append').mockResolvedValue({} as never);
     try {
@@ -131,5 +188,11 @@ describe('AuditService actor/context rules', () => {
     expect(auth).not.toMatch(/AuditLog(?:System)?Repository/);
     expect(org).not.toMatch(/AuditLog(?:System)?Repository/);
     expect(pages).not.toMatch(/AuditLog(?:System)?Repository/);
+  });
+
+  it('auth.login_failed dùng system audit path và log warning nếu append lỗi', () => {
+    const auth = readFileSync(new URL('../auth/auth.service.ts', import.meta.url), 'utf8');
+    expect(auth).toContain("this.audit.record(\n                sys,\n                'auth.login_failed'");
+    expect(auth).toContain('auth.login_failed audit append failed');
   });
 });

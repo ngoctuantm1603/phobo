@@ -26,16 +26,31 @@ export class PageGrantRepository extends TenantRepository {
     grantedBy: string,
   ): Promise<PageGrant[]> {
     const replace = async (db: typeof this.db) => {
-      await db.pageGrant.deleteMany({ where: { facebookPageId: pageId } });
-      if (grants.length) {
-        await db.pageGrant.createMany({
-          data: grants.map((grant) => ({
+      const membershipIds = [...new Set(grants.map((grant) => grant.membershipId))];
+      await db.pageGrant.deleteMany({
+        where: {
+          facebookPageId: pageId,
+          ...(membershipIds.length ? { membershipId: { notIn: membershipIds } } : {}),
+        },
+      });
+      for (const grant of grants) {
+        await db.pageGrant.upsert({
+          where: {
+            membershipId_facebookPageId: {
+              membershipId: grant.membershipId,
+              facebookPageId: pageId,
+            },
+          },
+          create: {
             organizationId: this.organizationId,
             membershipId: grant.membershipId,
             facebookPageId: pageId,
             permissions: grant.permissions,
             grantedBy,
-          })),
+          },
+          update: {
+            permissions: grant.permissions,
+          },
         });
       }
       const rows = await db.pageGrant.findMany({

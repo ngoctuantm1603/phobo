@@ -38,6 +38,15 @@ export class BrandRepository extends TenantRepository {
     return this.findById(id);
   }
 
+  async isInUse(id: string): Promise<boolean> {
+    const [pages, contents, campaigns] = await Promise.all([
+      this.db.facebookPage.count({ where: { brandId: id } }),
+      this.db.contentItem.count({ where: { brandId: id } }),
+      this.db.campaign.count({ where: { brandId: id } }),
+    ]);
+    return pages + contents + campaigns > 0;
+  }
+
   delete(id: string): Promise<number> {
     return this.db.brand.deleteMany({ where: { id } }).then((r) => r.count);
   }

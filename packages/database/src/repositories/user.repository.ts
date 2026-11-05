@@ -26,6 +26,11 @@ export class UserRepository extends SystemRepository {
     return this.db.user.findUnique({ where: { id } });
   }
 
+  findByIds(ids: string[]): Promise<User[]> {
+    if (!ids.length) return Promise.resolve([]);
+    return this.db.user.findMany({ where: { id: { in: [...new Set(ids)] } } });
+  }
+
   create(input: CreateUserInput): Promise<User> {
     return this.db.user.create({ data: input });
   }

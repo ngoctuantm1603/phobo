@@ -75,4 +75,18 @@ export class MetaConnectionRepository extends TenantRepository {
   async setStatus(id: string, status: MetaConnectionStatus): Promise<MetaConnection | null> {
     return this.update(id, { status });
   }
+
+  async transitionStatus(
+    id: string,
+    from: MetaConnectionStatus[],
+    to: MetaConnectionStatus,
+    data: Prisma.MetaConnectionUpdateManyMutationInput = {},
+  ): Promise<boolean> {
+    if (!from.length) return false;
+    const updated = await this.db.metaConnection.updateMany({
+      where: { id, status: { in: from } },
+      data: { ...data, status: to },
+    });
+    return updated.count === 1;
+  }
 }

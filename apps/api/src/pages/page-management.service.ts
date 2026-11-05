@@ -12,6 +12,7 @@ import { AppError, ErrorCodes, type TenantContext } from '@phobo/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { META_ADAPTER } from '../meta/meta.tokens.js';
 import { SecretsService } from '../secrets/secrets.service.js';
+import { markConnectionNeedsReconnect } from '../meta/connection-health.js';
 import { enrichPages, type PageListQuery, type PageRequestMeta } from './pages.service.js';
 import { buildPagesCsv } from './pages-csv.js';
 
@@ -185,9 +186,24 @@ export class PageManagementService {
     try {
       capabilities = await this.adapter.checkCapabilities(token, AbortSignal.timeout(8_000));
     } catch (error) {
-      if (error instanceof MetaApiError && error.code === 190) {
-        await pages.update(id, { status: 'disconnected', capabilityCheckedAt: new Date() });
-        throw new AppError(ErrorCodes.META_PERMISSION, 'Page token hết hạn; cần kết nối lại', 502);
+      if (error instanceof MetaApiError && error.message === 'META_NOT_CONFIGURED') {
+        throw new AppError(ErrorCodes.META_UNAVAILABLE, 'META_NOT_CONFIGURED', 503);
+      }
+      if (error instanceof MetaApiError && (error.code === 190 || error.kind === 'PERMISSION')) {
+        await withTenantTx(ctx, async (tx) => {
+          await markConnectionNeedsReconnect(ctx, tx, row.metaConnectionId, {
+            pageId: id,
+            pageStatus: error.code === 190 ? 'disconnected' : 'limited',
+            lastError: error.code === 190 ? 'token_190' : 'permission',
+          });
+        });
+        throw new AppError(
+          ErrorCodes.META_PERMISSION,
+          error.code === 190
+            ? 'Page token hết hạn; cần kết nối lại'
+            : 'Meta từ chối quyền Page; cần kết nối lại',
+          502,
+        );
       }
       throw new AppError(
         error instanceof MetaApiError && error.kind === 'PERMISSION'

@@ -4,6 +4,7 @@ import {
   BrandRepository,
   CampaignGenerationRepository,
   CampaignRepository,
+  completeCampaignIfReady,
   ContentItemRepository,
   ContentVariantRepository,
   DomainEventRepository,
@@ -34,14 +35,6 @@ import type { RequestActor } from '../auth/auth.types.js';
 import { AuditService } from '../audit/audit.service.js';
 
 const DUPLICATE_WINDOW_MS = 15 * 60_000;
-const PENDING_STATUSES = new Set([
-  'scheduled',
-  'queued',
-  'processing',
-  'unknown',
-  'reconciling',
-  'needs_review',
-]);
 const MAX_CAMPAIGN_PLAN = 1000;
 
 interface PreviewPlanItem extends CampaignResolvedPlanItem {
@@ -570,36 +563,22 @@ export class CampaignsService {
         req,
         tx,
       );
-      return { data: changed, details: { affected, skipped: progress.total - affected } };
+      const skipped = ['queued', 'processing', 'unknown', 'reconciling'].reduce(
+        (sum, status) => sum + (progress.counts[status] ?? 0),
+        0,
+      );
+      return { data: changed, details: { affected, skipped } };
     });
   }
 
   async progress(ctx: TenantContext, id: string) {
-    return withTenantTx(ctx, async (tx) => {
-      const repo = new CampaignRepository(ctx, tx);
-      const current = await repo.findById(id);
-      if (!current) throw notFound();
-      const progress = await repo.publicationProgress(id);
-      const hasPending = Object.entries(progress.counts).some(
-        ([status, count]) => PENDING_STATUSES.has(status) && count > 0,
-      );
-      if (current.status === 'active' && !hasPending && (progress.counts.published ?? 0) > 0) {
-        const updated = await repo.setStatus(id, ['active'], 'completed');
-        if (updated) {
-          await new DomainEventRepository(ctx, tx).append(
-            {
-              type: 'campaign.completed',
-              aggregateType: 'campaign',
-              aggregateId: id,
-              payload: { campaignId: id, counts: progress.counts },
-            },
-            ['notify'],
-          );
-          return { data: { campaignId: id, status: updated.status, ...progress } };
-        }
-      }
-      return { data: { campaignId: id, status: current.status, ...progress } };
-    });
+    const exists = await new CampaignRepository(ctx).findById(id);
+    if (!exists) throw notFound();
+    await completeCampaignIfReady(ctx, id);
+    const repo = new CampaignRepository(ctx);
+    const [current, progress] = await Promise.all([repo.findById(id), repo.publicationProgress(id)]);
+    if (!current) throw notFound();
+    return { data: { campaignId: id, status: current.status, ...progress } };
   }
 
   private replayGeneration(

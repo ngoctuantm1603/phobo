@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FacebookPageRepository, PageGrantRepository } from '@phobo/database';
 import { tenantContext } from '@phobo/shared';
@@ -33,5 +34,13 @@ describe('PagesService.list', () => {
       status: 'active',
       ids: ['p2'],
     });
+  });
+});
+
+describe('PagesService.replaceGrants audit metadata', () => {
+  it('không biến missing IP thành chuỗi rỗng', () => {
+    const source = readFileSync(new URL('./pages.service.ts', import.meta.url), 'utf8');
+    expect(source).toContain('ip: meta.ip ?? null');
+    expect(source).not.toContain("ip: meta.ip ?? ''");
   });
 });

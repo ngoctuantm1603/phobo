@@ -1,6 +1,7 @@
 import { Catch, HttpException, HttpStatus, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppError, ErrorCodes, redactString, toErrorEnvelope } from '@phobo/shared';
+import { MetaApiError } from '@phobo/meta-adapter';
 
 const STATUS_TO_CODE: Record<number, string> = {
   400: ErrorCodes.VALIDATION,
@@ -13,6 +14,12 @@ const STATUS_TO_CODE: Record<number, string> = {
 
 /** Mọi lỗi ra ngoài đều theo envelope { error: { code, message } } (API-BOUNDARIES-v0.2 §1). */
 export function toEnvelope(exception: unknown): { status: number; body: ReturnType<typeof toErrorEnvelope> } {
+  if (exception instanceof MetaApiError && exception.message === 'META_NOT_CONFIGURED') {
+    return {
+      status: 503,
+      body: { error: { code: ErrorCodes.META_UNAVAILABLE, message: 'META_NOT_CONFIGURED' } },
+    };
+  }
   if (exception instanceof AppError) return { status: exception.status, body: toErrorEnvelope(exception) };
   if (exception instanceof HttpException) {
     const status = exception.getStatus();

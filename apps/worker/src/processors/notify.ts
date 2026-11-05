@@ -84,6 +84,7 @@ export async function processNotifyDeliveries(
   const logs = dependencies.logs ?? new NotificationLogSystemRepository(systemContext('worker:notify-logs'));
   const throttle = dependencies.throttle ?? defaultThrottle;
   const digest = dependencies.digest ?? defaultDigest;
+  const configCache = new Map<string, TelegramConfig | null>();
   const deliveries = await ctx.systemDb.events.claimDeliveries('notify', CLAIM_LIMIT, LEASE_MS);
 
   for (const delivery of deliveries) {
@@ -113,6 +114,7 @@ export async function processNotifyDeliveries(
           send,
           throttle,
           digest,
+          configCache,
           now: now(),
         });
         if (outcome.retryAt) retryAt = laterDate(retryAt, outcome.retryAt);
@@ -163,9 +165,10 @@ async function deliverChannel(input: {
   send: typeof sendTelegramMessage;
   throttle: NotificationThrottle;
   digest: NotificationDigest;
+  configCache: Map<string, TelegramConfig | null>;
   now: Date;
 }): Promise<{ retryAt: Date | null; terminalError: string | null }> {
-  const { ctx, delivery, event, channel, logs, send, throttle, digest, now } = input;
+  const { ctx, delivery, event, channel, logs, send, throttle, digest, configCache, now } = input;
   const digestKey = digest.key(event, channel.id, now);
   const dedupKey = digestKey.dedupKey;
   const inserted = await logs.insertIfAbsent({
@@ -190,15 +193,23 @@ async function deliverChannel(input: {
 
   let config: TelegramConfig;
   try {
-    const raw = await ctx.secrets.reveal(channel.configEnc, {
-      organizationId: event.organizationId,
-      capability: 'notify',
-      resourceType: 'notification_channels',
-      resourceId: channel.id,
-      aadField: 'config',
-    });
-    config = parseConfig(raw);
+    const cached = configCache.get(channel.id);
+    if (cached === null) throw new Error('invalid cached notification config');
+    if (cached) {
+      config = cached;
+    } else {
+      const raw = await ctx.secrets.reveal(channel.configEnc, {
+        organizationId: event.organizationId,
+        capability: 'notify',
+        resourceType: 'notification_channels',
+        resourceId: channel.id,
+        aadField: 'config',
+      });
+      config = parseConfig(raw);
+      configCache.set(channel.id, config);
+    }
   } catch {
+    configCache.set(channel.id, null);
     await logs.markError(channel.id, dedupKey, 'notification_config_invalid');
     return { retryAt: null, terminalError: 'notification_config_invalid' };
   }

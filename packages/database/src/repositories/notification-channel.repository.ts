@@ -5,6 +5,7 @@ export interface UpsertNotificationChannelInput {
   id?: string;
   kind: NotificationKind;
   configEnc: string;
+  chatIdMasked?: string | null;
   events: string[];
   enabled: boolean;
 }
@@ -21,6 +22,7 @@ export class NotificationChannelRepository extends TenantRepository {
       organizationId: this.organizationId,
       kind: input.kind,
       configEnc: input.configEnc,
+      chatIdMasked: input.chatIdMasked ?? null,
       events: input.events,
       enabled: input.enabled,
     } satisfies Prisma.NotificationChannelUncheckedCreateInput;
@@ -28,7 +30,12 @@ export class NotificationChannelRepository extends TenantRepository {
     const row = existing
       ? await this.db.notificationChannel.update({
           where: { id: existing.id },
-          data: { configEnc: input.configEnc, events: input.events, enabled: input.enabled },
+          data: {
+            configEnc: input.configEnc,
+            chatIdMasked: input.chatIdMasked ?? existing.chatIdMasked,
+            events: input.events,
+            enabled: input.enabled,
+          },
         })
       : await this.db.notificationChannel.create({ data });
     return assertTenantRow(row, this.ctx, 'NotificationChannel');

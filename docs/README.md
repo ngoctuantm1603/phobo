@@ -82,3 +82,9 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - Processor `publish` kiểm tra SHA-256 media trước Graph call; `SENT_UNKNOWN` chỉ reconcile đọc bài, không tự đăng lại. `needs_review` yêu cầu người vận hành kiểm tra Page trước khi bấm **Retry anyway** vì có nguy cơ đăng trùng.
 - Publication attempts append-only. Không đưa token, full body hoặc secret vào audit, event hay attempt summary.
 - MEDIA_IN_USE: không xóa được asset còn tham chiếu trong content version/variant; orphan cleanup phải bỏ qua asset được tham chiếu.
+
+## Retention
+
+- Media soft-delete quá **7 ngày** được dọn file storage và xóa cứng bản ghi nếu không còn tham chiếu từ content version/variant. Worker chỉ xóa file của asset đủ điều kiện; lỗi storage cần được giám sát vận hành.
+- Domain events lưu **90 ngày**, notification deliveries lưu **30 ngày**; job outbox đã dispatch dọn sau 7 ngày. Lịch chạy maintenance thuộc worker.
+- **Worker cần Redis** để nhận job BullMQ, dispatch, scheduling và retention. Môi trường dev **không có Redis chỉ chạy API** (`pnpm dev:api`), không khởi chạy worker; không xem test Redis bị skip là đã được kiểm thử.

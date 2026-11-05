@@ -88,21 +88,33 @@ export class AuthService {
           if (organization?.status === 'active') activeOrganizations.push(membership);
         }
         const reason = loginFailureReason(user.status, verification.valid, selected !== undefined);
-        await withSystemTx(sys, async (tx) => {
-          for (const membership of activeOrganizations) {
-            await this.audit.record(
-              tenantContext(membership.organizationId, user.id, meta.requestId),
-              'auth.login_failed',
-              {
-                actorUserId: user.id,
-                targetId: user.id,
-                payload: { userId: user.id, email, reason },
-              },
-              meta,
-              tx,
-            );
-          }
-        }).catch(() => undefined);
+        try {
+          await withSystemTx(sys, async (tx) => {
+            for (const membership of activeOrganizations) {
+              await this.audit.record(
+                sys,
+                'auth.login_failed',
+                {
+                  organizationId: membership.organizationId,
+                  actorUserId: user.id,
+                  targetId: user.id,
+                  payload: { userId: user.id, email, reason },
+                },
+                meta,
+                tx,
+              );
+            }
+          });
+        } catch (error) {
+          this.logger.warn(
+            {
+              email_masked: maskAuditEmail(email),
+              ip: meta.ip,
+              errorClass: error instanceof Error ? error.name : typeof error,
+            },
+            'auth.login_failed audit append failed',
+          );
+        }
       } else if (!user) {
         this.logger.warn(
           { email_masked: maskAuditEmail(email), ip: meta.ip },

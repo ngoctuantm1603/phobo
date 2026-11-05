@@ -82,6 +82,46 @@ describe('ORG-01 e2e', () => {
     expect(cross.statusCode).toBe(404);
   });
 
+  it('DELETE brand đang được tham chiếu trả 409 BRAND_IN_USE trước khi chạm FK', async () => {
+    const owner = await login(ownerEmail);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/brands',
+      headers: authHeaders(owner),
+      payload: { name: 'Brand In Use', slug: `brand-in-use-${stamp}` },
+    });
+    expect(created.statusCode).toBe(201);
+    const brand = created.json<{ id: string }>();
+    const connection = await sys.metaConnection.create({
+      data: {
+        organizationId: orgA,
+        connectedByUserId: (await sys.membership.findUniqueOrThrow({ where: { id: ownerMembershipId } }))
+          .userId,
+        providerUserId: `brand-in-use-provider-${stamp}`,
+        providerAppId: 'test-app',
+        userTokenEnc: 'enc:test',
+      },
+    });
+    await sys.facebookPage.create({
+      data: {
+        organizationId: orgA,
+        brandId: brand.id,
+        metaConnectionId: connection.id,
+        providerPageId: `brand-in-use-page-${stamp}`,
+        name: 'Brand In Use Page',
+        pageTokenEnc: 'enc:page',
+      },
+    });
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/org/brands/${brand.id}`,
+      headers: authHeaders(owner),
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json<{ error: { code: string } }>().error.code).toBe('BRAND_IN_USE');
+    expect(await sys.brand.findUnique({ where: { id: brand.id } })).not.toBeNull();
+  });
+
   it('invitation mới: tạo → accept → token dùng lại 404; audit không lộ token/email đầy đủ', async () => {
     const owner = await login(ownerEmail);
     const invitedEmail = `invite-${stamp}@test.local`;
@@ -168,6 +208,40 @@ describe('ORG-01 e2e', () => {
     });
     expect(membership?.acceptedAt).not.toBeNull();
     expect(membership?.disabledAt).toBeNull();
+  });
+
+  it('existing user accept bằng password dùng cùng email+IP rate limit như login', async () => {
+    const existingEmail = `existing-rate-${stamp}@test.local`;
+    const existing = await sys.user.create({
+      data: {
+        email: existingEmail,
+        passwordHash: await hashPassword(password),
+        displayName: 'Existing Rate User',
+      },
+    });
+    createdUsers.push(existing.id);
+    const owner = await login(ownerEmail);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/invitations',
+      headers: authHeaders(owner),
+      payload: { email: existingEmail, role: 'viewer' },
+    });
+    expect(created.statusCode).toBe(201);
+    const invitation = created.json<{ invitationId: string; acceptUrl: string }>();
+    const token = invitation.acceptUrl.split('/').pop()!;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/invitations/${token}/accept`,
+        remoteAddress: '203.0.113.88',
+        payload: { password: 'wrong-password' },
+      });
+      expect(response.statusCode).toBe(attempt === 5 ? 429 : 401);
+    }
+    expect(
+      (await sys.invitation.findUnique({ where: { id: invitation.invitationId } }))?.acceptedAt,
+    ).toBeNull();
   });
 
   it('existing user có session hợp lệ của chính mình thì accept và rotate session sang org mời', async () => {

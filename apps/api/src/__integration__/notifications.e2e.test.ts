@@ -82,6 +82,7 @@ describe('NOTIF-01 notifications API', () => {
     expect(row.organizationId).toBe(orgA);
     expect(row.configEnc).toMatch(/^enc:v1:/);
     expect(row.configEnc).not.toContain('VERY_SECRET');
+    expect(row.chatIdMasked).toBe('***6789');
 
     const get = await app.inject({
       method: 'GET',
@@ -143,6 +144,22 @@ describe('NOTIF-01 notifications API', () => {
         where: { organizationId: orgA, action: 'secret.reveal', targetId: before.id },
       }),
     ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('Telegram test failure returns NOTIFICATION_UNAVAILABLE (502) without leaking token', async () => {
+    const auth = await login(adminEmail, 'notif-a-' + stamp);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ ok: false }), { status: 503 })),
+    );
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/notifications/channels/telegram/test',
+      headers: authHeaders(auth),
+    });
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toMatchObject({ error: { code: 'NOTIFICATION_UNAVAILABLE' } });
+    expect(response.body).not.toContain('VERY_SECRET_TELEGRAM_TOKEN');
   });
 
   it('RBAC viewer bị 403, org khác không đọc được channel org A, events lạ bị 400', async () => {

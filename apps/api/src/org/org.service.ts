@@ -24,6 +24,7 @@ import type { Role } from '@phobo/permissions';
 import { AppError, ErrorCodes, systemContext, tenantContext, type TenantContext } from '@phobo/shared';
 import { getConfig } from '../config.js';
 import { AuditService } from '../audit/audit.service.js';
+import { LoginRateLimitService } from '../auth/rate-limit.service.js';
 import type { AuthCookies, RequestMeta } from '../auth/auth.service.js';
 import type { RequestActor } from '../auth/auth.types.js';
 import { conflict, isUniqueError, maskEmail, notFound, requireAction } from './org.utils.js';
@@ -41,7 +42,10 @@ export interface MemberPatch {
 
 @Injectable()
 export class OrgService {
-  constructor(@Inject(AuditService) private readonly audit: AuditService) {}
+  constructor(
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(LoginRateLimitService) private readonly rateLimit: LoginRateLimitService,
+  ) {}
 
   async getOrganization(ctx: TenantContext) {
     const row = await new OrganizationRepository(systemContext('org-get', ctx.requestId)).findById(
@@ -145,6 +149,13 @@ export class OrgService {
     return withTenantTx(ctx, async (tx) => {
       const repo = new BrandRepository(ctx, tx);
       if (!(await repo.findById(id))) throw notFound('Không tìm thấy brand');
+      if (await repo.isInUse(id)) {
+        throw new AppError(
+          ErrorCodes.BRAND_IN_USE,
+          'Brand đang được Page, content hoặc campaign sử dụng',
+          409,
+        );
+      }
       await repo.delete(id);
       await this.audit.record(ctx, 'brand.delete', { actorUserId: actor.userId, targetId: id }, meta, tx);
       return { deleted: true };
@@ -334,9 +345,17 @@ export class OrgService {
         }
       }
 
-      const passwordValid = input.password
-        ? (await verifyPassword(input.password, existingUser.passwordHash)).valid
-        : false;
+      let passwordValid = false;
+      if (!currentSessionId && input.password) {
+        if (await this.rateLimit.isBlocked(invitation.email, meta.ip)) throw invitationRateLimited();
+        passwordValid = (await verifyPassword(input.password, existingUser.passwordHash)).valid;
+        if (!passwordValid) {
+          await this.rateLimit.recordFailure(invitation.email, meta.ip);
+          if (await this.rateLimit.isBlocked(invitation.email, meta.ip)) throw invitationRateLimited();
+        } else {
+          await this.rateLimit.clear(invitation.email, meta.ip);
+        }
+      }
       if (!currentSessionId && !passwordValid) throw existingUserAuthRequired();
     }
     if (!existingUser && (!input.password || input.password.length < 10 || !input.displayName?.trim())) {
@@ -420,4 +439,12 @@ function existingUserAuthRequired(): AppError {
   return new AppError(ErrorCodes.UNAUTHENTICATED, 'Cần xác thực tài khoản hiện có để nhận lời mời', 401, {
     reason: 'EXISTING_USER_AUTH_REQUIRED',
   });
+}
+
+function invitationRateLimited(): AppError {
+  return new AppError(
+    ErrorCodes.RATE_LIMITED,
+    'Thử xác thực mật khẩu quá nhiều lần. Vui lòng thử lại sau.',
+    429,
+  );
 }

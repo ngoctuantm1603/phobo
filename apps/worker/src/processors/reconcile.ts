@@ -1,4 +1,5 @@
 import {
+  completeCampaignIfReady,
   DomainEventRepository,
   JobOutboxRepository,
   PublicationRepository,
@@ -69,6 +70,30 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
   if (!['unknown', 'reconciling'].includes(row.status)) return;
   if (!(await publications.transition(row.id, ['unknown', 'reconciling'], 'reconciling'))) return;
 
+  const initialPayload = parseRenderedPublication(row.renderedPayload);
+  if (initialPayload.content_type !== 'text') {
+    await withTenantTx(org, async (tx) => {
+      const repo = new PublicationRepository(org, tx);
+      if (
+        await repo.transition(row.id, ['reconciling'], 'needs_review', {
+          needsReviewReason: 'UNVERIFIABLE_FINGERPRINT',
+        })
+      ) {
+        await new DomainEventRepository(org, tx).append(
+          {
+            type: 'publication.needs_review',
+            aggregateType: 'publication',
+            aggregateId: row.id,
+            payload: { reason: 'UNVERIFIABLE_FINGERPRINT' },
+          },
+          ['notify'],
+        );
+      }
+    });
+    if (row.campaignId) await completeCampaignIfReady(org, row.campaignId);
+    return;
+  }
+
   let matches: PublishedPost[] = [];
   let unavailable = false;
   let pageToken: string | null = null;
@@ -86,7 +111,7 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
       resourceId: page.id,
       aadField: 'page_token',
     });
-    const payload = parseRenderedPublication(row.renderedPayload);
+    const payload = initialPayload;
     frozenPayload = payload;
     pageToken = token;
     const posts = await ctx.adapter.listPublishedPosts(
@@ -176,6 +201,7 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
       matches[0]!.id,
     );
   }
+  if (row.campaignId) await completeCampaignIfReady(org, row.campaignId);
 }
 
 function validPublishedAt(value: string): Date {
