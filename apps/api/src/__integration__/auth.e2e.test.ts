@@ -2,6 +2,7 @@ import { randomBytes, scryptSync } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashPassword } from '@phobo/auth';
 import { createSystemClient, disconnectPrisma } from '@phobo/database';
+import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
 import { systemContext } from '@phobo/shared';
 import { createApp } from '../app.js';
 
@@ -37,8 +38,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
-  await sys.organization.deleteMany({ where: { id: { in: [orgA, orgB] } } });
-  await sys.user.deleteMany({ where: { id: userId } });
+  await deleteTestOrgs([orgA, orgB]);
+  await deleteTestUsers([userId]);
   await disconnectPrisma();
 });
 
