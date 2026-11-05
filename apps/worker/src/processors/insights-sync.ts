@@ -16,6 +16,7 @@ import type { ProcessorContext } from './registry.js';
 import { scheduleInsightsDaily } from '../cron/insights-daily.js';
 
 const METRICS: InternalMetric[] = [
+  'followers_count',
   'post_engagements',
   'media_views',
   'media_views_unique',
@@ -39,7 +40,11 @@ export function metricDateFromEndTime(value: string, timezone: string): Date {
 }
 
 /** Inclusive local calendar range cut into at most 90-day Graph calls. */
-export function chunkInsightRange(since: string, until: string, maxDays = 90): Array<{ since: string; until: string }> {
+export function chunkInsightRange(
+  since: string,
+  until: string,
+  maxDays = 90,
+): Array<{ since: string; until: string }> {
   const start = Date.parse(since + 'T00:00:00.000Z');
   const end = Date.parse(until + 'T00:00:00.000Z');
   if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || maxDays < 1) {
@@ -55,7 +60,14 @@ export function chunkInsightRange(since: string, until: string, maxDays = 90): A
   return chunks;
 }
 
-function jobInput(job: OutboxJob): { pageId: string; since: string; until: string; attempt: number; runId?: string } {
+function jobInput(job: OutboxJob): {
+  pageId: string;
+  since: string;
+  until: string;
+  attempt: number;
+  baseGeneration: number;
+  runId?: string;
+} {
   const payload = job.payload as Record<string, unknown>;
   if (
     typeof payload.pageId !== 'string' ||
@@ -71,6 +83,7 @@ function jobInput(job: OutboxJob): { pageId: string; since: string; until: strin
     since: payload.since,
     until: payload.until,
     attempt: typeof payload.attempt === 'number' ? Math.max(0, Math.trunc(payload.attempt)) : 0,
+    baseGeneration: typeof payload.baseGeneration === 'number' ? payload.baseGeneration : job.generation,
     ...(typeof payload.runId === 'string' ? { runId: payload.runId } : {}),
   };
 }
@@ -164,8 +177,14 @@ export async function processInsightsSync(job: OutboxJob, ctx: ProcessorContext)
         await new JobOutboxRepository(org, tx).enqueue({
           kind: 'insights_sync',
           aggregateId: page.id,
-          generation: job.generation + 1,
-          payload: { ...input, attempt: input.attempt + 1 },
+          generation: input.baseGeneration * 10 + input.attempt + 1,
+          payload: {
+            pageId: input.pageId,
+            since: input.since,
+            until: input.until,
+            baseGeneration: input.baseGeneration,
+            attempt: input.attempt + 1,
+          },
           availableAt: new Date(Date.now() + delay),
         });
       }
