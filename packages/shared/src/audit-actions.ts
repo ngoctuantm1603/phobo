@@ -77,6 +77,14 @@ export const AUDIT_ACTIONS = {
     keys: ['channelId', 'enabled', 'changedKeys', 'events'],
   },
   'notification.test': { targetType: 'notification_channel', keys: ['channelId'] },
+  'insights.sync_requested': {
+    targetType: 'insight_sync',
+    keys: ['pageIds', 'since', 'until'],
+  },
+  'insights.export': {
+    targetType: 'insights_export',
+    keys: ['pageIds', 'from', 'to', 'rows'],
+  },
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
