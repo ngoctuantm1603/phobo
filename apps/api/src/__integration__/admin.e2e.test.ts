@@ -115,7 +115,7 @@ describe('OPS-01 admin endpoints', () => {
     expect(pendingText).toContain(`ops-pending-${stamp}`);
     expect(pendingText).not.toContain('must-not-leak');
     const pendingRows = pending.json<{ data: Array<{ lastError: string | null }> }>().data;
-    expect(pendingRows.find((row) => row.lastError)?.lastError).toHaveLength(200);
+    expect(pendingRows.find((row) => row.lastError)?.lastError).toBe('<b64***>');
 
     const stale = await app.inject({
       method: 'GET',
