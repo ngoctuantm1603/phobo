@@ -173,6 +173,9 @@ importers:
       '@phobo/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@phobo/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       ioredis:
         specifier: ^5.4.2
         version: 5.11.1

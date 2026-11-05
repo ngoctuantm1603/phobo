@@ -23,16 +23,19 @@ describe('MEDIA-01 upload helpers', () => {
       new Date('2026-11-05T12:00:00Z'),
       '018f0000-0000-7000-8000-000000000099',
     );
-    expect(key).toBe(
-      '018f0000-0000-7000-8000-000000000001/2026/11/018f0000-0000-7000-8000-000000000099.png',
-    );
+    expect(key).toBe('018f0000-0000-7000-8000-000000000001/2026/11/018f0000-0000-7000-8000-000000000099.png');
     expect(buildThumbnailKey(key)).toMatch(/\.thumb\.webp$/);
   });
 
   it('sniff PNG theo magic bytes và tính sha/size', async () => {
     const upload = await receiveMediaStream(Readable.from(PNG_1X1));
     try {
-      expect(upload).toMatchObject({ kind: 'image', mime: 'image/png', ext: 'png', sizeBytes: PNG_1X1.length });
+      expect(upload).toMatchObject({
+        kind: 'image',
+        mime: 'image/png',
+        ext: 'png',
+        sizeBytes: PNG_1X1.length,
+      });
       expect(upload.sha256).toMatch(/^[a-f0-9]{64}$/);
     } finally {
       await upload.cleanup();
@@ -41,7 +44,9 @@ describe('MEDIA-01 upload helpers', () => {
 
   it('nội dung executable dù tên ngoài có thể là .png vẫn 415', async () => {
     const exe = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(5000)]);
-    await expect(receiveMediaStream(Readable.from(exe))).rejects.toMatchObject<Partial<AppError>>({ status: 415 });
+    await expect(receiveMediaStream(Readable.from(exe))).rejects.toMatchObject<Partial<AppError>>({
+      status: 415,
+    });
   });
 
   it('quota mặc định 20 GiB và vượt quota trả 413', () => {

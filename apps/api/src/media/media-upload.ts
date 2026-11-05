@@ -86,12 +86,15 @@ export async function detectMedia(prefix: Buffer): Promise<DetectedMedia> {
   if (type.mime === 'image/jpeg' && (type.ext === 'jpg' || type.ext === 'jpeg')) {
     return { kind: 'image', mime: 'image/jpeg', ext: 'jpg' };
   }
-  if (type.mime === 'image/png' && type.ext === 'png') return { kind: 'image', mime: 'image/png', ext: 'png' };
+  if (type.mime === 'image/png' && type.ext === 'png')
+    return { kind: 'image', mime: 'image/png', ext: 'png' };
   if (type.mime === 'image/webp' && type.ext === 'webp') {
     return { kind: 'image', mime: 'image/webp', ext: 'webp' };
   }
-  if (type.mime === 'image/gif' && type.ext === 'gif') return { kind: 'image', mime: 'image/gif', ext: 'gif' };
-  if (type.mime === 'video/mp4' && type.ext === 'mp4') return { kind: 'video', mime: 'video/mp4', ext: 'mp4' };
+  if (type.mime === 'image/gif' && type.ext === 'gif')
+    return { kind: 'image', mime: 'image/gif', ext: 'gif' };
+  if (type.mime === 'video/mp4' && type.ext === 'mp4')
+    return { kind: 'video', mime: 'video/mp4', ext: 'mp4' };
   if (type.mime === 'video/quicktime' && type.ext === 'mov') {
     return { kind: 'video', mime: 'video/quicktime', ext: 'mov' };
   }
@@ -123,7 +126,11 @@ export function mediaQuotaBytes(raw = process.env.MEDIA_QUOTA_BYTES_PER_ORG): bi
   }
 }
 
-export function assertWithinQuota(currentBytes: bigint, incomingBytes: number, quotaBytes = mediaQuotaBytes()): void {
+export function assertWithinQuota(
+  currentBytes: bigint,
+  incomingBytes: number,
+  quotaBytes = mediaQuotaBytes(),
+): void {
   if (currentBytes + BigInt(incomingBytes) > quotaBytes) {
     throw new AppError(ErrorCodes.VALIDATION, 'Đã vượt quota media của organization', 413, {
       quotaBytes: quotaBytes.toString(),

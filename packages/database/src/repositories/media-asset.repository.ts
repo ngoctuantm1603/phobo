@@ -63,7 +63,7 @@ export class MediaAssetRepository extends TenantRepository {
     return row ? assertTenantRow(row, this.ctx, 'MediaAsset') : null;
   }
 
-  create(input: CreateMediaAssetInput): Promise<MediaAsset> {
+  async create(input: CreateMediaAssetInput): Promise<MediaAsset> {
     const data = {
       organizationId: this.organizationId,
       uploadedBy: input.uploadedBy,
@@ -75,12 +75,11 @@ export class MediaAssetRepository extends TenantRepository {
       sha256: input.sha256,
       probe: input.probe ?? {},
     } satisfies Prisma.MediaAssetUncheckedCreateInput;
-    return this.db.mediaAsset.upsert({
-      where: { organizationId_sha256: { organizationId: this.organizationId, sha256: input.sha256 } },
-      create: data,
-      // Service đã dedupe row active trước khi gọi create. Nhánh update chỉ phục hồi row soft-deleted
-      // (hoặc khép race hai upload cùng sha) để unique (org, sha256) không chặn re-upload.
-      update: {
+    // Không upsert cập nhật row ACTIVE: hai upload cùng SHA đồng thời không được
+    // ghi đè storageKey của nhau (tránh mất file/đọc nhầm metadata).
+    await this.db.mediaAsset.updateMany({
+      where: { organizationId: this.organizationId, sha256: input.sha256, deletedAt: { not: null } },
+      data: {
         organizationId: this.organizationId,
         uploadedBy: input.uploadedBy,
         kind: input.kind,
@@ -98,6 +97,11 @@ export class MediaAssetRepository extends TenantRepository {
         deletedAt: null,
       },
     });
+    await this.db.mediaAsset.createMany({ data: [data], skipDuplicates: true });
+    const row = await this.db.mediaAsset.findFirstOrThrow({
+      where: { organizationId: this.organizationId, sha256: input.sha256 },
+    });
+    return assertTenantRow(row, this.ctx, 'MediaAsset');
   }
 
   async markReady(id: string, input: MediaReadyInput): Promise<MediaAsset | null> {
@@ -124,12 +128,18 @@ export class MediaAssetRepository extends TenantRepository {
   }
 
   async softDelete(id: string, now = new Date()): Promise<boolean> {
-    const result = await this.db.mediaAsset.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: now } });
+    const result = await this.db.mediaAsset.updateMany({
+      where: { id, deletedAt: null },
+      data: { deletedAt: now },
+    });
     return result.count === 1;
   }
 
   async sumActiveBytes(): Promise<bigint> {
-    const result = await this.db.mediaAsset.aggregate({ where: { deletedAt: null }, _sum: { sizeBytes: true } });
+    const result = await this.db.mediaAsset.aggregate({
+      where: { deletedAt: null },
+      _sum: { sizeBytes: true },
+    });
     return result._sum.sizeBytes ?? 0n;
   }
 }

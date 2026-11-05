@@ -89,7 +89,11 @@ export class MediaService {
       const image = sharp(input.tempPath, { failOn: 'error', limitInputPixels: 100_000_000 });
       const meta = await image.metadata();
       if (!meta.width || !meta.height) throw new Error('Không đọc được kích thước ảnh');
-      const thumb = await sharp(input.tempPath).rotate().resize({ width: 320, withoutEnlargement: true }).webp().toBuffer();
+      const thumb = await sharp(input.tempPath)
+        .rotate()
+        .resize({ width: 320, withoutEnlargement: true })
+        .webp()
+        .toBuffer();
       await this.storage.put(thumbnailKey, thumb, 'image/webp');
       await repo.markReady(row.id, {
         width: meta.width,

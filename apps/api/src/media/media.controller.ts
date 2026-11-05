@@ -21,11 +21,17 @@ export class MediaController {
   async upload(@CurrentTenant() ctx: TenantContext, @Req() req: FastifyRequest) {
     const file = await req.file();
     if (!file) throw new AppError(ErrorCodes.VALIDATION, 'Yêu cầu một file', 400);
-    if (file.fieldname !== 'file') throw new AppError(ErrorCodes.VALIDATION, 'Trường upload phải là file', 400);
+    if (file.fieldname !== 'file')
+      throw new AppError(ErrorCodes.VALIDATION, 'Trường upload phải là file', 400);
     try {
       return await this.media.upload(ctx, file.filename, file.file);
     } catch (error) {
-      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'FST_REQ_FILE_TOO_LARGE') {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'FST_REQ_FILE_TOO_LARGE'
+      ) {
         throw new AppError(ErrorCodes.VALIDATION, 'File vượt giới hạn 1 GB', 413);
       }
       throw error;
@@ -85,9 +91,18 @@ export class MediaController {
     await this.send(ctx, requireId(id), true, req, reply);
   }
 
-  private async send(ctx: TenantContext, id: string, thumbnail: boolean, req: FastifyRequest, reply: FastifyReply) {
+  private async send(
+    ctx: TenantContext,
+    id: string,
+    thumbnail: boolean,
+    req: FastifyRequest,
+    reply: FastifyReply,
+  ) {
     const file = await this.media.file(ctx, id, thumbnail);
-    reply.header('cache-control', 'private, max-age=300').header('etag', file.etag).header('content-type', file.contentType);
+    reply
+      .header('cache-control', 'private, max-age=300')
+      .header('etag', file.etag)
+      .header('content-type', file.contentType);
     if (req.headers['if-none-match'] === file.etag) {
       file.stream.destroy();
       return reply.status(304).send();
