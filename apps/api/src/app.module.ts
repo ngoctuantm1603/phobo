@@ -4,6 +4,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { MediaModule } from './media/media.module.js';
 import { MetaModule } from './meta/meta.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { OrgModule } from './org/org.module.js';
 import { PagesModule } from './pages/pages.module.js';
 import { RbacModule } from './rbac/rbac.module.js';
@@ -19,6 +20,7 @@ import { SecretsModule } from './secrets/secrets.module.js';
     PagesModule,
     MediaModule,
     MetaModule,
+    NotificationsModule,
     AdminModule,
   ],
 })
