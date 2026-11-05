@@ -1,0 +1,104 @@
+import { REDACTED, redactString } from './redact.js';
+
+export const AUDIT_ACTIONS = {
+  'auth.login': { targetType: 'session', keys: ['userId', 'organizationId'] },
+  'auth.login_failed': { targetType: 'user', keys: ['userId', 'email', 'email_masked', 'reason'] },
+  'auth.logout': { targetType: 'session', keys: [] },
+  'auth.session.revoke': { targetType: 'session', keys: ['self'] },
+  'auth.switch_org': { targetType: 'organization', keys: ['fromOrganizationId', 'toOrganizationId'] },
+  'org.update': { targetType: 'organization', keys: ['changedKeys'] },
+  'brand.create': { targetType: 'brand', keys: ['slug'] },
+  'brand.update': { targetType: 'brand', keys: ['changedKeys'] },
+  'brand.delete': { targetType: 'brand', keys: [] },
+  'member.role_change': { targetType: 'membership', keys: ['membershipId', 'from', 'to'] },
+  'member.disable': { targetType: 'membership', keys: ['membershipId'] },
+  'member.enable': { targetType: 'membership', keys: ['membershipId'] },
+  'invitation.create': { targetType: 'invitation', keys: ['email', 'email_masked', 'role'] },
+  'invitation.revoke': { targetType: 'invitation', keys: [] },
+  'invitation.accept': { targetType: 'invitation', keys: ['email', 'email_masked', 'role'] },
+  'secret.reveal': { targetType: 'secret', keys: ['capability', 'resource'] },
+  'page.grant.update': { targetType: 'facebook_page', keys: ['pageId', 'changes'] },
+  'flag.update': { targetType: 'feature_flag', keys: ['key', 'enabled'] },
+  'meta.connect': { targetType: 'meta_connection', keys: ['providerUserId', 'scopes'] },
+  'meta.revoke': { targetType: 'meta_connection', keys: ['connectionId'] },
+  'page.import': { targetType: 'facebook_page', keys: ['pageId', 'providerPageId'] },
+  'content.submit': { targetType: 'content', keys: ['contentId', 'pageId'] },
+  'content.approve': { targetType: 'content', keys: ['contentId', 'pageId'] },
+  'content.reject': { targetType: 'content', keys: ['contentId', 'pageId', 'reason'] },
+  'publication.schedule': {
+    targetType: 'publication',
+    keys: ['publicationId', 'pageId', 'scheduledAt'],
+  },
+  'publication.cancel': { targetType: 'publication', keys: ['publicationId', 'pageId', 'reason'] },
+  'publication.retry_anyway': {
+    targetType: 'publication',
+    keys: ['publicationId', 'pageId', 'reason'],
+  },
+  'notification.channel.update': {
+    targetType: 'notification_channel',
+    keys: ['channelId', 'enabled', 'changedKeys'],
+  },
+} as const;
+
+export type AuditAction = keyof typeof AUDIT_ACTIONS;
+export const AuditActions = Object.keys(AUDIT_ACTIONS) as AuditAction[];
+
+export type AuditJsonPrimitive = string | number | boolean | null;
+export type AuditJsonValue = AuditJsonPrimitive | AuditJsonObject | AuditJsonValue[];
+export interface AuditJsonObject {
+  [key: string]: AuditJsonValue;
+}
+
+export function maskAuditEmail(email: string): string {
+  const [local = '', domain = ''] = email.trim().toLowerCase().split('@');
+  return local && domain ? `${local.slice(0, 1)}***@${domain}` : '***';
+}
+
+export function sanitizeAuditPayload(
+  action: AuditAction,
+  payload: Record<string, unknown> = {},
+  onDropped?: (key: string) => void,
+): AuditJsonObject {
+  const allowed = new Set<string>(AUDIT_ACTIONS[action].keys);
+  const out: AuditJsonObject = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (!allowed.has(key)) {
+      onDropped?.(key);
+      continue;
+    }
+    const sanitized = sanitizeAuditValue(value, key);
+    if (sanitized !== undefined) out[key] = sanitized;
+  }
+  return out;
+}
+
+export function addAuditRequestId(payload: AuditJsonObject, requestId?: string): AuditJsonObject {
+  return requestId ? { ...payload, _rid: redactString(requestId) } : payload;
+}
+
+const SENSITIVE_KEY = /(token|cookie|passw|secret|authorization|session|api_?key|license|signature|nonce)/i;
+const MAX_AUDIT_DEPTH = 10;
+
+function sanitizeAuditValue(value: unknown, key = '', depth = 0): AuditJsonValue | undefined {
+  if (SENSITIVE_KEY.test(key)) return REDACTED;
+  if (depth >= MAX_AUDIT_DEPTH && value && typeof value === 'object') return REDACTED;
+  if (typeof value === 'string') return /email/i.test(key) ? maskAuditEmail(value) : redactString(value);
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'boolean' || value === null) return value;
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'undefined' || typeof value === 'symbol' || typeof value === 'function')
+    return undefined;
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeAuditValue(item, '', depth + 1) ?? null);
+  }
+  if (value && typeof value === 'object') {
+    const out: AuditJsonObject = {};
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      const sanitized = sanitizeAuditValue(childValue, childKey, depth + 1);
+      if (sanitized !== undefined) out[childKey] = sanitized;
+    }
+    return out;
+  }
+  return undefined;
+}

@@ -1,6 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
-  AuditLogRepository,
   FacebookPageRepository,
   MembershipRepository,
   PageGrantRepository,
@@ -10,6 +9,7 @@ import {
 } from '@phobo/database';
 import type { Role } from '@phobo/permissions';
 import { AppError, ErrorCodes, type TenantContext } from '@phobo/shared';
+import { AuditService } from '../audit/audit.service.js';
 import type { RequestActor } from '../auth/auth.types.js';
 
 export interface PageListQuery {
@@ -26,10 +26,13 @@ export interface ReplaceGrantInput {
 export interface PageRequestMeta {
   ip?: string | null;
   userAgent?: string | null;
+  requestId?: string;
 }
 
 @Injectable()
 export class PagesService {
+  constructor(@Inject(AuditService) private readonly audit: AuditService) {}
+
   async list(ctx: TenantContext, actor: RequestActor, query: PageListQuery) {
     let ids: string[] | undefined;
     if (!hasFullPageList(actor.role)) {
@@ -88,16 +91,13 @@ export class PagesService {
       const replaced = await pageGrants.replaceForPage(pageId, grants, actor.userId);
       const changes = diffGrants(before, replaced);
 
-      await new AuditLogRepository(ctx, tx).append({
-        actorUserId: actor.userId,
-        actorType: 'user',
-        action: 'page.grant.update',
-        targetType: 'facebook_page',
-        targetId: pageId,
-        payload: { pageId, changes },
-        ip: meta.ip ?? null,
-        userAgent: meta.userAgent ?? null,
-      });
+      await this.audit.record(
+        ctx,
+        'page.grant.update',
+        { actorUserId: actor.userId, targetId: pageId, payload: { pageId, changes } },
+        { ip: meta.ip ?? '', userAgent: meta.userAgent ?? null, requestId: meta.requestId },
+        tx,
+      );
       return {
         data: replaced.map((row) => ({
           membership_id: row.membershipId,

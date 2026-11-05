@@ -69,6 +69,34 @@ export default tseslint.config(
     files: ['packages/meta-adapter/**/*.ts'],
     rules: { 'no-restricted-syntax': ['error', rawQueryRestriction] },
   },
+  // API chỉ được chạm audit repository trong module audit; worker được phép dùng AuditWriter low-level.
+  {
+    files: ['apps/api/src/**/*.{ts,tsx}'],
+    ignores: ['apps/api/src/audit/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          ...prismaClientRestriction,
+          paths: [
+            ...prismaClientRestriction.paths,
+            {
+              name: '@phobo/database',
+              importNames: ['AuditLogRepository', 'AuditLogSystemRepository'],
+              message: 'apps/api phải dùng AuditService thay vì audit repository trực tiếp.',
+            },
+          ],
+          patterns: [
+            ...prismaClientRestriction.patterns,
+            {
+              group: ['**/audit-log.repository.*', '**/repositories/audit-log.repository.*'],
+              message: 'apps/api ngoài module audit không được import audit-log.repository trực tiếp.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // web không được chạm database / meta-adapter / storage.
   {
     files: ['apps/web/**/*.{ts,tsx}'],

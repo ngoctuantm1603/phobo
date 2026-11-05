@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '@phobo/auth';
-import { AuditLogRepository, createSystemClient, disconnectPrisma } from '@phobo/database';
+import { createSystemClient, disconnectPrisma } from '@phobo/database';
 import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
 import { systemContext } from '@phobo/shared';
 import { createApp } from '../app.js';
+import { AuditService } from '../audit/audit.service.js';
 
 const sys = createSystemClient(systemContext('pages-e2e-setup'));
 const stamp = Date.now();
@@ -253,9 +254,7 @@ describe('RBAC-01 pages e2e', () => {
       orderBy: { membershipId: 'asc' },
       select: { membershipId: true, permissions: true },
     });
-    const spy = vi
-      .spyOn(AuditLogRepository.prototype, 'append')
-      .mockRejectedValueOnce(new Error('audit fail'));
+    const spy = vi.spyOn(AuditService.prototype, 'record').mockRejectedValueOnce(new Error('audit fail'));
     try {
       const failed = await app.inject({
         method: 'PUT',
