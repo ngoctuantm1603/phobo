@@ -297,17 +297,23 @@ describe('outbox + deliveries', () => {
     await expect(sysRepo.markDelivery(ev.id, 'audit', a!.attempts, 'failed', { error: 'x' })).rejects.toThrow(
       /Stale/,
     );
+    // retry: giữ pending, đặt retryAt và TĂNG attempts → token của B thành stale ngay (Codex MUST-2)
     await sysRepo.markDelivery(ev.id, 'audit', b!.attempts, 'retry', {
       error: 'tạm lỗi',
-      retryAt: new Date(Date.now() + 60_000),
+      retryAt: new Date(Date.now() - 1000),
     });
     const afterRetry = (await repo.listDeliveries(ev.id)).find((d) => d.consumer === 'audit');
-    expect(afterRetry).toMatchObject({ status: 'pending', attempts: 2, lastError: 'tạm lỗi' });
-    // retry giữ pending nhưng attempts không đổi → cùng token vẫn hợp lệ cho lần kết thúc thật
-    await sysRepo.markDelivery(ev.id, 'audit', b!.attempts, 'done');
+    expect(afterRetry).toMatchObject({ status: 'pending', attempts: 3, lastError: 'tạm lỗi' });
+    await expect(sysRepo.markDelivery(ev.id, 'audit', b!.attempts, 'done')).rejects.toBeInstanceOf(
+      StaleDeliveryClaimError,
+    );
+    // claim lại sau retryAt → token mới (attempts 4) → done OK
+    const [c] = (await sysRepo.claimDeliveries('audit', 500, 60_000)).filter((d) => d.eventId === ev.id);
+    expect(c?.attempts).toBe(4);
+    await sysRepo.markDelivery(ev.id, 'audit', c!.attempts, 'done');
     expect((await repo.listDeliveries(ev.id)).find((d) => d.consumer === 'audit')?.status).toBe('done');
     // đã done → mọi mark tiếp theo đều stale
-    await expect(sysRepo.markDelivery(ev.id, 'audit', b!.attempts, 'done')).rejects.toBeInstanceOf(
+    await expect(sysRepo.markDelivery(ev.id, 'audit', c!.attempts, 'done')).rejects.toBeInstanceOf(
       StaleDeliveryClaimError,
     );
   });

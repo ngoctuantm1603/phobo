@@ -1,4 +1,4 @@
-import type { DeliveryStatus, DomainEvent, DomainEventDelivery, EventConsumer, Prisma } from '@prisma/client';
+import type { DomainEvent, DomainEventDelivery, EventConsumer, Prisma } from '@prisma/client';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 import { claimDeliveries } from '../tooling/claim.js';
 
@@ -73,23 +73,29 @@ export class DomainEventSystemRepository extends SystemRepository {
    * Ghi kết quả xử lý với fencing token = `attempts` trả về lúc claim (DB-01-REVIEW MUST-1):
    * chỉ update khi `attempts = expectedAttempt` và `status = pending`; worker đã mất lease (bị claim lại,
    * attempts đã tăng) → `StaleDeliveryClaimError`, không được commit kết quả.
-   * `status='retry'`: giữ pending, đặt `nextAttemptAt = retryAt` (policy backoff do consumer/OUTBOX-01 quyết).
+   * `status='retry'`: giữ pending, đặt `nextAttemptAt = retryAt` (policy backoff do consumer/OUTBOX-01 quyết)
+   * và **tăng `attempts`** để token của worker vừa trả về trở thành stale; claim lại sau `retryAt` mới nhận token mới.
    */
   async markDelivery(
     eventId: string,
     consumer: EventConsumer,
     expectedAttempt: number,
-    status: DeliveryStatus | 'retry',
+    status: 'done' | 'failed' | 'retry',
     opts: { error?: string; retryAt?: Date; now?: Date } = {},
   ): Promise<void> {
     const now = opts.now ?? new Date();
     const lastError = opts.error ? opts.error.slice(0, 2000) : null;
     const data =
       status === 'retry'
-        ? { status: 'pending' as const, lastError, nextAttemptAt: opts.retryAt ?? now }
+        ? {
+            status: 'pending' as const,
+            lastError,
+            nextAttemptAt: opts.retryAt ?? now,
+            attempts: { increment: 1 },
+          }
         : status === 'done'
-          ? { status, lastError, processedAt: now }
-          : { status, lastError };
+          ? { status: 'done' as const, lastError, processedAt: now }
+          : { status: 'failed' as const, lastError };
     const r = await this.db.domainEventDelivery.updateMany({
       where: { eventId, consumer, attempts: expectedAttempt, status: 'pending' },
       data,
