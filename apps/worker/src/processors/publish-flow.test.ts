@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
 import { publicationFingerprint } from '@phobo/shared';
 import { processPublish } from './publish.js';
 import { processReconcile } from './reconcile.js';
+import { isProcessingStale } from '../scheduler/processing-recovery.js';
 import type { ProcessorContext } from './registry.js';
 
 interface TestPublication {
@@ -53,6 +55,8 @@ const memory = vi.hoisted(() => ({
   events: [] as Array<Record<string, unknown>>,
   comments: [] as TestSeedComment[],
   failSeedPostedTransitionOnce: false,
+  touchTimes: [] as Date[],
+  touchAdvanceMs: 0,
 }));
 
 vi.mock('@phobo/database', () => {
@@ -66,6 +70,33 @@ vi.mock('@phobo/database', () => {
       }
       Object.assign(memory.publication, patch, { status: to });
       memory.publication.updatedAt = new Date();
+      return true;
+    }
+    async touch(id: string) {
+      if (!memory.publication || memory.publication.id !== id || memory.publication.status !== 'processing') {
+        return false;
+      }
+      const touchedAt = new Date();
+      memory.publication.updatedAt = touchedAt;
+      memory.touchTimes.push(touchedAt);
+      if (memory.touchAdvanceMs > 0) vi.setSystemTime(Date.now() + memory.touchAdvanceMs);
+      return true;
+    }
+    async transitionStaleProcessing(
+      id: string,
+      staleBefore: Date,
+      to: string,
+      patch: Record<string, unknown> = {},
+    ) {
+      if (
+        !memory.publication ||
+        memory.publication.id !== id ||
+        memory.publication.status !== 'processing' ||
+        memory.publication.updatedAt.getTime() > staleBefore.getTime()
+      ) {
+        return false;
+      }
+      Object.assign(memory.publication, patch, { status: to, updatedAt: new Date() });
       return true;
     }
   }
@@ -160,6 +191,8 @@ beforeEach(() => {
   memory.comments.length = 0;
   memory.connectionStatus = 'active';
   memory.failSeedPostedTransitionOnce = false;
+  memory.touchTimes.length = 0;
+  memory.touchAdvanceMs = 0;
   memory.page = {
     id: '33333333-3333-4333-8333-333333333333',
     status: 'active',
@@ -281,7 +314,7 @@ describe('PUBLISH-01 processor acceptance', () => {
 
   it('recovers a stale processing crash to reconcile without publishing again', async () => {
     memory.publication!.status = 'processing';
-    memory.publication!.updatedAt = new Date(NOW.getTime() - 10 * 60_000);
+    memory.publication!.updatedAt = new Date(NOW.getTime() - 16 * 60_000);
     const adapter = adapterWithPage();
 
     await processPublish(publishJob(1), processorContext(adapter));
@@ -290,6 +323,28 @@ describe('PUBLISH-01 processor acceptance', () => {
     expect(memory.attempts).toMatchObject([{ outcome: 'sent_unknown' }]);
     expect(memory.outbox).toMatchObject([{ kind: 'reconcile', generation: 1 }]);
     expect(adapter.callCount('publish')).toBe(0);
+  });
+
+  it('touches before each of ten 60s photo uploads so a valid long publish never becomes stale', async () => {
+    const hash = createHash('sha256').update(Buffer.alloc(0)).digest('hex');
+    const media = Array.from({ length: 10 }, (_, index) => ({
+      media_id: `media-${index}`,
+      storage_key: `org/photo-${index}.jpg`,
+      sha256: hash,
+    }));
+    memory.publication = publication({ content_type: 'multi_photo', media });
+    memory.touchAdvanceMs = 60_000;
+    const adapter = adapterWithPage();
+
+    await processPublish(publishJob(1), processorContext(adapter));
+
+    expect(memory.publication!.status).toBe('published');
+    expect(memory.touchTimes).toHaveLength(10);
+    expect(memory.touchTimes.map((time) => time.getTime() - NOW.getTime())).toEqual(
+      Array.from({ length: 10 }, (_, index) => index * 60_000),
+    );
+    expect(Date.now() - NOW.getTime()).toBe(10 * 60_000);
+    expect(isProcessingStale(memory.touchTimes.at(-1)!, new Date())).toBe(false);
   });
 
   it('never resends a seed comment after provider success becomes DB-uncertain', async () => {

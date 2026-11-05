@@ -179,6 +179,37 @@ describe('PUBLISH-01 database contracts', () => {
     ).toBe(1);
   });
 
+  it('touch chỉ heartbeat publication processing và không hồi sinh status sau concurrent transition', async () => {
+    const publication = await publicationFor(A);
+    const repo = new PublicationRepository(tenantCtx(A));
+    expect(await repo.transition(publication.id, ['scheduled'], 'queued')).toBe(true);
+    expect(await repo.transition(publication.id, ['queued'], 'processing')).toBe(true);
+
+    const oldUpdatedAt = new Date(Date.now() - 60 * 60_000);
+    await sys.publication.update({ where: { id: publication.id }, data: { updatedAt: oldUpdatedAt } });
+    expect(await repo.touch(publication.id)).toBe(true);
+    const touched = await sys.publication.findUniqueOrThrow({ where: { id: publication.id } });
+    expect(touched.status).toBe('processing');
+    expect(touched.updatedAt.getTime()).toBeGreaterThan(oldUpdatedAt.getTime());
+
+    const staleBefore = new Date(touched.updatedAt.getTime() - 1);
+    expect(
+      await repo.transitionStaleProcessing(publication.id, staleBefore, 'unknown', {
+        lastErrorClass: 'SENT_UNKNOWN',
+      }),
+    ).toBe(false);
+    expect((await sys.publication.findUniqueOrThrow({ where: { id: publication.id } })).status).toBe(
+      'processing',
+    );
+
+    expect(await repo.transition(publication.id, ['processing'], 'unknown')).toBe(true);
+    const transitioned = await sys.publication.findUniqueOrThrow({ where: { id: publication.id } });
+    expect(await repo.touch(publication.id)).toBe(false);
+    const afterLateTouch = await sys.publication.findUniqueOrThrow({ where: { id: publication.id } });
+    expect(afterLateTouch.status).toBe('unknown');
+    expect(afterLateTouch.updatedAt.getTime()).toBe(transitioned.updatedAt.getTime());
+  });
+
   it('Idempotency-Key bền 24h, scoped theo tenant và lưu response', async () => {
     const now = new Date('2026-11-06T00:00:00.000Z');
     const key = 'idem-' + randomUUID();

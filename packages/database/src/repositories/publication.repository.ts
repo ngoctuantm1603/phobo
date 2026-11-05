@@ -127,6 +127,32 @@ export class PublicationRepository extends TenantRepository {
     return result.count === 1;
   }
 
+  /**
+   * Heartbeat for an in-flight provider publish. The status fence is deliberate:
+   * a late upload callback must never update (or otherwise resurrect) a row that
+   * has already left `processing` via recovery or another concurrent transition.
+   */
+  async touch(id: string): Promise<boolean> {
+    const result = await this.db.publication.updateMany({
+      where: { id, status: 'processing' },
+      data: { updatedAt: new Date() },
+    });
+    return result.count === 1;
+  }
+
+  async transitionStaleProcessing(
+    id: string,
+    staleBefore: Date,
+    to: PublicationStatus,
+    patch: PublicationPatch = {},
+  ): Promise<boolean> {
+    const result = await this.db.publication.updateMany({
+      where: { id, status: 'processing', updatedAt: { lte: staleBefore } },
+      data: { ...patch, status: to },
+    });
+    return result.count === 1;
+  }
+
   async bulkPause(campaignId: string): Promise<number> {
     const result = await this.db.publication.updateMany({
       where: { campaignId, status: 'scheduled', pausedAt: null },

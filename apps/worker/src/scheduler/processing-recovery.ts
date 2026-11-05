@@ -6,7 +6,7 @@ import {
 } from '@phobo/database';
 import { tenantContext } from '@phobo/shared';
 
-export const PROCESSING_STALE_MS = 5 * 60_000;
+export const PROCESSING_STALE_MS = 15 * 60_000;
 
 export interface ProcessingPublicationSnapshot {
   id: string;
@@ -32,7 +32,8 @@ export async function recoverProcessingPublication(
   const org = tenantContext(row.organizationId, null);
   return withTenantTx(org, async (tx) => {
     const publications = new PublicationRepository(org, tx);
-    const moved = await publications.transition(row.id, ['processing'], 'unknown', {
+    const staleBefore = new Date(now.getTime() - PROCESSING_STALE_MS);
+    const moved = await publications.transitionStaleProcessing(row.id, staleBefore, 'unknown', {
       attemptsCount: row.attemptsCount + 1,
       lastErrorClass: 'SENT_UNKNOWN',
       lastErrorMessage: 'STALE_PROCESSING_RECOVERY',

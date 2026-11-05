@@ -139,7 +139,13 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
       aadField: 'page_token',
     });
     providerCallStarted = true;
-    provider = await ctx.adapter.publish(token, page.providerPageId, toMetaPayload(payload));
+    provider = await ctx.adapter.publish(token, page.providerPageId, toMetaPayload(payload), undefined, {
+      beforeMediaUpload: async () => {
+        if (!(await publications.touch(row.id))) {
+          throw new MetaApiError('SENT_UNKNOWN', 'PUBLICATION_PROCESSING_LOST');
+        }
+      },
+    });
     outcome = 'ok';
   } catch (error) {
     failure = error;

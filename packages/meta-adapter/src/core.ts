@@ -154,6 +154,11 @@ export interface MetaAdapterOptions {
   uploadTimeoutMs?: number;
 }
 
+export interface PublishHooks {
+  /** Called immediately before each provider photo upload begins. */
+  beforeMediaUpload?(input: { storageKey: string; index: number; total: number }): Promise<void>;
+}
+
 export interface MetaAdapter {
   buildAuthorizeUrl(state: string, redirectUri: string, scopes: readonly string[]): string;
   exchangeCode(
@@ -185,6 +190,7 @@ export interface MetaAdapter {
     pageId: string,
     payload: FrozenPayload,
     signal?: AbortSignal,
+    hooks?: PublishHooks,
   ): Promise<{ providerPostId: string; permalink?: string }>;
   listPublishedPosts(
     pageToken: string,
