@@ -2,6 +2,7 @@ import type { NotificationChannel, NotificationKind, Prisma } from '@prisma/clie
 import { SystemRepository, TenantRepository, assertTenantRow } from './base.js';
 
 export interface UpsertNotificationChannelInput {
+  id?: string;
   kind: NotificationKind;
   configEnc: string;
   events: string[];
@@ -16,6 +17,7 @@ export class NotificationChannelRepository extends TenantRepository {
 
   async upsert(input: UpsertNotificationChannelInput): Promise<NotificationChannel> {
     const data = {
+      ...(input.id ? { id: input.id } : {}),
       organizationId: this.organizationId,
       kind: input.kind,
       configEnc: input.configEnc,
