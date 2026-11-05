@@ -186,6 +186,9 @@ export class PageManagementService {
     try {
       capabilities = await this.adapter.checkCapabilities(token, AbortSignal.timeout(8_000));
     } catch (error) {
+      if (error instanceof MetaApiError && error.message === 'META_NOT_CONFIGURED') {
+        throw new AppError(ErrorCodes.META_UNAVAILABLE, 'META_NOT_CONFIGURED', 503);
+      }
       if (error instanceof MetaApiError && (error.code === 190 || error.kind === 'PERMISSION')) {
         await withTenantTx(ctx, async (tx) => {
           await markConnectionNeedsReconnect(ctx, tx, row.metaConnectionId, {

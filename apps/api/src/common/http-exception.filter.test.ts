@@ -1,9 +1,16 @@
 import { NotFoundException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '@phobo/shared';
+import { MetaApiError } from '@phobo/meta-adapter';
 import { HttpExceptionFilter, toEnvelope, toLogRecord } from './http-exception.filter.js';
 
 describe('toEnvelope', () => {
+  it('unconfigured Meta maps to HTTP 503', () => {
+    expect(toEnvelope(new MetaApiError('NOT_SENT', 'META_NOT_CONFIGURED'))).toEqual({
+      status: 503,
+      body: { error: { code: 'META_UNAVAILABLE', message: 'META_NOT_CONFIGURED' } },
+    });
+  });
   it('AppError giữ code/status', () => {
     const r = toEnvelope(new AppError('TENANT_MISMATCH', 'sai tenant', 403));
     expect(r.status).toBe(403);
