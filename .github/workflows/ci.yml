@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: phobo
+          POSTGRES_PASSWORD: phobo
+          POSTGRES_DB: phobo
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U phobo"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    env:
+      DATABASE_URL: postgresql://phobo:phobo@localhost:5432/phobo?schema=public
+      REDIS_URL: redis://localhost:6379
+      PHOBO_MASTER_KEYS: ci:Y2ljaWNpY2ljaWNpY2ljaWNpY2ljaWNpY2ljaWNpY2k=
+      SESSION_SECRET: ci-session-secret-not-for-production-0000000000
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm --filter @phobo/database prisma:validate
+      - run: pnpm db:generate
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Migrate deploy on clean PostgreSQL
+        run: pnpm db:migrate
+      - run: pnpm db:seed
+      - name: Integration tests (tenant isolation, health)
+        run: pnpm test:integration
+      - run: pnpm build
+      - name: Dependency audit (report only in V1)
+        run: pnpm audit --audit-level=high || true

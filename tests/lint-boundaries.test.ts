@@ -1,0 +1,50 @@
+import { ESLint } from 'eslint';
+import { describe, expect, it } from 'vitest';
+
+// Acceptance DB-00: lint boundary phải FAIL khi vi phạm (ARCHITECTURE-v0.2 §3, §1.2, §1.5).
+const eslint = new ESLint({ cwd: process.cwd() });
+// Fixture chứa literal bị cấm; ghép chuỗi để file test này không tự vi phạm rule.
+const META_HOST = ['graph', 'facebook', 'com'].join('.');
+
+async function lintAt(filePath: string, code: string) {
+  const [res] = await eslint.lintText(code, { filePath });
+  return res?.messages.map((m) => `${m.ruleId}: ${m.message}`) ?? [];
+}
+
+describe('lint boundaries', () => {
+  it('apps/api không được import @prisma/client', async () => {
+    const msgs = await lintAt(
+      'apps/api/src/x.ts',
+      "import { PrismaClient } from '@prisma/client';\nexport const p = PrismaClient;\n",
+    );
+    expect(msgs.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
+  });
+  it('packages/database được import @prisma/client', async () => {
+    const msgs = await lintAt(
+      'packages/database/src/x.ts',
+      "import { PrismaClient } from '@prisma/client';\nexport const p = PrismaClient;\n",
+    );
+    expect(msgs.some((m) => m.startsWith('no-restricted-imports'))).toBe(false);
+  });
+  it('raw query ngoài tooling bị cấm', async () => {
+    const msgs = await lintAt(
+      'apps/api/src/y.ts',
+      'declare const db: { $queryRaw: (s: string) => unknown };\nexport const r = db.$queryRaw("SELECT 1");\n',
+    );
+    expect(msgs.some((m) => m.includes('$queryRaw'))).toBe(true);
+  });
+  it('apps/web không được import @phobo/database', async () => {
+    const msgs = await lintAt(
+      'apps/web/src/z.ts',
+      "import { getBasePrisma } from '@phobo/database';\nexport const g = getBasePrisma;\n",
+    );
+    expect(msgs.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
+  });
+  it('literal host Meta ngoài meta-adapter bị cấm', async () => {
+    const fixture = `export const u = 'https://${META_HOST}/v26.0/me';\n`;
+    const msgs = await lintAt('apps/worker/src/w.ts', fixture);
+    expect(msgs.some((m) => m.includes('meta-adapter'))).toBe(true);
+    const ok = await lintAt('packages/meta-adapter/src/w.ts', fixture);
+    expect(ok.some((m) => m.includes('meta-adapter'))).toBe(false);
+  });
+});
