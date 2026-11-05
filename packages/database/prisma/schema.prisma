@@ -89,8 +89,26 @@ model Organization {
   domainEvents  DomainEvent[]
   eventDeliveries DomainEventDelivery[]
   featureFlags  FeatureFlag[]
+  brands        Brand[]
 
   @@map("organizations")
+}
+
+model Brand {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  slug           String
+  color          String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, slug])
+  @@unique([id, organizationId])
+  @@index([organizationId, name])
+  @@map("brands")
 }
 
 model User {
