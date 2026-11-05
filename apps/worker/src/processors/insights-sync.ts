@@ -5,12 +5,11 @@ import {
   InsightSyncRunRepository,
   JobOutboxRepository,
   MetaConnectionRepository,
-  OrganizationRepository,
   PageMetricSnapshotRepository,
   withTenantTx,
 } from '@phobo/database';
 import { MetaApiError, type InternalMetric, type MetricPoint } from '@phobo/meta-adapter';
-import { systemContext, tenantContext } from '@phobo/shared';
+import { tenantContext } from '@phobo/shared';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
 import type { ProcessorContext } from './registry.js';
 import { scheduleInsightsDaily } from '../cron/insights-daily.js';
