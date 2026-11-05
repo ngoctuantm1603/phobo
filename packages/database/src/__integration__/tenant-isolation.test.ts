@@ -7,6 +7,7 @@ import {
   getBasePrisma,
   TenantViolationError,
 } from '../index.js';
+import { deleteTestOrgs } from '../testing/index.js';
 
 // Acceptance DB-00: tenant A không đọc/sửa/xóa được row của tenant B, và không tạo được row cho tenant khác.
 const sys = createSystemClient(systemContext('integration-test-setup'));
@@ -33,7 +34,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await sys.organization.deleteMany({ where: { id: { in: [orgA, orgB] } } });
+  await deleteTestOrgs([orgA, orgB]);
   await sys.user.deleteMany({ where: { id: userId } });
   await disconnectPrisma();
 });
@@ -57,7 +58,7 @@ describe('tenant isolation', () => {
     expect(upd.count).toBe(0);
     const del = await dbA.auditLog.deleteMany({ where: { action: 'test.b' } });
     expect(del.count).toBe(0);
-    expect(await sys.auditLog.count({ where: { action: 'test.b' } })).toBe(1);
+    expect(await sys.auditLog.count({ where: { organizationId: orgB, action: 'test.b' } })).toBe(1);
   });
 
   it('create luôn gắn organization_id của ctx; cố ghi org khác → TenantViolationError', async () => {

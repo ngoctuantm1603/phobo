@@ -1,0 +1,35 @@
+export {
+  TenantRepository,
+  SystemRepository,
+  assertTenantRow,
+  assertTenantRows,
+  clampLimit,
+  toPage,
+  DEFAULT_PAGE,
+  MAX_PAGE,
+} from './base.js';
+export type { TenantTx, SystemTx, TenantDb, SystemDb, CursorQuery, Page } from './base.js';
+export { withTenantTx, withSystemTx } from './unit-of-work.js';
+export type { TxOptions } from './unit-of-work.js';
+export { OrganizationRepository } from './organization.repository.js';
+export type { CreateOrganizationInput, UpdateOrganizationInput } from './organization.repository.js';
+export { UserRepository } from './user.repository.js';
+export type { CreateUserInput, UserMembershipSummary } from './user.repository.js';
+export { MembershipRepository } from './membership.repository.js';
+export type { CreateMembershipInput, MembershipWithUser } from './membership.repository.js';
+export { SessionRepository, SessionSystemRepository } from './session.repository.js';
+export type { CreateSessionInput } from './session.repository.js';
+export { InvitationRepository, InvitationSystemRepository } from './invitation.repository.js';
+export type { CreateInvitationInput } from './invitation.repository.js';
+export { AuditLogRepository, AuditLogSystemRepository } from './audit-log.repository.js';
+export type { AppendAuditInput, AuditListQuery } from './audit-log.repository.js';
+export { JobOutboxRepository, JobOutboxSystemRepository } from './job-outbox.repository.js';
+export type { EnqueueInput } from './job-outbox.repository.js';
+export {
+  DomainEventRepository,
+  DomainEventSystemRepository,
+  StaleDeliveryClaimError,
+} from './domain-event.repository.js';
+export type { AppendEventInput } from './domain-event.repository.js';
+export { FeatureFlagRepository, FeatureFlagSystemRepository } from './feature-flag.repository.js';
+export type { FlagValue } from './feature-flag.repository.js';

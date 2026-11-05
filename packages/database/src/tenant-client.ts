@@ -10,6 +10,14 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set(
     .map((m) => m.name),
 );
 
+/** Tên field relation của từng model (DMMF) — dùng để chặn nested relation write (DB-01). */
+export const RELATION_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  Prisma.dmmf.datamodel.models.map((m) => [
+    m.name,
+    new Set(m.fields.filter((f) => f.kind === 'object').map((f) => f.name)),
+  ]),
+);
+
 export class TenantViolationError extends Error {
   constructor(model: string, operation: string, detail: string) {
     super(`Tenant violation on ${model}.${operation}: ${detail}`);
@@ -40,6 +48,11 @@ function scopeWhere(
   return { ...w, organizationId };
 }
 
+/**
+ * Chèn organization_id vào data và từ chối mọi nested relation write.
+ * Lý do (DB-00-REVIEW SHOULD-1): extension không hiểu nested `connect/create/...` theo model con,
+ * nên caller chỉ được truyền scalar FK; repository tự resolve id cùng tenant trước khi ghi.
+ */
 function scopeData(data: unknown, organizationId: string, model: string, op: string): unknown {
   if (Array.isArray(data)) return data.map((d) => scopeData(d, organizationId, model, op));
   if (data && typeof data === 'object') {
@@ -47,8 +60,15 @@ function scopeData(data: unknown, organizationId: string, model: string, op: str
     if ('organizationId' in d && d.organizationId !== organizationId) {
       throw new TenantViolationError(model, op, 'data.organizationId khác TenantContext');
     }
-    if ('organization' in d) {
-      throw new TenantViolationError(model, op, 'không được set relation organization trực tiếp');
+    const relations = RELATION_FIELDS.get(model);
+    for (const key of Object.keys(d)) {
+      if (relations?.has(key)) {
+        throw new TenantViolationError(
+          model,
+          op,
+          `nested relation write '${key}' bị cấm — truyền scalar FK và để repository kiểm tra tenant`,
+        );
+      }
     }
     return { ...d, organizationId };
   }
@@ -57,7 +77,8 @@ function scopeData(data: unknown, organizationId: string, model: string, op: str
 
 /**
  * Prisma client extension tự chèn organization_id vào where/data của mọi model có cột đó.
- * Đây là lớp 1; lớp 2 là composite FK trong DB; lớp 3 là integration test cross-tenant (ARCHITECTURE-v0.2 §1.5).
+ * Đây là lớp 1; lớp 2 là composite FK trong DB; lớp 3 là repository + integration test cross-tenant
+ * (ARCHITECTURE-v0.2 §1.5, DB-01).
  */
 export function createTenantClient(ctx: TenantContext, prisma: PrismaClient = getBasePrisma()) {
   const organizationId = ctx.organizationId;
