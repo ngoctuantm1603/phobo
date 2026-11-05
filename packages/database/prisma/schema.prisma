@@ -772,9 +772,9 @@ model CampaignGeneration {
   createdByUser User          @relation("CampaignGenerationCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   publications  Publication[]
 
-  @@unique([organizationId, idempotencyKey])
   @@unique([id, organizationId])
   @@index([organizationId, campaignId, createdAt(sort: Desc)])
+  @@index([organizationId, idempotencyKey, createdAt(sort: Desc)])
   @@map("campaign_generations")
 }
 
