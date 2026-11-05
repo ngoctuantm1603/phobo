@@ -99,6 +99,35 @@ export class PublicationRepository extends TenantRepository {
     return assertTenantRow(row, this.ctx, 'Publication');
   }
 
+  /**
+   * Campaign generation uses this path so a concurrent exact-schedule winner
+   * becomes a per-item skip instead of aborting the surrounding transaction.
+   * Prisma emits INSERT ... ON CONFLICT DO NOTHING RETURNING on PostgreSQL.
+   */
+  async createFrozenIfNoConflict(input: CreateFrozenPublicationInput): Promise<Publication | null> {
+    const rows = await this.db.publication.createManyAndReturn({
+      data: [
+        {
+          organizationId: this.organizationId,
+          campaignId: input.campaignId ?? null,
+          campaignGenerationId: input.campaignGenerationId ?? null,
+          contentItemId: input.contentItemId,
+          contentVersionId: input.contentVersionId,
+          contentVariantId: input.contentVariantId ?? null,
+          approvalId: input.approvalId,
+          facebookPageId: input.facebookPageId,
+          scheduledAt: input.scheduledAt,
+          renderedPayload: input.renderedPayload,
+          fingerprint: input.fingerprint,
+          createdBy: input.createdBy,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    const row = rows[0];
+    return row ? assertTenantRow(row, this.ctx, 'Publication') : null;
+  }
+
   async findConflicts(pageId: string, versionId: string, at: Date, windowMs: number): Promise<Publication[]> {
     if (!Number.isFinite(windowMs) || windowMs < 0) throw new RangeError('windowMs must be nonnegative');
     const rows = await this.db.publication.findMany({

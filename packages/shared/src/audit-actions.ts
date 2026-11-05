@@ -44,6 +44,17 @@ export const AUDIT_ACTIONS = {
   'content.approve': { targetType: 'content', keys: ['itemId', 'versionId', 'contentId', 'pageId'] },
   'content.reject': { targetType: 'content', keys: ['itemId', 'versionId', 'contentId', 'pageId', 'reason'] },
   'content.archive': { targetType: 'content', keys: ['itemId'] },
+  'campaign.create': { targetType: 'campaign', keys: ['campaignId'] },
+  'campaign.update': { targetType: 'campaign', keys: ['campaignId', 'changedKeys'] },
+  'campaign.targets': { targetType: 'campaign', keys: ['campaignId', 'count'] },
+  'campaign.contents': { targetType: 'campaign', keys: ['campaignId', 'count'] },
+  'campaign.generate': {
+    targetType: 'campaign',
+    keys: ['campaignId', 'generationId', 'count', 'planHash'],
+  },
+  'campaign.pause': { targetType: 'campaign', keys: ['campaignId', 'affected'] },
+  'campaign.resume': { targetType: 'campaign', keys: ['campaignId', 'affected'] },
+  'campaign.cancel': { targetType: 'campaign', keys: ['campaignId', 'affected'] },
   'publication.schedule': {
     targetType: 'publication',
     keys: ['publicationId', 'pageId', 'scheduledAt'],

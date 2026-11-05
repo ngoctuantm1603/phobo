@@ -24,6 +24,14 @@ export default function App() {
   if (window.location.pathname === '/media') return <MediaScreen />;
   if (window.location.pathname === '/content') return <ContentListScreen />;
   if (window.location.pathname === '/publications') return <PublicationsScreen />;
+  if (window.location.pathname === '/campaigns') return <CampaignListScreen />;
+  if (window.location.pathname.startsWith('/campaigns/')) {
+    return (
+      <CampaignDetailScreen
+        campaignId={decodeURIComponent(window.location.pathname.slice('/campaigns/'.length))}
+      />
+    );
+  }
   if (window.location.pathname.startsWith('/content/')) {
     return (
       <ContentDetailScreen itemId={decodeURIComponent(window.location.pathname.slice('/content/'.length))} />
@@ -167,6 +175,9 @@ export default function App() {
         </a>
         <a className="underline" href="/publications">
           Lịch đăng
+        </a>
+        <a className="underline" href="/campaigns">
+          Campaigns
         </a>
         <a className="underline" href="/notifications">
           Thông báo
@@ -1174,6 +1185,1185 @@ function splitLines(value: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled';
+type CampaignScheduleMode = 'fixed_slots' | 'interval';
+type CampaignDistribution = 'round_robin' | 'all_contents_each_page';
+
+interface CampaignSettingsView {
+  timezone: string;
+  schedule: {
+    mode: CampaignScheduleMode;
+    slots?: string[];
+    intervalMinutes?: number;
+    daysOfWeek?: number[];
+    startAt: string;
+    endAt?: string;
+  };
+  distribution: CampaignDistribution;
+  jitterMinutes: number;
+  maxPerPagePerDay?: number;
+}
+
+interface CampaignRow {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  brandId: string | null;
+  startsAt: string;
+  endsAt: string | null;
+  settings: CampaignSettingsView;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface CampaignDetailRow extends CampaignRow {
+  targets: Array<{
+    facebookPageId: string;
+    facebookPage: { id: string; name: string; status: string };
+  }>;
+  contents: Array<{
+    contentItemId: string;
+    sortOrder: number;
+    contentItem: { id: string; title: string; status: string; contentType?: ContentTypeName };
+  }>;
+  generations: Array<{
+    id: string;
+    planHash: string;
+    publicationCount: number;
+    createdAt: string;
+  }>;
+}
+
+interface CampaignWarning {
+  code: string;
+  pageId?: string;
+  contentId?: string;
+  scheduledAt?: string;
+  message: string;
+}
+
+interface CampaignPreviewRow {
+  pageId: string;
+  contentItemId: string;
+  scheduledAtUtc: string;
+  versionId: string;
+  approvalId: string;
+  pageName: string;
+  contentTitle: string;
+}
+
+interface CampaignPreviewResult {
+  plan: CampaignPreviewRow[];
+  warnings: CampaignWarning[];
+  excluded: CampaignWarning[];
+  plan_hash: string;
+  counts: { pages: number; contents: number; planned: number; excluded: number; warnings: number };
+}
+
+interface CampaignProgressView {
+  campaignId: string;
+  status: CampaignStatus;
+  counts: Record<string, number>;
+  total: number;
+  nextScheduledAt: string | null;
+  lastPublishedAt: string | null;
+}
+
+function CampaignListScreen() {
+  const [rows, setRows] = useState<CampaignRow[]>([]);
+  const [name, setName] = useState('');
+  const [timezone, setTimezone] = useState('Asia/Ho_Chi_Minh');
+  const [mode, setMode] = useState<CampaignScheduleMode>('fixed_slots');
+  const [slots, setSlots] = useState('09:00,14:00');
+  const [intervalMinutes, setIntervalMinutes] = useState('120');
+  const [startAt, setStartAt] = useState(() => campaignDefaultLocalStart());
+  const [endAt, setEndAt] = useState(() => campaignDefaultLocalEnd());
+  const [distribution, setDistribution] = useState<CampaignDistribution>('round_robin');
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void loadCampaigns();
+  }, []);
+
+  async function loadCampaigns() {
+    setError(null);
+    const response = await fetch('/api/v1/campaigns?limit=200', { credentials: 'include' });
+    const body = (await response.json()) as {
+      data?: CampaignRow[];
+      error?: { message?: string };
+    };
+    if (!response.ok) {
+      setError(body.error?.message ?? 'Không tải được danh sách campaign.');
+      return;
+    }
+    setRows(body.data ?? []);
+  }
+
+  async function createCampaign(event: FormEvent) {
+    event.preventDefault();
+    const csrf = requireCsrf(setError);
+    if (!csrf) return;
+    const startIso = campaignIso(startAt);
+    const endIso = campaignIso(endAt);
+    if (!startIso || !endIso) {
+      setError('Cần nhập thời gian bắt đầu và kết thúc hợp lệ.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const settings = campaignSettingsFromForm({
+        timezone,
+        mode,
+        slots,
+        intervalMinutes,
+        daysOfWeek: [1, 2, 3, 4, 5, 6, 7],
+        startIso,
+        endIso,
+        distribution,
+        jitterMinutes: 0,
+        maxPerPagePerDay: undefined,
+      });
+      const response = await fetch('/api/v1/campaigns', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+        body: JSON.stringify({
+          name: name.trim(),
+          starts_at: startIso,
+          ends_at: endIso,
+          settings,
+        }),
+      });
+      const body = (await response.json()) as {
+        data?: CampaignRow;
+        error?: { message?: string; details?: unknown };
+      };
+      if (!response.ok || !body.data) {
+        setError(body.error?.message ?? 'Không tạo được campaign.');
+        return;
+      }
+      setMessage('Đã tạo campaign draft.');
+      await loadCampaigns();
+      window.location.href = '/campaigns/' + encodeURIComponent(body.data.id);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Không tạo được campaign.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+      <div className="mx-auto max-w-7xl">
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold">Campaigns</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Tạo chiến dịch, chọn Page/nội dung và sinh lịch đăng.
+            </p>
+          </div>
+          <div className="flex gap-4 text-sm">
+            <a className="underline" href="/publications">
+              Lịch đăng
+            </a>
+            <a className="underline" href="/">
+              Trang chính
+            </a>
+          </div>
+        </header>
+
+        {error && (
+          <p className="mt-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
+        )}
+        {message && <p className="mt-4 rounded border border-green-200 bg-green-50 p-3 text-sm">{message}</p>}
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <h2 className="font-medium">Tạo campaign</h2>
+          <form className="mt-4 space-y-4" onSubmit={createCampaign}>
+            <div className="grid gap-3 md:grid-cols-3">
+              <label className="text-sm md:col-span-2">
+                Tên campaign
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Black Friday 2026"
+                  required
+                />
+              </label>
+              <label className="text-sm">
+                Timezone
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  value={timezone}
+                  onChange={(event) => setTimezone(event.target.value)}
+                />
+              </label>
+            </div>
+            <div className="grid gap-3 md:grid-cols-4">
+              <label className="text-sm">
+                Bắt đầu
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  type="datetime-local"
+                  value={startAt}
+                  onChange={(event) => setStartAt(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="text-sm">
+                Kết thúc
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  type="datetime-local"
+                  value={endAt}
+                  onChange={(event) => setEndAt(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="text-sm">
+                Kiểu lịch
+                <select
+                  className="mt-1 w-full rounded border p-2"
+                  value={mode}
+                  onChange={(event) => setMode(event.target.value as CampaignScheduleMode)}
+                >
+                  <option value="fixed_slots">fixed_slots</option>
+                  <option value="interval">interval</option>
+                </select>
+              </label>
+              <label className="text-sm">
+                Phân phối
+                <select
+                  className="mt-1 w-full rounded border p-2"
+                  value={distribution}
+                  onChange={(event) => setDistribution(event.target.value as CampaignDistribution)}
+                >
+                  <option value="round_robin">round_robin</option>
+                  <option value="all_contents_each_page">all_contents_each_page</option>
+                </select>
+              </label>
+            </div>
+            {mode === 'fixed_slots' ? (
+              <label className="block text-sm">
+                Slots, phân cách bằng dấu phẩy
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  value={slots}
+                  onChange={(event) => setSlots(event.target.value)}
+                  placeholder="09:00,14:00"
+                />
+              </label>
+            ) : (
+              <label className="block text-sm">
+                Khoảng cách (phút)
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  min={15}
+                  type="number"
+                  value={intervalMinutes}
+                  onChange={(event) => setIntervalMinutes(event.target.value)}
+                />
+              </label>
+            )}
+            <button className="rounded border px-4 py-2" disabled={busy || !name.trim()} type="submit">
+              {busy ? 'Đang tạo...' : 'Tạo và mở wizard'}
+            </button>
+          </form>
+        </section>
+
+        <section className="mt-6 overflow-auto rounded-xl border bg-white p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-medium">Danh sách campaign</h2>
+            <button
+              className="rounded border px-3 py-1 text-sm"
+              type="button"
+              onClick={() => void loadCampaigns()}
+            >
+              Tải lại
+            </button>
+          </div>
+          <table className="mt-3 min-w-full text-sm">
+            <thead>
+              <tr className="border-b text-left">
+                <th className="p-3">Tên</th>
+                <th className="p-3">Trạng thái</th>
+                <th className="p-3">Bắt đầu</th>
+                <th className="p-3">Kết thúc</th>
+                <th className="p-3">Cập nhật</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr className="border-b" key={row.id}>
+                  <td className="p-3">
+                    <a className="font-medium underline" href={'/campaigns/' + encodeURIComponent(row.id)}>
+                      {row.name}
+                    </a>
+                  </td>
+                  <td className="p-3">{row.status}</td>
+                  <td className="p-3 whitespace-nowrap">{new Date(row.startsAt).toLocaleString()}</td>
+                  <td className="p-3 whitespace-nowrap">
+                    {row.endsAt ? new Date(row.endsAt).toLocaleString() : '—'}
+                  </td>
+                  <td className="p-3 whitespace-nowrap">{new Date(row.updatedAt).toLocaleString()}</td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td className="p-4 text-slate-500" colSpan={5}>
+                    Chưa có campaign.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
+  const [campaign, setCampaign] = useState<CampaignDetailRow | null>(null);
+  const [pages, setPages] = useState<PageRow[]>([]);
+  const [groups, setGroups] = useState<PageGroupRow[]>([]);
+  const [tags, setTags] = useState<PageTagRow[]>([]);
+  const [contents, setContents] = useState<ContentListRow[]>([]);
+  const [pageIds, setPageIds] = useState<string[]>([]);
+  const [groupIds, setGroupIds] = useState<string[]>([]);
+  const [tagIds, setTagIds] = useState<string[]>([]);
+  const [contentIds, setContentIds] = useState<string[]>([]);
+  const [name, setName] = useState('');
+  const [timezone, setTimezone] = useState('Asia/Ho_Chi_Minh');
+  const [mode, setMode] = useState<CampaignScheduleMode>('fixed_slots');
+  const [slots, setSlots] = useState('09:00,14:00');
+  const [intervalMinutes, setIntervalMinutes] = useState('120');
+  const [startAt, setStartAt] = useState('');
+  const [endAt, setEndAt] = useState('');
+  const [distribution, setDistribution] = useState<CampaignDistribution>('round_robin');
+  const [jitterMinutes, setJitterMinutes] = useState('0');
+  const [maxPerPagePerDay, setMaxPerPagePerDay] = useState('');
+  const [daysOfWeek, setDaysOfWeek] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
+  const [preview, setPreview] = useState<CampaignPreviewResult | null>(null);
+  const [generationKey, setGenerationKey] = useState<string | null>(null);
+  const [progress, setProgress] = useState<CampaignProgressView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void Promise.all([loadCampaign(), loadPickers(), loadProgress()]);
+    const timer = window.setInterval(() => void loadProgress(true), 10_000);
+    return () => window.clearInterval(timer);
+  }, [campaignId]);
+
+  function hydrateCampaign(row: CampaignDetailRow) {
+    setCampaign(row);
+    setName(row.name);
+    setPageIds(row.targets.map((target) => target.facebookPageId));
+    setContentIds(row.contents.map((item) => item.contentItemId));
+    setGroupIds([]);
+    setTagIds([]);
+    const settings = row.settings;
+    setTimezone(settings.timezone || 'Asia/Ho_Chi_Minh');
+    setMode(settings.schedule.mode);
+    setSlots((settings.schedule.slots ?? ['09:00', '14:00']).join(','));
+    setIntervalMinutes(String(settings.schedule.intervalMinutes ?? 120));
+    setStartAt(toLocalDatetime(settings.schedule.startAt || row.startsAt));
+    setEndAt(
+      settings.schedule.endAt
+        ? toLocalDatetime(settings.schedule.endAt)
+        : row.endsAt
+          ? toLocalDatetime(row.endsAt)
+          : '',
+    );
+    setDistribution(settings.distribution);
+    setJitterMinutes(String(settings.jitterMinutes ?? 0));
+    setMaxPerPagePerDay(settings.maxPerPagePerDay ? String(settings.maxPerPagePerDay) : '');
+    setDaysOfWeek(settings.schedule.daysOfWeek ?? [1, 2, 3, 4, 5, 6, 7]);
+  }
+
+  async function loadCampaign() {
+    setError(null);
+    const response = await fetch('/api/v1/campaigns/' + encodeURIComponent(campaignId), {
+      credentials: 'include',
+    });
+    const body = (await response.json()) as { data?: CampaignDetailRow; error?: { message?: string } };
+    if (!response.ok || !body.data) {
+      setError(body.error?.message ?? 'Không tải được campaign.');
+      return;
+    }
+    hydrateCampaign(body.data);
+  }
+
+  async function loadPickers() {
+    const [pagesResponse, groupsResponse, tagsResponse, contentResponse] = await Promise.all([
+      fetch('/api/v1/pages', { credentials: 'include' }),
+      fetch('/api/v1/page-groups', { credentials: 'include' }),
+      fetch('/api/v1/page-tags', { credentials: 'include' }),
+      fetch('/api/v1/content?status=approved', { credentials: 'include' }),
+    ]);
+    if (pagesResponse.ok) setPages(((await pagesResponse.json()) as { data?: PageRow[] }).data ?? []);
+    if (groupsResponse.ok) setGroups(((await groupsResponse.json()) as { data?: PageGroupRow[] }).data ?? []);
+    if (tagsResponse.ok) setTags(((await tagsResponse.json()) as { data?: PageTagRow[] }).data ?? []);
+    if (contentResponse.ok)
+      setContents(((await contentResponse.json()) as { data?: ContentListRow[] }).data ?? []);
+  }
+
+  async function loadProgress(silent = false) {
+    const response = await fetch(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/progress`, {
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      if (!silent) {
+        const body = (await response.json()) as { error?: { message?: string } };
+        setError(body.error?.message ?? 'Không tải được tiến độ campaign.');
+      }
+      return;
+    }
+    const body = (await response.json()) as { data: CampaignProgressView };
+    setProgress(body.data);
+    setCampaign((current) =>
+      current && current.status !== body.data.status ? { ...current, status: body.data.status } : current,
+    );
+  }
+
+  async function campaignMutation(
+    url: string,
+    init: RequestInit,
+    successMessage: string,
+  ): Promise<{ ok: boolean; body: unknown }> {
+    const csrf = requireCsrf(setError);
+    if (!csrf) return { ok: false, body: null };
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const response = await fetch(url, {
+        ...init,
+        credentials: 'include',
+        headers: {
+          'x-csrf-token': csrf,
+          ...(init.body ? { 'content-type': 'application/json' } : {}),
+          ...(init.headers ?? {}),
+        },
+      });
+      const body = (await response.json()) as {
+        error?: { code?: string; message?: string; details?: unknown };
+      };
+      if (!response.ok) {
+        setError(
+          (body.error?.code ? body.error.code + ': ' : '') + (body.error?.message ?? 'Yêu cầu thất bại.'),
+        );
+        return { ok: false, body };
+      }
+      setMessage(successMessage);
+      return { ok: true, body };
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Yêu cầu thất bại.');
+      return { ok: false, body: null };
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveTargets() {
+    const result = await campaignMutation(
+      `/api/v1/campaigns/${encodeURIComponent(campaignId)}/targets`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ page_ids: pageIds, group_ids: groupIds, tag_ids: tagIds }),
+      },
+      'Đã lưu Page targets.',
+    );
+    if (result.ok) {
+      setPreview(null);
+      setGenerationKey(null);
+      await loadCampaign();
+    }
+  }
+
+  async function saveContents() {
+    const result = await campaignMutation(
+      `/api/v1/campaigns/${encodeURIComponent(campaignId)}/contents`,
+      { method: 'PUT', body: JSON.stringify({ content_item_ids: contentIds }) },
+      'Đã lưu nội dung campaign.',
+    );
+    if (result.ok) {
+      setPreview(null);
+      setGenerationKey(null);
+      await loadCampaign();
+    }
+  }
+
+  async function saveSettings(event: FormEvent) {
+    event.preventDefault();
+    const startIso = campaignIso(startAt);
+    const endIso = endAt ? campaignIso(endAt) : null;
+    if (!startIso || (endAt && !endIso)) {
+      setError('Thời gian campaign không hợp lệ.');
+      return;
+    }
+    try {
+      const settings = campaignSettingsFromForm({
+        timezone,
+        mode,
+        slots,
+        intervalMinutes,
+        daysOfWeek,
+        startIso,
+        endIso: endIso ?? undefined,
+        distribution,
+        jitterMinutes: Number(jitterMinutes || '0'),
+        maxPerPagePerDay: maxPerPagePerDay ? Number(maxPerPagePerDay) : undefined,
+      });
+      const result = await campaignMutation(
+        `/api/v1/campaigns/${encodeURIComponent(campaignId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: name.trim(),
+            starts_at: startIso,
+            ends_at: endIso,
+            settings,
+          }),
+        },
+        'Đã lưu lịch campaign.',
+      );
+      if (result.ok) {
+        setPreview(null);
+        setGenerationKey(null);
+        await loadCampaign();
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Cấu hình lịch không hợp lệ.');
+    }
+  }
+
+  async function runPreview() {
+    const result = await campaignMutation(
+      `/api/v1/campaigns/${encodeURIComponent(campaignId)}/preview`,
+      { method: 'POST' },
+      'Preview đã được tính lại; chưa ghi publication.',
+    );
+    if (!result.ok) return;
+    const value = result.body as CampaignPreviewResult;
+    setPreview(value);
+    setGenerationKey(crypto.randomUUID());
+  }
+
+  async function generate() {
+    if (!preview || !generationKey) return;
+    const result = await campaignMutation(
+      `/api/v1/campaigns/${encodeURIComponent(campaignId)}/generate`,
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': generationKey },
+        body: JSON.stringify({ plan_hash: preview.plan_hash }),
+      },
+      'Đã generate publications từ plan hiện tại.',
+    );
+    if (!result.ok) return;
+    setPreview(null);
+    setGenerationKey(null);
+    await Promise.all([loadCampaign(), loadProgress()]);
+  }
+
+  async function changeStatus(action: 'pause' | 'resume' | 'cancel') {
+    if (action === 'cancel' && !window.confirm('Huỷ campaign và các publication còn scheduled?')) return;
+    const result = await campaignMutation(
+      `/api/v1/campaigns/${encodeURIComponent(campaignId)}/${action}`,
+      { method: 'POST' },
+      action === 'pause'
+        ? 'Đã tạm dừng campaign.'
+        : action === 'resume'
+          ? 'Đã tiếp tục campaign.'
+          : 'Đã huỷ campaign.',
+    );
+    if (result.ok) await Promise.all([loadCampaign(), loadProgress()]);
+  }
+
+  if (!campaign) {
+    return (
+      <main className="min-h-screen bg-slate-50 p-8 text-slate-900">
+        <a className="text-sm underline" href="/campaigns">
+          ← Campaigns
+        </a>
+        <p className="mt-4 text-sm">{error ?? 'Đang tải campaign...'}</p>
+      </main>
+    );
+  }
+
+  const editable = campaign.status === 'draft' || campaign.status === 'paused';
+  const warningCount = preview?.warnings.length ?? 0;
+  const exclusionCount = preview?.excluded.length ?? 0;
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+      <div className="mx-auto max-w-7xl">
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <a className="text-sm underline" href="/campaigns">
+              ← Campaigns
+            </a>
+            <h1 className="mt-2 text-2xl font-semibold">{campaign.name}</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Trạng thái <b>{campaign.status}</b> · {campaign.targets.length} Page ·{' '}
+              {campaign.contents.length} nội dung
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {campaign.status === 'active' && (
+              <button
+                className="rounded border bg-white px-3 py-2 text-sm"
+                disabled={busy}
+                onClick={() => void changeStatus('pause')}
+              >
+                Pause
+              </button>
+            )}
+            {campaign.status === 'paused' && (
+              <button
+                className="rounded border bg-white px-3 py-2 text-sm"
+                disabled={busy}
+                onClick={() => void changeStatus('resume')}
+              >
+                Resume
+              </button>
+            )}
+            {['draft', 'active', 'paused'].includes(campaign.status) && (
+              <button
+                className="rounded border border-red-300 bg-white px-3 py-2 text-sm text-red-700"
+                disabled={busy}
+                onClick={() => void changeStatus('cancel')}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </header>
+
+        {error && (
+          <p className="mt-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
+        )}
+        {message && <p className="mt-4 rounded border border-green-200 bg-green-50 p-3 text-sm">{message}</p>}
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-medium">Tiến độ</h2>
+              <p className="mt-1 text-xs text-slate-500">Tự làm mới mỗi 10 giây khi đang mở trang.</p>
+            </div>
+            <button
+              className="rounded border px-3 py-1 text-sm"
+              type="button"
+              onClick={() => void loadProgress()}
+            >
+              Tải lại
+            </button>
+          </div>
+          {progress ? (
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded border p-3 text-sm">
+                Tổng publication <b>{progress.total}</b>
+              </div>
+              <div className="rounded border p-3 text-sm">
+                Tiếp theo{' '}
+                <b>{progress.nextScheduledAt ? new Date(progress.nextScheduledAt).toLocaleString() : '—'}</b>
+              </div>
+              <div className="rounded border p-3 text-sm">
+                Đăng gần nhất{' '}
+                <b>{progress.lastPublishedAt ? new Date(progress.lastPublishedAt).toLocaleString() : '—'}</b>
+              </div>
+              <div className="rounded border p-3 text-xs font-mono">{JSON.stringify(progress.counts)}</div>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-slate-500">Chưa có dữ liệu tiến độ.</p>
+          )}
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 1</div>
+              <h2 className="font-medium">Chọn Page</h2>
+            </div>
+            <button
+              className="rounded border px-3 py-2 text-sm"
+              disabled={busy || !editable}
+              onClick={() => void saveTargets()}
+            >
+              Lưu targets
+            </button>
+          </div>
+          {!editable && (
+            <p className="mt-2 text-xs text-amber-700">Chỉ sửa targets khi campaign draft hoặc paused.</p>
+          )}
+          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+            <CampaignCheckboxList
+              title="Page trực tiếp"
+              rows={pages.map((page) => ({ id: page.id, label: `${page.name} · ${page.status}` }))}
+              selected={pageIds}
+              onChange={setPageIds}
+              disabled={!editable}
+            />
+            <CampaignCheckboxList
+              title="Nhóm Page (resolve khi lưu)"
+              rows={groups.map((group) => ({ id: group.id, label: group.name }))}
+              selected={groupIds}
+              onChange={setGroupIds}
+              disabled={!editable}
+            />
+            <CampaignCheckboxList
+              title="Nhãn Page (resolve khi lưu)"
+              rows={tags.map((tag) => ({ id: tag.id, label: tag.name }))}
+              selected={tagIds}
+              onChange={setTagIds}
+              disabled={!editable}
+            />
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            Đang lưu {pageIds.length} Page trực tiếp; nhóm/nhãn được API resolve thành Page cụ thể.
+          </p>
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 2</div>
+              <h2 className="font-medium">Chọn nội dung đã approved</h2>
+            </div>
+            <button
+              className="rounded border px-3 py-2 text-sm"
+              disabled={busy || !editable}
+              onClick={() => void saveContents()}
+            >
+              Lưu contents
+            </button>
+          </div>
+          <CampaignCheckboxList
+            title="Approved content"
+            rows={contents.map((item) => ({ id: item.id, label: `${item.title} · ${item.contentType}` }))}
+            selected={contentIds}
+            onChange={setContentIds}
+            disabled={!editable}
+          />
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 3</div>
+          <h2 className="font-medium">Lịch và phân phối</h2>
+          <form className="mt-4 space-y-4" onSubmit={saveSettings}>
+            <div className="grid gap-3 md:grid-cols-3">
+              <label className="text-sm md:col-span-2">
+                Tên
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  disabled={!editable}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                Timezone
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  disabled={!editable}
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="grid gap-3 md:grid-cols-4">
+              <label className="text-sm">
+                Bắt đầu
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  disabled={!editable}
+                  type="datetime-local"
+                  value={startAt}
+                  onChange={(e) => setStartAt(e.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                Kết thúc
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  disabled={!editable}
+                  type="datetime-local"
+                  value={endAt}
+                  onChange={(e) => setEndAt(e.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                Mode
+                <select
+                  className="mt-1 w-full rounded border p-2"
+                  disabled={!editable}
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as CampaignScheduleMode)}
+                >
+                  <option value="fixed_slots">fixed_slots</option>
+                  <option value="interval">interval</option>
+                </select>
+              </label>
+              <label className="text-sm">
+                Distribution
+                <select
+                  className="mt-1 w-full rounded border p-2"
+                  disabled={!editable}
+                  value={distribution}
+                  onChange={(e) => setDistribution(e.target.value as CampaignDistribution)}
+                >
+                  <option value="round_robin">round_robin</option>
+                  <option value="all_contents_each_page">all_contents_each_page</option>
+                </select>
+              </label>
+            </div>
+            <div className="grid gap-3 md:grid-cols-3">
+              {mode === 'fixed_slots' ? (
+                <label className="text-sm">
+                  Slots
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    disabled={!editable}
+                    value={slots}
+                    onChange={(e) => setSlots(e.target.value)}
+                    placeholder="09:00,14:00"
+                  />
+                </label>
+              ) : (
+                <label className="text-sm">
+                  Interval phút
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    disabled={!editable}
+                    min={15}
+                    type="number"
+                    value={intervalMinutes}
+                    onChange={(e) => setIntervalMinutes(e.target.value)}
+                  />
+                </label>
+              )}
+              <label className="text-sm">
+                Jitter phút (0–30)
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  disabled={!editable}
+                  min={0}
+                  max={30}
+                  type="number"
+                  value={jitterMinutes}
+                  onChange={(e) => setJitterMinutes(e.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                Max/Page/ngày
+                <input
+                  className="mt-1 w-full rounded border p-2"
+                  disabled={!editable}
+                  min={1}
+                  type="number"
+                  value={maxPerPagePerDay}
+                  onChange={(e) => setMaxPerPagePerDay(e.target.value)}
+                  placeholder="Không giới hạn"
+                />
+              </label>
+            </div>
+            <div>
+              <div className="text-sm font-medium">Ngày trong tuần</div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((label, index) => {
+                  const value = index + 1;
+                  return (
+                    <label className="flex items-center gap-1 rounded border px-2 py-1 text-sm" key={value}>
+                      <input
+                        type="checkbox"
+                        disabled={!editable}
+                        checked={daysOfWeek.includes(value)}
+                        onChange={() => setDaysOfWeek(campaignToggleIds(daysOfWeek, value))}
+                      />
+                      {label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <button
+              className="rounded border px-4 py-2"
+              disabled={busy || !editable || !name.trim()}
+              type="submit"
+            >
+              Lưu lịch
+            </button>
+          </form>
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 4</div>
+              <h2 className="font-medium">Preview</h2>
+              <p className="mt-1 text-xs text-slate-500">Preview chỉ đọc, không ghi publication.</p>
+            </div>
+            <button
+              className="rounded border px-3 py-2 text-sm"
+              disabled={busy || ['cancelled', 'completed'].includes(campaign.status)}
+              onClick={() => void runPreview()}
+            >
+              Tính preview
+            </button>
+          </div>
+          {preview && (
+            <>
+              <div className="mt-4 grid gap-2 sm:grid-cols-5">
+                <CampaignMetric label="Pages" value={preview.counts.pages} />
+                <CampaignMetric label="Contents" value={preview.counts.contents} />
+                <CampaignMetric label="Planned" value={preview.counts.planned} />
+                <CampaignMetric label="Warnings" value={warningCount} />
+                <CampaignMetric label="Excluded" value={exclusionCount} />
+              </div>
+              {(warningCount > 0 || exclusionCount > 0) && (
+                <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                  <CampaignWarnings title="Cảnh báo" rows={preview.warnings} tone="warning" />
+                  <CampaignWarnings title="Bị loại khỏi plan" rows={preview.excluded} tone="error" />
+                </div>
+              )}
+              <div className="mt-4 overflow-auto rounded border">
+                <table className="min-w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left">
+                      <th className="p-2">Thời gian</th>
+                      <th className="p-2">Page</th>
+                      <th className="p-2">Nội dung</th>
+                      <th className="p-2">Version</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.plan.map((item) => (
+                      <tr
+                        className="border-b"
+                        key={`${item.pageId}:${item.contentItemId}:${item.scheduledAtUtc}`}
+                      >
+                        <td className="p-2 whitespace-nowrap">
+                          {new Date(item.scheduledAtUtc).toLocaleString()}
+                        </td>
+                        <td className="p-2">{item.pageName}</td>
+                        <td className="p-2">{item.contentTitle}</td>
+                        <td className="p-2 font-mono text-xs">{item.versionId.slice(0, 8)}</td>
+                      </tr>
+                    ))}
+                    {preview.plan.length === 0 && (
+                      <tr>
+                        <td className="p-3 text-slate-500" colSpan={4}>
+                          Không có item hợp lệ để generate.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-3 break-all text-xs text-slate-500">plan_hash: {preview.plan_hash}</div>
+            </>
+          )}
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 5</div>
+              <h2 className="font-medium">Generate</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Dùng Idempotency-Key cố định cho preview hiện tại; retry không tạo generation trùng.
+              </p>
+            </div>
+            <button
+              className="rounded border border-green-300 bg-green-50 px-4 py-2 text-sm font-medium text-green-800"
+              disabled={busy || !preview || preview.plan.length === 0 || !generationKey}
+              onClick={() => void generate()}
+            >
+              Generate {preview ? preview.plan.length : 0} publications
+            </button>
+          </div>
+          {preview && warningCount > 0 && (
+            <p className="mt-3 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              Plan có {warningCount} cảnh báo. Generate vẫn được phép; hãy kiểm tra bảng preview trước khi
+              tiếp tục.
+            </p>
+          )}
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <h2 className="font-medium">Generation history</h2>
+          <div className="mt-3 overflow-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b text-left">
+                  <th className="p-2">Thời gian</th>
+                  <th className="p-2">Publications</th>
+                  <th className="p-2">Plan hash</th>
+                </tr>
+              </thead>
+              <tbody>
+                {campaign.generations.map((generation) => (
+                  <tr className="border-b" key={generation.id}>
+                    <td className="p-2 whitespace-nowrap">
+                      {new Date(generation.createdAt).toLocaleString()}
+                    </td>
+                    <td className="p-2">{generation.publicationCount}</td>
+                    <td className="p-2 font-mono text-xs">{generation.planHash}</td>
+                  </tr>
+                ))}
+                {campaign.generations.length === 0 && (
+                  <tr>
+                    <td className="p-3 text-slate-500" colSpan={3}>
+                      Chưa generate lần nào.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function CampaignCheckboxList({
+  title,
+  rows,
+  selected,
+  onChange,
+  disabled,
+}: {
+  title: string;
+  rows: Array<{ id: string; label: string }>;
+  selected: string[];
+  onChange: (value: string[]) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="mt-4">
+      <div className="text-sm font-medium">{title}</div>
+      <div className="mt-2 max-h-64 space-y-1 overflow-auto rounded border p-2">
+        {rows.map((row) => (
+          <label className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50" key={row.id}>
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={selected.includes(row.id)}
+              onChange={() => onChange(campaignToggleIds(selected, row.id))}
+            />
+            <span className="min-w-0 truncate">{row.label}</span>
+          </label>
+        ))}
+        {rows.length === 0 && <p className="p-2 text-sm text-slate-500">Không có dữ liệu.</p>}
+      </div>
+    </div>
+  );
+}
+
+function CampaignMetric({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded border p-3 text-sm">
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="mt-1 text-xl font-semibold">{value}</div>
+    </div>
+  );
+}
+
+function CampaignWarnings({
+  title,
+  rows,
+  tone,
+}: {
+  title: string;
+  rows: CampaignWarning[];
+  tone: 'warning' | 'error';
+}) {
+  return (
+    <div
+      className={`rounded border p-3 text-sm ${tone === 'warning' ? 'border-amber-200 bg-amber-50' : 'border-red-200 bg-red-50'}`}
+    >
+      <div className="font-medium">
+        {title} ({rows.length})
+      </div>
+      <ul className="mt-2 space-y-2">
+        {rows.map((row, index) => (
+          <li
+            key={`${row.code}:${row.pageId ?? ''}:${row.contentId ?? ''}:${row.scheduledAt ?? ''}:${index}`}
+          >
+            <span className="font-mono text-xs">{row.code}</span> — {row.message}
+            {row.scheduledAt ? ` · ${new Date(row.scheduledAt).toLocaleString()}` : ''}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function campaignToggleIds<T extends string | number>(current: T[], value: T): T[] {
+  return current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
+}
+
+function campaignSettingsFromForm(input: {
+  timezone: string;
+  mode: CampaignScheduleMode;
+  slots: string;
+  intervalMinutes: string;
+  daysOfWeek: number[];
+  startIso: string;
+  endIso?: string;
+  distribution: CampaignDistribution;
+  jitterMinutes: number;
+  maxPerPagePerDay?: number;
+}): CampaignSettingsView {
+  const parsedSlots = input.slots
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (input.mode === 'fixed_slots' && parsedSlots.length === 0)
+    throw new Error('Cần ít nhất một slot HH:mm.');
+  const interval = Number(input.intervalMinutes);
+  if (input.mode === 'interval' && (!Number.isInteger(interval) || interval < 15 || !input.endIso)) {
+    throw new Error('Interval cần endAt và intervalMinutes >= 15.');
+  }
+  if (input.daysOfWeek.length === 0) throw new Error('Cần chọn ít nhất một ngày trong tuần.');
+  return {
+    timezone: input.timezone.trim() || 'Asia/Ho_Chi_Minh',
+    schedule: {
+      mode: input.mode,
+      ...(input.mode === 'fixed_slots' ? { slots: parsedSlots } : { intervalMinutes: interval }),
+      daysOfWeek: input.daysOfWeek,
+      startAt: input.startIso,
+      ...(input.endIso ? { endAt: input.endIso } : {}),
+    },
+    distribution: input.distribution,
+    jitterMinutes: input.jitterMinutes,
+    ...(input.maxPerPagePerDay ? { maxPerPagePerDay: input.maxPerPagePerDay } : {}),
+  };
+}
+
+function campaignIso(value: string): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+function campaignDefaultLocalStart(): string {
+  return toLocalDatetime(new Date(Date.now() + 10 * 60_000).toISOString());
+}
+
+function campaignDefaultLocalEnd(): string {
+  return toLocalDatetime(new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString());
 }
 
 interface PublicationRow {

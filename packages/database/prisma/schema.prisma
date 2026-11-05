@@ -128,6 +128,16 @@ enum PublicationStatus {
   @@map("publication_status")
 }
 
+enum CampaignStatus {
+  draft
+  active
+  paused
+  completed
+  cancelled
+
+  @@map("campaign_status")
+}
+
 enum PublicationAttemptOutcome {
   ok
   not_sent
@@ -227,6 +237,10 @@ model Organization {
   publicationAttempts  PublicationAttempt[]
   seedComments         SeedComment[]
   idempotencyKeys      IdempotencyKey[]
+  campaigns            Campaign[]
+  campaignTargets      CampaignTarget[]
+  campaignContents     CampaignContent[]
+  campaignGenerations  CampaignGeneration[]
 
   @@map("organizations")
 }
@@ -243,6 +257,7 @@ model Brand {
   organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   facebookPages FacebookPage[]
   contentItems  ContentItem[]
+  campaigns     Campaign[]
 
   @@unique([organizationId, slug])
   @@unique([id, organizationId])
@@ -300,6 +315,7 @@ model FacebookPage {
   tagLinks        PageTagLink[]
   contentVariants ContentVariant[]
   publications    Publication[]
+  campaignTargets CampaignTarget[]
 
   @@unique([organizationId, providerPageId])
   @@unique([id, organizationId])
@@ -380,14 +396,16 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  memberships            Membership[]
-  sessions               Session[]
-  mediaAssets            MediaAsset[]     @relation("MediaUploadedBy")
-  contentItemsCreated    ContentItem[]    @relation("ContentItemCreatedBy")
-  contentVersionsCreated ContentVersion[] @relation("ContentVersionCreatedBy")
-  contentVariantsCreated ContentVariant[] @relation("ContentVariantCreatedBy")
-  approvalsDecided       Approval[]       @relation("ApprovalDecidedBy")
-  publicationsCreated    Publication[]    @relation("PublicationCreatedBy")
+  memberships                Membership[]
+  sessions                   Session[]
+  mediaAssets                MediaAsset[]         @relation("MediaUploadedBy")
+  contentItemsCreated        ContentItem[]        @relation("ContentItemCreatedBy")
+  contentVersionsCreated     ContentVersion[]     @relation("ContentVersionCreatedBy")
+  contentVariantsCreated     ContentVariant[]     @relation("ContentVariantCreatedBy")
+  approvalsDecided           Approval[]           @relation("ApprovalDecidedBy")
+  publicationsCreated        Publication[]        @relation("PublicationCreatedBy")
+  campaignsCreated           Campaign[]           @relation("CampaignCreatedBy")
+  campaignGenerationsCreated CampaignGeneration[] @relation("CampaignGenerationCreatedBy")
 
   @@map("users")
 }
@@ -510,14 +528,15 @@ model ContentItem {
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  publications   Publication[]
-  brand          Brand?           @relation(fields: [brandId, organizationId], references: [id, organizationId])
-  createdByUser  User             @relation("ContentItemCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
-  currentVersion ContentVersion?  @relation("CurrentContentVersion", fields: [currentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  versions       ContentVersion[] @relation("ContentItemVersions")
-  variants       ContentVariant[]
-  approvals      Approval[]
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  publications     Publication[]
+  brand            Brand?            @relation(fields: [brandId, organizationId], references: [id, organizationId])
+  createdByUser    User              @relation("ContentItemCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  currentVersion   ContentVersion?   @relation("CurrentContentVersion", fields: [currentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  versions         ContentVersion[]  @relation("ContentItemVersions")
+  variants         ContentVariant[]
+  approvals        Approval[]
+  campaignContents CampaignContent[]
 
   @@unique([id, organizationId])
   @@index([organizationId, status, id])
@@ -660,15 +679,17 @@ model Publication {
   createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contentItem    ContentItem          @relation(fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  contentVersion ContentVersion       @relation(fields: [contentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  contentVariant ContentVariant?      @relation(fields: [contentVariantId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  approval       Approval             @relation(fields: [approvalId, organizationId, contentVersionId], references: [id, organizationId, contentVersionId], onDelete: Restrict)
-  facebookPage   FacebookPage         @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  createdByUser  User                 @relation("PublicationCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
-  attempts       PublicationAttempt[]
-  seedComments   SeedComment[]
+  organization       Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contentItem        ContentItem          @relation(fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  contentVersion     ContentVersion       @relation(fields: [contentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  contentVariant     ContentVariant?      @relation(fields: [contentVariantId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  approval           Approval             @relation(fields: [approvalId, organizationId, contentVersionId], references: [id, organizationId, contentVersionId], onDelete: Restrict)
+  facebookPage       FacebookPage         @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdByUser      User                 @relation("PublicationCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  attempts           PublicationAttempt[]
+  seedComments       SeedComment[]
+  campaign           Campaign?            @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  campaignGeneration CampaignGeneration?  @relation(fields: [campaignGenerationId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
   @@unique([id, organizationId])
   @@index([status, scheduledAt])
@@ -678,21 +699,97 @@ model Publication {
   @@map("publications")
 }
 
+model Campaign {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  brandId        String?        @map("brand_id") @db.Uuid
+  name           String
+  status         CampaignStatus @default(draft)
+  createdBy      String         @map("created_by") @db.Uuid
+  startsAt       DateTime       @map("starts_at") @db.Timestamptz
+  endsAt         DateTime?      @map("ends_at") @db.Timestamptz
+  settings       Json           @default("{}")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand         Brand?               @relation(fields: [brandId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdByUser User                 @relation("CampaignCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  targets       CampaignTarget[]
+  contents      CampaignContent[]
+  generations   CampaignGeneration[]
+  publications  Publication[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status, id])
+  @@map("campaigns")
+}
+
+model CampaignTarget {
+  organizationId String @map("organization_id") @db.Uuid
+  campaignId     String @map("campaign_id") @db.Uuid
+  facebookPageId String @map("facebook_page_id") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     Campaign     @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  facebookPage FacebookPage @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@id([campaignId, facebookPageId])
+  @@index([organizationId, facebookPageId])
+  @@map("campaign_targets")
+}
+
+model CampaignContent {
+  organizationId String @map("organization_id") @db.Uuid
+  campaignId     String @map("campaign_id") @db.Uuid
+  contentItemId  String @map("content_item_id") @db.Uuid
+  sortOrder      Int    @map("sort_order")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     Campaign     @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  contentItem  ContentItem  @relation(fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@id([campaignId, contentItemId])
+  @@index([organizationId, contentItemId])
+  @@map("campaign_contents")
+}
+
+model CampaignGeneration {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  organizationId   String   @map("organization_id") @db.Uuid
+  campaignId       String   @map("campaign_id") @db.Uuid
+  planHash         String   @map("plan_hash")
+  idempotencyKey   String   @map("idempotency_key")
+  createdBy        String   @map("created_by") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  publicationCount Int      @default(0) @map("publication_count")
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign      Campaign      @relation(fields: [campaignId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdByUser User          @relation("CampaignGenerationCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  publications  Publication[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, campaignId, createdAt(sort: Desc)])
+  @@index([organizationId, idempotencyKey, createdAt(sort: Desc)])
+  @@map("campaign_generations")
+}
+
 /// Append-only: không sửa hoặc xóa attempts sau khi ghi.
 model PublicationAttempt {
-  id                   String                    @id @default(uuid(7)) @db.Uuid
-  organizationId       String                    @map("organization_id") @db.Uuid
-  publicationId        String                    @map("publication_id") @db.Uuid
-  attemptNo            Int                       @map("attempt_no")
+  id                   String                     @id @default(uuid(7)) @db.Uuid
+  organizationId       String                     @map("organization_id") @db.Uuid
+  publicationId        String                     @map("publication_id") @db.Uuid
+  attemptNo            Int                        @map("attempt_no")
   generation           Int
-  startedAt            DateTime                  @default(now()) @map("started_at") @db.Timestamptz
-  finishedAt           DateTime?                 @map("finished_at") @db.Timestamptz
+  startedAt            DateTime                   @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt           DateTime?                  @map("finished_at") @db.Timestamptz
   outcome              PublicationAttemptOutcome?
-  requestSummary       Json                      @default("{}") @map("request_summary")
-  responseSummary      Json                      @default("{}") @map("response_summary")
-  providerErrorCode    String?                   @map("provider_error_code")
-  providerErrorSubcode String?                   @map("provider_error_subcode")
-  latencyMs            Int?                      @map("latency_ms")
+  requestSummary       Json                       @default("{}") @map("request_summary")
+  responseSummary      Json                       @default("{}") @map("response_summary")
+  providerErrorCode    String?                    @map("provider_error_code")
+  providerErrorSubcode String?                    @map("provider_error_subcode")
+  latencyMs            Int?                       @map("latency_ms")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   publication  Publication  @relation(fields: [publicationId, organizationId], references: [id, organizationId], onDelete: Restrict)
@@ -721,17 +818,17 @@ model SeedComment {
 }
 
 model IdempotencyKey {
-  id               String    @id @default(uuid(7)) @db.Uuid
-  organizationId   String    @map("organization_id") @db.Uuid
-  scope            String    @db.VarChar(100)
-  key              String    @db.VarChar(255)
-  requestHash      String    @map("request_hash") @db.VarChar(64)
-  resourceId       String?   @map("resource_id") @db.Uuid
-  responseStatus   Int?      @map("response_status")
-  responseBody     Json?     @map("response_body")
-  expiresAt        DateTime  @map("expires_at") @db.Timestamptz
-  completedAt      DateTime? @map("completed_at") @db.Timestamptz
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  scope          String    @db.VarChar(100)
+  key            String    @db.VarChar(255)
+  requestHash    String    @map("request_hash") @db.VarChar(64)
+  resourceId     String?   @map("resource_id") @db.Uuid
+  responseStatus Int?      @map("response_status")
+  responseBody   Json?     @map("response_body")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
