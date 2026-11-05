@@ -82,6 +82,45 @@ describe('ORG-01 e2e', () => {
     expect(cross.statusCode).toBe(404);
   });
 
+  it('DELETE brand đang được tham chiếu trả 409 BRAND_IN_USE trước khi chạm FK', async () => {
+    const owner = await login(ownerEmail);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/brands',
+      headers: authHeaders(owner),
+      payload: { name: 'Brand In Use', slug: `brand-in-use-${stamp}` },
+    });
+    expect(created.statusCode).toBe(201);
+    const brand = created.json<{ id: string }>();
+    const connection = await sys.metaConnection.create({
+      data: {
+        organizationId: orgA,
+        connectedByUserId: (await sys.membership.findUniqueOrThrow({ where: { id: ownerMembershipId } })).userId,
+        providerUserId: `brand-in-use-provider-${stamp}`,
+        providerAppId: 'test-app',
+        userTokenEnc: 'enc:test',
+      },
+    });
+    await sys.facebookPage.create({
+      data: {
+        organizationId: orgA,
+        brandId: brand.id,
+        metaConnectionId: connection.id,
+        providerPageId: `brand-in-use-page-${stamp}`,
+        name: 'Brand In Use Page',
+        pageTokenEnc: 'enc:page',
+      },
+    });
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/org/brands/${brand.id}`,
+      headers: authHeaders(owner),
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json<{ error: { code: string } }>().error.code).toBe('BRAND_IN_USE');
+    expect(await sys.brand.findUnique({ where: { id: brand.id } })).not.toBeNull();
+  });
+
   it('invitation mới: tạo → accept → token dùng lại 404; audit không lộ token/email đầy đủ', async () => {
     const owner = await login(ownerEmail);
     const invitedEmail = `invite-${stamp}@test.local`;

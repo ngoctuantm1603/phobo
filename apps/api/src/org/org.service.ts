@@ -149,6 +149,9 @@ export class OrgService {
     return withTenantTx(ctx, async (tx) => {
       const repo = new BrandRepository(ctx, tx);
       if (!(await repo.findById(id))) throw notFound('Không tìm thấy brand');
+      if (await repo.isInUse(id)) {
+        throw new AppError('BRAND_IN_USE' as never, 'Brand đang được Page, content hoặc campaign sử dụng', 409);
+      }
       await repo.delete(id);
       await this.audit.record(ctx, 'brand.delete', { actorUserId: actor.userId, targetId: id }, meta, tx);
       return { deleted: true };

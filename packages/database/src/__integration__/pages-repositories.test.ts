@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   FacebookPageRepository,
   MetaConnectionRepository,
+  PageGrantRepository,
   PageGroupRepository,
   PageTagRepository,
   createSystemClient,
@@ -10,6 +11,8 @@ import {
 } from '../index.js';
 import {
   createTestOrgs,
+  createTestUser,
+  deleteTestUsers,
   expectTenantIsolation,
   tenantCtx,
   tenantDb,
@@ -21,6 +24,7 @@ const sys = createSystemClient(systemContext('pages-repositories-test'));
 let orgs: TestOrgs;
 let A = '';
 let B = '';
+const userIds: string[] = [];
 
 beforeAll(async () => {
   orgs = await createTestOrgs(2, 'pages-repos');
@@ -29,6 +33,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await orgs.cleanup();
+  await deleteTestUsers(userIds);
   await disconnectPrisma();
 });
 
@@ -146,6 +151,52 @@ describe('PAGES-01 repository tenant isolation', () => {
     expect(await new PageTagRepository(ctx).replaceTagsForPage(page.id, [tag.id])).toEqual([tag.id]);
     expect(await new FacebookPageRepository(ctx).resolveTargets({ groupIds: [group.id] })).toEqual([page.id]);
     expect(await new FacebookPageRepository(ctx).resolveTargets({ tagIds: [tag.id] })).toEqual([page.id]);
+  });
+
+  it('replaceForPage upsert giữ grantedBy/createdAt của grant cũ và chỉ xóa grant bị bỏ', async () => {
+    const ctx = tenantCtx(A);
+    const page = await seedPage(A);
+    const [firstUser, secondUser] = await Promise.all([
+      createTestUser('page-grant-first'),
+      createTestUser('page-grant-second'),
+    ]);
+    userIds.push(firstUser.id, secondUser.id);
+    const [firstMembership, secondMembership] = await Promise.all([
+      sys.membership.create({
+        data: { organizationId: A, userId: firstUser.id, role: 'manager', acceptedAt: new Date() },
+      }),
+      sys.membership.create({
+        data: { organizationId: A, userId: secondUser.id, role: 'viewer', acceptedAt: new Date() },
+      }),
+    ]);
+    const firstGranter = randomUUID();
+    const secondGranter = randomUUID();
+    const repo = new PageGrantRepository(ctx);
+    const initial = await repo.replaceForPage(
+      page.id,
+      [
+        { membershipId: firstMembership.id, permissions: ['view'] },
+        { membershipId: secondMembership.id, permissions: ['view'] },
+      ],
+      firstGranter,
+    );
+    const preserved = initial.find((row) => row.membershipId === firstMembership.id)!;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const updated = await repo.replaceForPage(
+      page.id,
+      [{ membershipId: firstMembership.id, permissions: ['view', 'analytics'] }],
+      secondGranter,
+    );
+    expect(updated).toHaveLength(1);
+    expect(updated[0]).toMatchObject({
+      membershipId: firstMembership.id,
+      permissions: ['view', 'analytics'],
+      grantedBy: firstGranter,
+    });
+    expect(updated[0]!.createdAt.getTime()).toBe(preserved.createdAt.getTime());
+    expect(updated[0]!.updatedAt.getTime()).toBeGreaterThanOrEqual(preserved.updatedAt.getTime());
+    expect(await sys.pageGrant.count({ where: { facebookPageId: page.id, membershipId: secondMembership.id } })).toBe(0);
   });
 });
 
