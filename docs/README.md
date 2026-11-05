@@ -58,3 +58,11 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - Rotate an toàn: thêm kid mới lên đầu → `pnpm --filter @phobo/database rotate-secrets --dry-run` → `pnpm --filter @phobo/database rotate-secrets --apply` → chạy dry-run lại đến khi `remaining=0` → mới bỏ kid cũ khỏi env.
 - CLI chỉ log số dòng, không log plaintext/ciphertext. Mỗi cột `*_enc` mới phải đăng ký trong `SECRET_COLUMNS` của `packages/database/src/tooling/rotate-secrets.ts`.
 - Migration forward-only (`prisma migrate deploy`), expand → deploy → contract; backup trước migration nguy hiểm.
+
+## Meta Graph adapter (META-ADAPTER-01)
+
+- Runtime dùng `createMetaAdapter(env, options)` từ `@phobo/meta-adapter`; cần `META_APP_ID`, `META_APP_SECRET`, tùy chọn `META_GRAPH_VERSION` (mặc định `v26.0`).
+- OAuth URL phải tạo qua `adapter.buildAuthorizeUrl(...)`; code exchange tự đổi sang long-lived token và đọc scopes đã grant.
+- Mọi Graph call đi qua adapter; token đặt trong `Authorization: Bearer`, telemetry chỉ log operation/page/status/latency/usage, không log URL/body/token.
+- Upload ảnh nhận bytes qua `MetaAdapterOptions.loadMedia(storageKey)` để package adapter không phụ thuộc `packages/storage`; PUBLISH-01 chịu trách nhiệm kiểm tra SHA-256 trước khi gọi adapter.
+- Test/integration không gọi Meta thật: `import { FakeMetaAdapter } from '@phobo/meta-adapter/testing'`; fake hỗ trợ page in-memory, cursor, `failNext(op, kind)` và `callCount(op)`.

@@ -1,0 +1,336 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_META_CONFIG,
+  GraphMetaAdapter,
+  TokenBucketRateLimiter,
+  createMetaAdapter,
+  type MetaAdapterConfig,
+} from './index.js';
+
+const config: MetaAdapterConfig = {
+  ...DEFAULT_META_CONFIG,
+  appId: 'app-123',
+  appSecret: 'app-secret-456',
+};
+
+function response(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+}
+
+function queuedFetch(...responses: Array<Response | Error>) {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), init });
+    const next = responses.shift();
+    if (!next) throw new Error('test fetch queue empty');
+    if (next instanceof Error) throw next;
+    return next;
+  }) as unknown as typeof globalThis.fetch;
+  return { fetch, calls };
+}
+
+describe('GraphMetaAdapter', () => {
+  it('buildAuthorizeUrl và exchange code → long-lived token + scopes, không log secret/token', async () => {
+    const mock = queuedFetch(
+      response({ access_token: 'short-user-token', expires_in: 3600 }),
+      response({ access_token: 'long-user-token', expires_in: 5_184_000 }),
+      response({
+        data: [
+          { permission: 'pages_show_list', status: 'granted' },
+          { permission: 'pages_manage_posts', status: 'granted' },
+          { permission: 'email', status: 'declined' },
+        ],
+      }),
+    );
+    const logger = { info: vi.fn() };
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch, logger });
+    const authorize = new URL(
+      adapter.buildAuthorizeUrl('state-1', 'https://app.test/callback', [
+        'pages_show_list',
+        'pages_manage_posts',
+      ]),
+    );
+    expect(authorize.origin + authorize.pathname).toBe('https://www.facebook.com/v26.0/dialog/oauth');
+    expect(authorize.searchParams.get('client_id')).toBe('app-123');
+    expect(authorize.searchParams.get('state')).toBe('state-1');
+    expect(authorize.searchParams.get('scope')).toBe('pages_show_list,pages_manage_posts');
+
+    const result = await adapter.exchangeCode('oauth-code', 'https://app.test/callback');
+    expect(result.userToken).toBe('long-user-token');
+    expect(result.expiresAt).toBeTruthy();
+    expect(result.scopes).toEqual(['pages_show_list', 'pages_manage_posts']);
+    expect(mock.calls).toHaveLength(3);
+    expect(mock.calls[0]!.url).toContain('/v26.0/oauth/access_token');
+    expect(mock.calls[1]!.url).toContain('grant_type=fb_exchange_token');
+    expect(mock.calls[2]!.init?.headers).toBeInstanceOf(Headers);
+    expect((mock.calls[2]!.init?.headers as Headers).get('authorization')).toBe('Bearer long-user-token');
+    const logs = JSON.stringify(logger.info.mock.calls);
+    expect(logs).not.toContain('app-secret-456');
+    expect(logs).not.toContain('short-user-token');
+    expect(logs).not.toContain('long-user-token');
+    expect(logs).not.toContain('oauth-code');
+  });
+
+  it('B2 listManagedPages map fixture + cursor và Authorization header', async () => {
+    const mock = queuedFetch(
+      response({
+        data: [
+          {
+            id: '101',
+            name: 'Pho Bo One',
+            category: 'Food',
+            access_token: 'page-token-101',
+            tasks: ['CREATE_CONTENT', 'MODERATE', 'ANALYZE'],
+            picture: { data: { url: 'https://cdn.test/page.jpg' } },
+          },
+        ],
+        paging: { cursors: { after: 'cursor-next' }, next: 'https://graph.facebook.com/next' },
+      }),
+    );
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
+    const result = await adapter.listManagedPages('user-token', 'cursor-prev');
+    expect(result).toEqual({
+      pages: [
+        {
+          id: '101',
+          name: 'Pho Bo One',
+          category: 'Food',
+          tasks: ['CREATE_CONTENT', 'MODERATE', 'ANALYZE'],
+          pageToken: 'page-token-101',
+          pictureUrl: 'https://cdn.test/page.jpg',
+        },
+      ],
+      next: 'cursor-next',
+    });
+    const url = new URL(mock.calls[0]!.url);
+    expect(url.pathname).toBe('/v26.0/me/accounts');
+    expect(url.searchParams.get('after')).toBe('cursor-prev');
+    expect(url.searchParams.get('limit')).toBe('100');
+    expect((mock.calls[0]!.init?.headers as Headers).get('authorization')).toBe('Bearer user-token');
+  });
+
+  it('B4/B5 map capabilities, snapshot và insights metricMap ngược', async () => {
+    const mock = queuedFetch(
+      response({ tasks: ['CREATE_CONTENT', 'ANALYZE'] }),
+      response({ followers_count: 1234 }),
+      response({
+        data: [
+          {
+            name: 'page_post_engagements',
+            period: 'day',
+            values: [{ value: 55, end_time: '2026-11-05T08:00:00+0000' }],
+          },
+          {
+            name: 'page_media_view',
+            period: 'day',
+            values: [{ value: 99, end_time: '2026-11-05T08:00:00+0000' }],
+          },
+        ],
+      }),
+    );
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
+    await expect(adapter.checkCapabilities('page-token')).resolves.toMatchObject({
+      canPublish: true,
+      canReadInsights: true,
+      canManageEngagement: false,
+    });
+    await expect(adapter.getPageSnapshot('page-token', '101')).resolves.toEqual({ followers: 1234 });
+    await expect(
+      adapter.getPageInsights('page-token', '101', ['post_engagements', 'media_views'], {
+        since: '2026-11-05T00:00:00Z',
+        until: '2026-11-06T00:00:00Z',
+      }),
+    ).resolves.toEqual([
+      { metric: 'post_engagements', period: 'day', date: '2026-11-05T08:00:00+0000', value: 55 },
+      { metric: 'media_views', period: 'day', date: '2026-11-05T08:00:00+0000', value: 99 },
+    ]);
+    expect(new URL(mock.calls[2]!.url).searchParams.get('metric')).toBe(
+      'page_post_engagements,page_media_view',
+    );
+  });
+
+  it('B7/B13 publish text/link; video/reel/story là V1 fatal stub', async () => {
+    const mock = queuedFetch(response({ id: '101_1' }), response({ id: '101_2' }));
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
+    await expect(adapter.publish('page-token', '101', { type: 'text', message: 'hello' })).resolves.toEqual({
+      providerPostId: '101_1',
+    });
+    await expect(
+      adapter.publish('page-token', '101', {
+        type: 'link',
+        message: 'share',
+        link: 'https://example.com/post',
+      }),
+    ).resolves.toEqual({ providerPostId: '101_2' });
+    expect((mock.calls[0]!.init?.body as FormData).get('message')).toBe('hello');
+    expect((mock.calls[1]!.init?.body as FormData).get('link')).toBe('https://example.com/post');
+    await expect(
+      adapter.publish('page-token', '101', {
+        type: 'video',
+        message: 'later',
+        media: { storageKey: 'media/v.mp4', sha256: 'abc' },
+      }),
+    ).rejects.toMatchObject({ kind: 'FATAL' });
+    expect(mock.calls).toHaveLength(2);
+  });
+
+  it('B12 photo 1 ảnh upload trực tiếp; nhiều ảnh unpublished rồi attached_media', async () => {
+    const mock = queuedFetch(
+      response({ id: 'photo-1', post_id: '101_post_1' }),
+      response({ id: 'photo-a' }),
+      response({ id: 'photo-b' }),
+      response({ id: '101_post_2' }),
+    );
+    const loadMedia = vi.fn(async (key: string) => ({
+      data: new TextEncoder().encode(key),
+      contentType: 'image/png',
+      filename: `${key.split('/').at(-1)}.png`,
+    }));
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch, loadMedia });
+    await expect(
+      adapter.publish('page-token', '101', {
+        type: 'photo',
+        message: 'single',
+        media: [{ storageKey: 'media/one', sha256: '1' }],
+      }),
+    ).resolves.toEqual({ providerPostId: '101_post_1' });
+    const singleForm = mock.calls[0]!.init?.body as FormData;
+    expect(singleForm.get('message')).toBe('single');
+    expect(singleForm.get('source')).toBeInstanceOf(Blob);
+
+    await expect(
+      adapter.publish('page-token', '101', {
+        type: 'photo',
+        message: 'album',
+        media: [
+          { storageKey: 'media/a', sha256: 'a' },
+          { storageKey: 'media/b', sha256: 'b' },
+        ],
+      }),
+    ).resolves.toEqual({ providerPostId: '101_post_2' });
+    expect((mock.calls[1]!.init?.body as FormData).get('published')).toBe('false');
+    expect((mock.calls[2]!.init?.body as FormData).get('published')).toBe('false');
+    const feed = mock.calls[3]!.init?.body as FormData;
+    expect(feed.get('attached_media[0]')).toBe('{"media_fbid":"photo-a"}');
+    expect(feed.get('attached_media[1]')).toBe('{"media_fbid":"photo-b"}');
+    expect(loadMedia).toHaveBeenCalledTimes(3);
+  });
+
+  it('multi-photo upload thứ 2 timeout khi published=false → NOT_SENT để retry an toàn', async () => {
+    const mock = queuedFetch(response({ id: 'photo-a' }), new Error('upload timeout'));
+    const adapter = new GraphMetaAdapter(config, {
+      fetch: mock.fetch,
+      loadMedia: async (key) => ({
+        data: new TextEncoder().encode(key),
+        contentType: 'image/png',
+        filename: 'photo.png',
+      }),
+    });
+
+    await expect(
+      adapter.publish('page-token', '101', {
+        type: 'photo',
+        message: 'album',
+        media: [
+          { storageKey: 'media/a', sha256: 'a' },
+          { storageKey: 'media/b', sha256: 'b' },
+        ],
+      }),
+    ).rejects.toMatchObject({ kind: 'NOT_SENT' });
+    expect(mock.calls).toHaveLength(2);
+    expect((mock.calls[0]!.init?.body as FormData).get('published')).toBe('false');
+    expect((mock.calls[1]!.init?.body as FormData).get('published')).toBe('false');
+  });
+
+  it('B9 listPublishedPosts map attachments và createComment POST', async () => {
+    const mock = queuedFetch(
+      response({
+        data: [
+          {
+            id: '101_9',
+            message: 'published',
+            permalink_url: 'https://www.facebook.com/101/posts/9',
+            created_time: '2026-11-05T09:00:00+0000',
+            attachments: { data: [{ type: 'photo', media_type: 'photo' }] },
+          },
+        ],
+      }),
+      response({ id: 'comment-1' }),
+    );
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
+    await expect(
+      adapter.listPublishedPosts('page-token', '101', '2026-11-01', '2026-11-06', 10),
+    ).resolves.toEqual([
+      {
+        id: '101_9',
+        message: 'published',
+        permalinkUrl: 'https://www.facebook.com/101/posts/9',
+        createdTime: '2026-11-05T09:00:00+0000',
+        attachments: [{ type: 'photo', mediaType: 'photo' }],
+      },
+    ]);
+    await expect(adapter.createComment('page-token', '101_9', 'thanks')).resolves.toEqual({
+      providerCommentId: 'comment-1',
+    });
+    expect((mock.calls[1]!.init?.body as FormData).get('message')).toBe('thanks');
+  });
+
+  it('HTTP 429/code 4 → NOT_SENT + retry-after; write network error → SENT_UNKNOWN', async () => {
+    const limiter = new TokenBucketRateLimiter();
+    const rate = queuedFetch(
+      response({ error: { code: 4, error_subcode: 123 } }, 429, { 'retry-after': '2' }),
+    );
+    const adapter = new GraphMetaAdapter(config, { fetch: rate.fetch, limiter });
+    await expect(adapter.getPageSnapshot('page-token', '101')).rejects.toMatchObject({
+      kind: 'NOT_SENT',
+      code: 4,
+      subcode: 123,
+      retryAfterMs: 2000,
+    });
+
+    const broken = queuedFetch(new Error('socket reset'));
+    const writer = new GraphMetaAdapter(config, { fetch: broken.fetch });
+    await expect(
+      writer.publish('page-token', '101', { type: 'text', message: 'maybe sent' }),
+    ).rejects.toMatchObject({
+      kind: 'SENT_UNKNOWN',
+    });
+  });
+
+  it('X-App-Usage >=90 chặn call kế trước fetch và telemetry chỉ log metadata', async () => {
+    const mock = queuedFetch(
+      response({ followers_count: 1 }, 200, {
+        'x-app-usage': '{"call_count":95,"total_time":3,"total_cputime":4}',
+      }),
+    );
+    const logger = { info: vi.fn() };
+    const adapter = new GraphMetaAdapter(config, {
+      fetch: mock.fetch,
+      logger,
+      limiter: new TokenBucketRateLimiter({ highUsageRetryAfterMs: 45_000 }),
+    });
+    await adapter.getPageSnapshot('sensitive-token', '101');
+    await expect(adapter.getPageSnapshot('sensitive-token', '101')).rejects.toMatchObject({
+      kind: 'NOT_SENT',
+      retryAfterMs: expect.any(Number),
+    });
+    expect(mock.calls).toHaveLength(1);
+    expect(logger.info).toHaveBeenLastCalledWith(
+      expect.objectContaining({ op: 'getPageSnapshot', pageId: '101', status: 'blocked' }),
+    );
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain('sensitive-token');
+  });
+
+  it('createMetaAdapter đọc env tối thiểu và không nhận thiếu secret', () => {
+    expect(() => createMetaAdapter({ META_APP_ID: 'a' })).toThrow('META_APP_SECRET');
+    expect(
+      createMetaAdapter(
+        { META_APP_ID: 'a', META_APP_SECRET: 'b', META_GRAPH_VERSION: 'v26.0' },
+        { fetch: queuedFetch().fetch },
+      ),
+    ).toBeInstanceOf(GraphMetaAdapter);
+  });
+});

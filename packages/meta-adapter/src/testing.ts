@@ -1,0 +1,226 @@
+import {
+  MetaApiError,
+  type FrozenPayload,
+  type InternalMetric,
+  type ManagedPage,
+  type MetaAdapter,
+  type MetaErrorKind,
+  type MetaOperation,
+  type MetricPoint,
+  type PageCapabilities,
+  type PublishedPost,
+} from './core.js';
+
+export interface FakeMetaPageInput {
+  id: string;
+  name: string;
+  category?: string | null;
+  tasks?: readonly string[];
+  pageToken?: string;
+  pictureUrl?: string | null;
+  followers?: number;
+  capabilities?: Partial<Omit<PageCapabilities, 'checkedAt'>>;
+  insights?: MetricPoint[];
+  publishedPosts?: PublishedPost[];
+}
+
+interface FakeMetaPageState {
+  page: ManagedPage;
+  followers: number;
+  capabilities: PageCapabilities;
+  insights: MetricPoint[];
+  publishedPosts: PublishedPost[];
+}
+
+export interface FakeMetaAdapterOptions {
+  pageSize?: number;
+  now?: () => Date;
+}
+
+export class FakeMetaAdapter implements MetaAdapter {
+  private readonly pages = new Map<string, FakeMetaPageState>();
+  private readonly failures = new Map<MetaOperation, MetaApiError[]>();
+  private readonly counts = new Map<MetaOperation, number>();
+  private postSequence = 0;
+  private commentSequence = 0;
+  private readonly pageSize: number;
+  private readonly now: () => Date;
+
+  constructor(options: FakeMetaAdapterOptions = {}) {
+    this.pageSize = Math.max(1, options.pageSize ?? 100);
+    this.now = options.now ?? (() => new Date());
+  }
+
+  addPage(input: FakeMetaPageInput): ManagedPage {
+    const page: ManagedPage = {
+      id: input.id,
+      name: input.name,
+      category: input.category ?? null,
+      tasks: input.tasks ?? ['CREATE_CONTENT', 'MODERATE', 'ANALYZE'],
+      pageToken: input.pageToken ?? `fake-page-token-${input.id}`,
+      pictureUrl: input.pictureUrl ?? null,
+    };
+    this.pages.set(input.id, {
+      page,
+      followers: input.followers ?? 0,
+      capabilities: {
+        canPublish: input.capabilities?.canPublish ?? page.tasks.includes('CREATE_CONTENT'),
+        canManageEngagement: input.capabilities?.canManageEngagement ?? page.tasks.includes('MODERATE'),
+        canReadInsights: input.capabilities?.canReadInsights ?? page.tasks.includes('ANALYZE'),
+        checkedAt: this.now().toISOString(),
+      },
+      insights: [...(input.insights ?? [])],
+      publishedPosts: [...(input.publishedPosts ?? [])],
+    });
+    return page;
+  }
+
+  failNext(op: MetaOperation, kind: MetaErrorKind, retryAfterMs?: number): void {
+    const queue = this.failures.get(op) ?? [];
+    queue.push(new MetaApiError(kind, `FakeMetaAdapter ${op} failure`, undefined, undefined, retryAfterMs));
+    this.failures.set(op, queue);
+  }
+
+  callCount(op: MetaOperation): number {
+    return this.counts.get(op) ?? 0;
+  }
+
+  buildAuthorizeUrl(state: string, redirectUri: string, scopes: readonly string[]): string {
+    const url = new URL('https://www.facebook.com/v26.0/dialog/oauth');
+    url.searchParams.set('client_id', 'fake-app');
+    url.searchParams.set('redirect_uri', redirectUri);
+    url.searchParams.set('state', state);
+    url.searchParams.set('scope', scopes.join(','));
+    return url.toString();
+  }
+
+  async exchangeCode(
+    _code: string,
+    _redirectUri: string,
+    _signal?: AbortSignal,
+  ): Promise<{ userToken: string; expiresAt: string | null; scopes: string[] }> {
+    this.before('exchangeCode');
+    return {
+      userToken: 'fake-user-token',
+      expiresAt: new Date(this.now().getTime() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+      scopes: ['pages_show_list'],
+    };
+  }
+
+  async listManagedPages(
+    _userToken: string,
+    cursor?: string,
+    _signal?: AbortSignal,
+  ): Promise<{ pages: ManagedPage[]; next?: string }> {
+    this.before('listManagedPages');
+    const all = [...this.pages.values()].map((item) => item.page);
+    const start = decodeCursor(cursor);
+    const pages = all.slice(start, start + this.pageSize);
+    const nextIndex = start + pages.length;
+    return nextIndex < all.length ? { pages, next: encodeCursor(nextIndex) } : { pages };
+  }
+
+  async checkCapabilities(pageToken: string, _signal?: AbortSignal): Promise<PageCapabilities> {
+    this.before('checkCapabilities');
+    return { ...this.pageByToken(pageToken).capabilities, checkedAt: this.now().toISOString() };
+  }
+
+  async getPageSnapshot(
+    _pageToken: string,
+    pageId: string,
+    _signal?: AbortSignal,
+  ): Promise<{ followers: number }> {
+    this.before('getPageSnapshot');
+    return { followers: this.pageById(pageId).followers };
+  }
+
+  async getPageInsights(
+    _pageToken: string,
+    pageId: string,
+    metrics: InternalMetric[],
+    range: { since: string; until: string },
+    _signal?: AbortSignal,
+  ): Promise<MetricPoint[]> {
+    this.before('getPageInsights');
+    return this.pageById(pageId).insights.filter(
+      (point) => metrics.includes(point.metric) && point.date >= range.since && point.date <= range.until,
+    );
+  }
+
+  async publish(
+    _pageToken: string,
+    pageId: string,
+    payload: FrozenPayload,
+    _signal?: AbortSignal,
+  ): Promise<{ providerPostId: string; permalink?: string }> {
+    this.before('publish');
+    if (payload.type === 'video' || payload.type === 'reel' || payload.type === 'story') {
+      throw new MetaApiError('FATAL', 'Loại nội dung chưa hỗ trợ trong V1');
+    }
+    const state = this.pageById(pageId);
+    const id = `${pageId}_${++this.postSequence}`;
+    state.publishedPosts.unshift({
+      id,
+      message: payload.message || null,
+      createdTime: this.now().toISOString(),
+      permalinkUrl: `https://www.facebook.com/${id}`,
+      attachments: payload.type === 'photo' ? [{ type: 'photo', mediaType: 'photo' }] : [],
+    });
+    return { providerPostId: id, permalink: `https://www.facebook.com/${id}` };
+  }
+
+  async listPublishedPosts(
+    _pageToken: string,
+    pageId: string,
+    since: string,
+    until: string,
+    limit: number,
+    _signal?: AbortSignal,
+  ): Promise<PublishedPost[]> {
+    this.before('listPublishedPosts');
+    return this.pageById(pageId)
+      .publishedPosts.filter((post) => post.createdTime >= since && post.createdTime <= until)
+      .slice(0, limit);
+  }
+
+  async createComment(
+    _pageToken: string,
+    objectId: string,
+    _message: string,
+    _signal?: AbortSignal,
+  ): Promise<{ providerCommentId: string }> {
+    this.before('createComment');
+    return { providerCommentId: `${objectId}_comment_${++this.commentSequence}` };
+  }
+
+  private before(op: MetaOperation): void {
+    this.counts.set(op, this.callCount(op) + 1);
+    const queue = this.failures.get(op);
+    const failure = queue?.shift();
+    if (queue?.length === 0) this.failures.delete(op);
+    if (failure) throw failure;
+  }
+
+  private pageById(pageId: string): FakeMetaPageState {
+    const state = this.pages.get(pageId);
+    if (!state) throw new MetaApiError('FATAL', 'Fake page không tồn tại');
+    return state;
+  }
+
+  private pageByToken(pageToken: string): FakeMetaPageState {
+    const state = [...this.pages.values()].find((item) => item.page.pageToken === pageToken);
+    if (!state) throw new MetaApiError('PERMISSION', 'Fake page token không hợp lệ', 190);
+    return state;
+  }
+}
+
+function encodeCursor(index: number): string {
+  return `fake:${index}`;
+}
+
+function decodeCursor(cursor: string | undefined): number {
+  if (!cursor) return 0;
+  const match = /^fake:(\d+)$/.exec(cursor);
+  if (!match) return 0;
+  return Number(match[1]);
+}
