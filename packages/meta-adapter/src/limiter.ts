@@ -30,7 +30,32 @@ export class TokenBucketRateLimiter implements MetaRateLimiter {
   async acquire(appId: string, pageId?: string): Promise<void> {
     const keys = [`app:${appId}`];
     if (pageId) keys.push(`page:${pageId}`);
-    for (const key of keys) this.consume(key);
+    const now = this.now();
+    const buckets = keys.map((key) => this.refill(this.getBucket(key, now), now));
+    const blockedFor = buckets.reduce((max, bucket) => Math.max(max, bucket.blockedUntil - now), 0);
+    if (blockedFor > 0) {
+      throw new MetaApiError(
+        'NOT_SENT',
+        'Meta rate limit đang tạm chặn request',
+        undefined,
+        undefined,
+        blockedFor,
+      );
+    }
+    const retryAfterMs = buckets.reduce((max, bucket) => {
+      if (bucket.tokens >= 1) return max;
+      return Math.max(max, Math.ceil((1 - bucket.tokens) / this.refillPerMs));
+    }, 0);
+    if (retryAfterMs > 0) {
+      throw new MetaApiError(
+        'NOT_SENT',
+        'Meta rate limit token bucket đã cạn',
+        undefined,
+        undefined,
+        retryAfterMs,
+      );
+    }
+    for (const bucket of buckets) bucket.tokens -= 1;
   }
 
   observe(appId: string, pageId: string | undefined, headers: Headers): MetaUsageSnapshot {
@@ -53,19 +78,10 @@ export class TokenBucketRateLimiter implements MetaRateLimiter {
     if (pageId) this.block(`page:${pageId}`, retryAfterMs);
   }
 
-  private consume(key: string): void {
-    const now = this.now();
-    const bucket = this.getBucket(key, now);
-    if (bucket.blockedUntil > now) {
-      throw new MetaApiError('NOT_SENT', 'Meta rate limit đang tạm chặn request', undefined, undefined, bucket.blockedUntil - now);
-    }
+  private refill(bucket: Bucket, now: number): Bucket {
     bucket.tokens = Math.min(this.capacity, bucket.tokens + (now - bucket.updatedAt) * this.refillPerMs);
     bucket.updatedAt = now;
-    if (bucket.tokens < 1) {
-      const retryAfterMs = Math.ceil((1 - bucket.tokens) / this.refillPerMs);
-      throw new MetaApiError('NOT_SENT', 'Meta rate limit token bucket đã cạn', undefined, undefined, retryAfterMs);
-    }
-    bucket.tokens -= 1;
+    return bucket;
   }
 
   private block(key: string, retryAfterMs: number): void {

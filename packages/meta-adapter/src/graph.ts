@@ -82,15 +82,19 @@ export class GraphMetaAdapter implements MetaAdapter {
     redirectUri: string,
     signal?: AbortSignal,
   ): Promise<{ userToken: string; expiresAt: string | null; scopes: string[] }> {
-    const short = await this.requestJson<{ access_token: string; expires_in?: number }>('exchangeCode', 'oauth/access_token', {
-      query: {
-        client_id: this.config.appId,
-        client_secret: this.config.appSecret,
-        redirect_uri: redirectUri,
-        code,
+    const short = await this.requestJson<{ access_token: string; expires_in?: number }>(
+      'exchangeCode',
+      'oauth/access_token',
+      {
+        query: {
+          client_id: this.config.appId,
+          client_secret: this.config.appSecret,
+          redirect_uri: redirectUri,
+          code,
+        },
+        signal,
       },
-      signal,
-    });
+    );
     const long = await this.requestJson<{ access_token: string; expires_in?: number }>(
       'exchangeLongLivedToken',
       'oauth/access_token',
@@ -151,7 +155,7 @@ export class GraphMetaAdapter implements MetaAdapter {
         pageToken: page.access_token as string,
         pictureUrl: page.picture?.data?.url ?? null,
       }));
-    const next = response.paging?.cursors?.after;
+    const next = response.paging?.next ? response.paging.cursors?.after : undefined;
     return next ? { pages, next } : { pages };
   }
 
@@ -170,7 +174,11 @@ export class GraphMetaAdapter implements MetaAdapter {
     };
   }
 
-  async getPageSnapshot(pageToken: string, pageId: string, signal?: AbortSignal): Promise<{ followers: number }> {
+  async getPageSnapshot(
+    pageToken: string,
+    pageId: string,
+    signal?: AbortSignal,
+  ): Promise<{ followers: number }> {
     const response = await this.requestJson<{ followers_count?: number }>('getPageSnapshot', pageId, {
       token: pageToken,
       pageId,
@@ -188,7 +196,9 @@ export class GraphMetaAdapter implements MetaAdapter {
     signal?: AbortSignal,
   ): Promise<MetricPoint[]> {
     const providerMetrics = metrics.map((metric) => this.config.metricMap[metric]);
-    const reverse = new Map(providerMetrics.map((provider, index) => [provider, metrics[index] as InternalMetric]));
+    const reverse = new Map(
+      providerMetrics.map((provider, index) => [provider, metrics[index] as InternalMetric]),
+    );
     const response = await this.requestJson<{
       data?: Array<{
         name?: string;
@@ -321,15 +331,19 @@ export class GraphMetaAdapter implements MetaAdapter {
       const media = await this.options.loadMedia(payload.media[0]!.storageKey);
       const form = mediaForm(media);
       form.set('message', payload.message);
-      const response = await this.requestJson<{ id?: string; post_id?: string }>('uploadPhoto', `${pageId}/photos`, {
-        method: 'POST',
-        token: pageToken,
-        pageId,
-        body: form,
-        write: true,
-        timeoutMs: this.uploadTimeoutMs,
-        signal,
-      });
+      const response = await this.requestJson<{ id?: string; post_id?: string }>(
+        'uploadPhoto',
+        `${pageId}/photos`,
+        {
+          method: 'POST',
+          token: pageToken,
+          pageId,
+          body: form,
+          write: true,
+          timeoutMs: this.uploadTimeoutMs,
+          signal,
+        },
+      );
       return { providerPostId: requiredId(response.post_id ?? response.id, 'uploadPhoto') };
     }
 
@@ -401,8 +415,11 @@ export class GraphMetaAdapter implements MetaAdapter {
           subcode,
         });
         const retryAfterMs =
-          kind === 'NOT_SENT' ? parseRetryAfterMs(response.headers.get('retry-after')) ?? DEFAULT_RATE_LIMIT_RETRY_MS : undefined;
-        if (kind === 'NOT_SENT' && retryAfterMs) this.limiter.penalize(this.config.appId, options.pageId, retryAfterMs);
+          kind === 'NOT_SENT'
+            ? (parseRetryAfterMs(response.headers.get('retry-after')) ?? DEFAULT_RATE_LIMIT_RETRY_MS)
+            : undefined;
+        if (kind === 'NOT_SENT' && retryAfterMs)
+          this.limiter.penalize(this.config.appId, options.pageId, retryAfterMs);
         throw new MetaApiError(kind, graphErrorMessage(response.status, code), code, subcode, retryAfterMs);
       }
       return data as T;
@@ -434,7 +451,10 @@ export class GraphMetaAdapter implements MetaAdapter {
   }
 }
 
-export function createMetaAdapter(env: MetaAdapterEnv = process.env, options: MetaAdapterOptions = {}): MetaAdapter {
+export function createMetaAdapter(
+  env: MetaAdapterEnv = process.env,
+  options: MetaAdapterOptions = {},
+): MetaAdapter {
   if (!env.META_APP_ID) throw new Error('META_APP_ID bắt buộc');
   if (!env.META_APP_SECRET) throw new Error('META_APP_SECRET bắt buộc');
   return new GraphMetaAdapter(
@@ -456,7 +476,10 @@ function mediaForm(media: LoadedMetaMedia): FormData {
   return form;
 }
 
-function createTimeoutSignal(parent: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
+function createTimeoutSignal(
+  parent: AbortSignal | undefined,
+  timeoutMs: number,
+): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
   const onAbort = () => controller.abort(parent?.reason);
   if (parent?.aborted) controller.abort(parent.reason);

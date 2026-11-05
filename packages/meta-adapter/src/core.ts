@@ -158,20 +158,27 @@ export interface MetaAdapter {
   exchangeCode(
     code: string,
     redirectUri: string,
+    signal?: AbortSignal,
   ): Promise<{ userToken: string; expiresAt: string | null; scopes: string[] }>;
-  listManagedPages(userToken: string, cursor?: string): Promise<{ pages: ManagedPage[]; next?: string }>;
-  checkCapabilities(pageToken: string): Promise<PageCapabilities>;
-  getPageSnapshot(pageToken: string, pageId: string): Promise<{ followers: number }>;
+  listManagedPages(
+    userToken: string,
+    cursor?: string,
+    signal?: AbortSignal,
+  ): Promise<{ pages: ManagedPage[]; next?: string }>;
+  checkCapabilities(pageToken: string, signal?: AbortSignal): Promise<PageCapabilities>;
+  getPageSnapshot(pageToken: string, pageId: string, signal?: AbortSignal): Promise<{ followers: number }>;
   getPageInsights(
     pageToken: string,
     pageId: string,
     metrics: InternalMetric[],
     range: { since: string; until: string },
+    signal?: AbortSignal,
   ): Promise<MetricPoint[]>;
   publish(
     pageToken: string,
     pageId: string,
     payload: FrozenPayload,
+    signal?: AbortSignal,
   ): Promise<{ providerPostId: string; permalink?: string }>;
   listPublishedPosts(
     pageToken: string,
@@ -179,6 +186,12 @@ export interface MetaAdapter {
     since: string,
     until: string,
     limit: number,
+    signal?: AbortSignal,
   ): Promise<PublishedPost[]>;
-  createComment(pageToken: string, objectId: string, message: string): Promise<{ providerCommentId: string }>;
+  createComment(
+    pageToken: string,
+    objectId: string,
+    message: string,
+    signal?: AbortSignal,
+  ): Promise<{ providerCommentId: string }>;
 }
