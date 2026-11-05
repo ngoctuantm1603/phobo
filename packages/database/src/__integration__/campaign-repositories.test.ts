@@ -83,16 +83,6 @@ async function contentFor(org: string) {
   });
 }
 
-async function generationFor(org: string, campaignId: string, key = 'key-' + randomUUID()) {
-  return new CampaignGenerationRepository(tenantCtx(org)).create({
-    campaignId,
-    planHash: randomUUID().replaceAll('-', ''),
-    idempotencyKey: key,
-    createdBy: userForOrg.get(org)!,
-    publicationCount: 0,
-  });
-}
-
 async function publicationFor(
   org: string,
   campaignId: string,
