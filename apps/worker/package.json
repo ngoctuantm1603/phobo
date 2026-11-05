@@ -12,8 +12,10 @@
   },
   "dependencies": {
     "@phobo/database": "workspace:*",
+    "@phobo/meta-adapter": "workspace:*",
     "@phobo/shared": "workspace:*",
     "@phobo/storage": "workspace:*",
+    "bullmq": "^6.7.0",
     "ioredis": "^5.4.2",
     "pino": "^9.6.0"
   },

@@ -7,7 +7,6 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import {
   DomainEventSystemRepository,
-  JobOutboxSystemRepository,
   MediaAssetSystemRepository,
   OrganizationRepository,
 } from '@phobo/database';
@@ -17,7 +16,6 @@ import { createStorage } from '@phobo/storage';
 const exec = promisify(execFile);
 const storage = createStorage();
 const mediaRepo = new MediaAssetSystemRepository(systemContext('media-process'));
-const outboxRepo = new JobOutboxSystemRepository(systemContext('media-process-outbox'));
 
 type Probe = {
   format?: { duration?: string; format_name?: string };
@@ -30,28 +28,11 @@ type Probe = {
   }>;
 };
 
-export async function processMediaBatch(limit = 20): Promise<number> {
-  const jobs = await outboxRepo.claimBatch(limit);
-  let finished = 0;
-  for (const job of jobs) {
-    if (job.kind !== 'media_process') {
-      await outboxRepo.markFailed(job.id, 'OUTBOX-01 chưa có handler');
-      continue;
-    }
-    try {
-      const row = await mediaRepo.findById(job.aggregateId);
-      if (!row || row.kind !== 'video' || row.status !== 'processing') {
-        await outboxRepo.ack([job.id]);
-        continue;
-      }
-      await processVideo(row);
-      await outboxRepo.ack([job.id]);
-      finished++;
-    } catch (error) {
-      await outboxRepo.markFailed(job.id, error instanceof Error ? error.message : String(error));
-    }
-  }
-  return finished;
+export async function processMediaJob(aggregateId: string): Promise<boolean> {
+  const row = await mediaRepo.findById(aggregateId);
+  if (!row || row.kind !== 'video' || row.status !== 'processing') return false;
+  await processVideo(row);
+  return true;
 }
 
 async function processVideo(row: Awaited<ReturnType<MediaAssetSystemRepository['findById']>>) {

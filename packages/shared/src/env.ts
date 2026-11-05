@@ -53,8 +53,29 @@ export const apiEnvSchema = baseEnvSchema.extend({
     .transform((value) => (value === undefined ? undefined : value === 'true')),
 });
 
+export const workerEnvSchema = baseEnvSchema.extend({
+  MEDIA_PATH: z.string().trim().min(1).default('/var/phobo/media'),
+  META_APP_ID: z.string().trim().min(1).optional(),
+  META_APP_SECRET: z.string().trim().min(1).optional(),
+  META_GRAPH_VERSION: z.string().trim().min(1).optional(),
+  OUTBOX_POLL_MS: z.coerce.number().int().min(100).max(60_000).default(2_000),
+  OUTBOX_STALE_MS: z.coerce
+    .number()
+    .int()
+    .min(10_000)
+    .max(3_600_000)
+    .default(5 * 60_000),
+  WORKER_CONCURRENCY_PUBLISH: z.coerce.number().int().min(1).max(100).default(1),
+  WORKER_CONCURRENCY_RECONCILE: z.coerce.number().int().min(1).max(100).default(2),
+  WORKER_CONCURRENCY_INSIGHTS_SYNC: z.coerce.number().int().min(1).max(100).default(2),
+  WORKER_CONCURRENCY_MEDIA_PROCESS: z.coerce.number().int().min(1).max(100).default(2),
+  WORKER_CONCURRENCY_NOTIFY: z.coerce.number().int().min(1).max(100).default(2),
+  WORKER_CONCURRENCY_MAINTENANCE: z.coerce.number().int().min(1).max(100).default(1),
+});
+
 export type BaseEnv = z.infer<typeof baseEnvSchema>;
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
+export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
 export function parseEnv<T extends z.ZodTypeAny>(
   schema: T,

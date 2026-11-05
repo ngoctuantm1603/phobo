@@ -124,4 +124,10 @@ export class JobOutboxSystemRepository extends SystemRepository {
     if (ids.length === 0) return Promise.resolve(0);
     return this.db.jobOutbox.deleteMany({ where: { id: { in: ids } } }).then((r) => r.count);
   }
+
+  deleteClaimedOlderThan(before: Date): Promise<number> {
+    return this.db.jobOutbox
+      .deleteMany({ where: { dispatchedAt: { not: null, lt: before } } })
+      .then((result) => result.count);
+  }
 }
