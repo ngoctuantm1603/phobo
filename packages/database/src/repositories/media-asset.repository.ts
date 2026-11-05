@@ -64,8 +64,23 @@ export class MediaAssetRepository extends TenantRepository {
   }
 
   create(input: CreateMediaAssetInput): Promise<MediaAsset> {
-    return this.db.mediaAsset.create({
-      data: {
+    const data = {
+      organizationId: this.organizationId,
+      uploadedBy: input.uploadedBy,
+      kind: input.kind,
+      storageKey: input.storageKey,
+      originalName: input.originalName,
+      mime: input.mime,
+      sizeBytes: input.sizeBytes,
+      sha256: input.sha256,
+      probe: input.probe ?? {},
+    } satisfies Prisma.MediaAssetUncheckedCreateInput;
+    return this.db.mediaAsset.upsert({
+      where: { organizationId_sha256: { organizationId: this.organizationId, sha256: input.sha256 } },
+      create: data,
+      // Service đã dedupe row active trước khi gọi create. Nhánh update chỉ phục hồi row soft-deleted
+      // (hoặc khép race hai upload cùng sha) để unique (org, sha256) không chặn re-upload.
+      update: {
         organizationId: this.organizationId,
         uploadedBy: input.uploadedBy,
         kind: input.kind,
@@ -75,6 +90,12 @@ export class MediaAssetRepository extends TenantRepository {
         sizeBytes: input.sizeBytes,
         sha256: input.sha256,
         probe: input.probe ?? {},
+        status: 'processing',
+        width: null,
+        height: null,
+        durationMs: null,
+        thumbnailKey: null,
+        deletedAt: null,
       },
     });
   }
