@@ -59,3 +59,15 @@ export {
 } from './notification-channel.repository.js';
 export type { UpsertNotificationChannelInput } from './notification-channel.repository.js';
 export { NotificationLogRepository, NotificationLogSystemRepository } from './notification-log.repository.js';
+export { ContentItemRepository } from './content-item.repository.js';
+export type {
+  ContentItemDetail,
+  ContentItemListQuery,
+  CreateContentItemInput,
+} from './content-item.repository.js';
+export { ContentVersionRepository } from './content-version.repository.js';
+export type { ContentVersionDetail, CreateContentVersionInput } from './content-version.repository.js';
+export { ContentVariantRepository } from './content-variant.repository.js';
+export type { ContentVariantDetail, UpsertContentVariantInput } from './content-variant.repository.js';
+export { ApprovalRepository } from './approval.repository.js';
+export type { CreateApprovalInput } from './approval.repository.js';

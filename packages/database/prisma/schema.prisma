@@ -77,6 +77,42 @@ enum MediaStatus {
   @@map("media_status")
 }
 
+enum ContentType {
+  text
+  photo
+  multi_photo
+  link
+  video
+  reel
+  story
+
+  @@map("content_type")
+}
+
+enum ContentStatus {
+  draft
+  pending_approval
+  approved
+  rejected
+  archived
+
+  @@map("content_status")
+}
+
+enum MediaMode {
+  inherit
+  override
+
+  @@map("media_mode")
+}
+
+enum ApprovalDecision {
+  approved
+  rejected
+
+  @@map("approval_decision")
+}
+
 enum ActorType {
   user
   system
@@ -128,23 +164,29 @@ model Organization {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  memberships      Membership[]
-  sessions         Session[]
-  invitations      Invitation[]
-  auditLogs        AuditLog[]
-  jobOutbox        JobOutbox[]
-  domainEvents     DomainEvent[]
-  eventDeliveries  DomainEventDelivery[]
-  featureFlags     FeatureFlag[]
-  brands           Brand[]
-  metaConnections  MetaConnection[]
-  facebookPages    FacebookPage[]
-  pageGrants       PageGrant[]
-  pageGroups       PageGroup[]
-  pageGroupMembers PageGroupMember[]
-  pageTags         PageTag[]
-  pageTagLinks     PageTagLink[]
-  mediaAssets      MediaAsset[]
+  memberships          Membership[]
+  sessions             Session[]
+  invitations          Invitation[]
+  auditLogs            AuditLog[]
+  jobOutbox            JobOutbox[]
+  domainEvents         DomainEvent[]
+  eventDeliveries      DomainEventDelivery[]
+  featureFlags         FeatureFlag[]
+  brands               Brand[]
+  metaConnections      MetaConnection[]
+  facebookPages        FacebookPage[]
+  pageGrants           PageGrant[]
+  pageGroups           PageGroup[]
+  pageGroupMembers     PageGroupMember[]
+  pageTags             PageTag[]
+  pageTagLinks         PageTagLink[]
+  mediaAssets          MediaAsset[]
+  contentItems         ContentItem[]
+  contentVersions      ContentVersion[]
+  contentVersionMedia  ContentVersionMedia[]
+  contentVariants      ContentVariant[]
+  contentVariantMedia  ContentVariantMedia[]
+  approvals            Approval[]
   notificationChannels NotificationChannel[]
   notificationLogs     NotificationLog[]
 
@@ -162,6 +204,7 @@ model Brand {
 
   organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   facebookPages FacebookPage[]
+  contentItems  ContentItem[]
 
   @@unique([organizationId, slug])
   @@unique([id, organizationId])
@@ -211,12 +254,13 @@ model FacebookPage {
   createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  brand          Brand?            @relation(fields: [brandId, organizationId], references: [id, organizationId])
-  metaConnection MetaConnection    @relation(fields: [metaConnectionId, organizationId], references: [id, organizationId], onDelete: Cascade)
-  pageGrants     PageGrant[]
-  groupMembers   PageGroupMember[]
-  tagLinks       PageTagLink[]
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand           Brand?            @relation(fields: [brandId, organizationId], references: [id, organizationId])
+  metaConnection  MetaConnection    @relation(fields: [metaConnectionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  pageGrants      PageGrant[]
+  groupMembers    PageGroupMember[]
+  tagLinks        PageTagLink[]
+  contentVariants ContentVariant[]
 
   @@unique([organizationId, providerPageId])
   @@unique([id, organizationId])
@@ -297,9 +341,13 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  memberships Membership[]
-  sessions    Session[]
-  mediaAssets MediaAsset[] @relation("MediaUploadedBy")
+  memberships            Membership[]
+  sessions               Session[]
+  mediaAssets            MediaAsset[]     @relation("MediaUploadedBy")
+  contentItemsCreated    ContentItem[]    @relation("ContentItemCreatedBy")
+  contentVersionsCreated ContentVersion[] @relation("ContentVersionCreatedBy")
+  contentVariantsCreated ContentVariant[] @relation("ContentVariantCreatedBy")
+  approvalsDecided       Approval[]       @relation("ApprovalDecidedBy")
 
   @@map("users")
 }
@@ -398,14 +446,144 @@ model MediaAsset {
   deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  uploadedByUser User         @relation("MediaUploadedBy", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  organization        Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedByUser      User                  @relation("MediaUploadedBy", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  contentVersionMedia ContentVersionMedia[]
+  contentVariantMedia ContentVariantMedia[]
 
   @@unique([organizationId, sha256])
   @@unique([id, organizationId])
   @@index([organizationId, status, id])
   @@index([uploadedBy])
   @@map("media_assets")
+}
+
+model ContentItem {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  organizationId   String        @map("organization_id") @db.Uuid
+  brandId          String?       @map("brand_id") @db.Uuid
+  title            String
+  contentType      ContentType   @map("content_type")
+  status           ContentStatus @default(draft)
+  currentVersionId String?       @map("current_version_id") @db.Uuid
+  createdBy        String        @map("created_by") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand          Brand?           @relation(fields: [brandId, organizationId], references: [id, organizationId])
+  createdByUser  User             @relation("ContentItemCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  currentVersion ContentVersion?  @relation("CurrentContentVersion", fields: [currentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  versions       ContentVersion[] @relation("ContentItemVersions")
+  variants       ContentVariant[]
+  approvals      Approval[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status, id])
+  @@index([organizationId, brandId, id])
+  @@map("content_items")
+}
+
+/// Append-only: UPDATE/DELETE bị trigger DB chặn.
+model ContentVersion {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  contentItemId  String   @map("content_item_id") @db.Uuid
+  versionNo      Int      @map("version_no")
+  body           String?
+  linkUrl        String?  @map("link_url")
+  seedComments   String[] @default([]) @map("seed_comments")
+  changeNote     String?  @map("change_note")
+  createdBy      String   @map("created_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  organization    Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contentItem     ContentItem           @relation("ContentItemVersions", fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdByUser   User                  @relation("ContentVersionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  media           ContentVersionMedia[]
+  approvals       Approval[]
+  currentForItems ContentItem[]         @relation("CurrentContentVersion")
+
+  @@unique([contentItemId, versionNo])
+  @@unique([id, organizationId])
+  @@index([organizationId, contentItemId, versionNo])
+  @@map("content_versions")
+}
+
+model ContentVersionMedia {
+  organizationId   String @map("organization_id") @db.Uuid
+  contentVersionId String @map("content_version_id") @db.Uuid
+  mediaAssetId     String @map("media_asset_id") @db.Uuid
+  sortOrder        Int    @default(0) @map("sort_order")
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contentVersion ContentVersion @relation(fields: [contentVersionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  mediaAsset     MediaAsset     @relation(fields: [mediaAssetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@id([contentVersionId, mediaAssetId])
+  @@index([organizationId, mediaAssetId])
+  @@map("content_version_media")
+}
+
+model ContentVariant {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  contentItemId  String    @map("content_item_id") @db.Uuid
+  facebookPageId String    @map("facebook_page_id") @db.Uuid
+  bodyOverride   String?   @map("body_override")
+  linkOverride   String?   @map("link_override")
+  mediaMode      MediaMode @default(inherit) @map("media_mode")
+  createdBy      String    @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization  Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contentItem   ContentItem           @relation(fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  facebookPage  FacebookPage          @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdByUser User                  @relation("ContentVariantCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  media         ContentVariantMedia[]
+
+  @@unique([contentItemId, facebookPageId])
+  @@unique([id, organizationId])
+  @@index([organizationId, facebookPageId])
+  @@map("content_variants")
+}
+
+model ContentVariantMedia {
+  organizationId   String @map("organization_id") @db.Uuid
+  contentVariantId String @map("content_variant_id") @db.Uuid
+  mediaAssetId     String @map("media_asset_id") @db.Uuid
+  sortOrder        Int    @default(0) @map("sort_order")
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contentVariant ContentVariant @relation(fields: [contentVariantId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  mediaAsset     MediaAsset     @relation(fields: [mediaAssetId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@id([contentVariantId, mediaAssetId])
+  @@index([organizationId, mediaAssetId])
+  @@map("content_variant_media")
+}
+
+/// Append-only: chỉ INSERT.
+model Approval {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  contentItemId    String           @map("content_item_id") @db.Uuid
+  contentVersionId String           @map("content_version_id") @db.Uuid
+  decision         ApprovalDecision
+  note             String?
+  decidedBy        String           @map("decided_by") @db.Uuid
+  decidedAt        DateTime         @default(now()) @map("decided_at") @db.Timestamptz
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contentItem    ContentItem    @relation(fields: [contentItemId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  contentVersion ContentVersion @relation(fields: [contentVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  decidedByUser  User           @relation("ApprovalDecidedBy", fields: [decidedBy], references: [id], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, contentItemId, decidedAt(sort: Desc)])
+  @@index([organizationId, contentVersionId, decidedAt(sort: Desc)])
+  @@map("approvals")
 }
 
 /// Append-only. Role DB của app không có UPDATE/DELETE (ARCHITECTURE-v0.2 §8).
@@ -460,8 +638,8 @@ model DomainEvent {
   payload        Json     @default("{}")
   occurredAt     DateTime @default(now()) @map("occurred_at") @db.Timestamptz
 
-  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  deliveries   DomainEventDelivery[]
+  organization     Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deliveries       DomainEventDelivery[]
   notificationLogs NotificationLog[]
 
   @@unique([id, organizationId])
@@ -480,7 +658,7 @@ model NotificationChannel {
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   logs         NotificationLog[]
 
   @@unique([organizationId, kind])
@@ -498,7 +676,7 @@ model NotificationLog {
   error          String?
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   channel      NotificationChannel @relation(fields: [channelId, organizationId], references: [id, organizationId], onDelete: Cascade)
   event        DomainEvent         @relation(fields: [eventId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
