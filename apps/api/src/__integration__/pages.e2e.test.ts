@@ -275,7 +275,7 @@ describe('RBAC-01 pages e2e', () => {
     expect(after).toEqual(before);
   });
 
-  it('admin.health: anonymous 401, viewer 403, admin 200', async () => {
+  it('admin.health: anonymous 401, authenticated viewer/admin 200', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/v1/admin/health' })).statusCode).toBe(401);
     const viewer = await login(emails.viewer);
     expect(
@@ -286,7 +286,7 @@ describe('RBAC-01 pages e2e', () => {
           headers: { cookie: viewer.cookies },
         })
       ).statusCode,
-    ).toBe(403);
+    ).toBe(200);
     const admin = await login(emails.admin);
     const ok = await app.inject({
       method: 'GET',

@@ -15,7 +15,7 @@ afterAll(async () => {
 });
 
 describe('GET /api/v1/admin/health', () => {
-  it('anonymous bị 401 vì health yêu cầu admin.health', async () => {
+  it('anonymous bị 401 vì health yêu cầu session hợp lệ', async () => {
     const res = await app
       .getHttpAdapter()
       .getInstance()
