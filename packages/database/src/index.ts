@@ -15,6 +15,12 @@ export type {
   EventConsumer,
   DeliveryStatus,
   ActorType,
+  MetaConnection,
+  MetaConnectionStatus,
+  FacebookPage,
+  FacebookPageStatus,
+  PageGrant,
+  PageGrantPermission,
 } from '@prisma/client';
 export { getBasePrisma, disconnectPrisma } from './client.js';
 export {

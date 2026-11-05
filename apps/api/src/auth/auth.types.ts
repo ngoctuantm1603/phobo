@@ -1,9 +1,11 @@
 import type { TenantContext } from '@phobo/shared';
-import type { Role } from '@phobo/permissions';
+import type { PageGrantPermission, Role } from '@phobo/permissions';
 
 export interface RequestActor {
   userId: string;
+  membershipId: string;
   role: Role;
+  pageGrants?: ReadonlyMap<string, ReadonlySet<PageGrantPermission>>;
 }
 
 export interface AuthenticatedSession {

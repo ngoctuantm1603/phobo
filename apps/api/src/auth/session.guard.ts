@@ -37,7 +37,11 @@ export class SessionGuard implements CanActivate {
     }
 
     request.tenantContext = tenantContext(session.organizationId, user.id, String(request.id));
-    request.actor = { userId: user.id, role: membership.role as Role };
+    request.actor = {
+      userId: user.id,
+      membershipId: membership.membershipId,
+      role: membership.role as Role,
+    };
     request.authSession = { id: session.id, userId: user.id, organizationId: session.organizationId };
 
     if (Date.now() - session.lastSeenAt.getTime() >= SESSION_TOUCH_INTERVAL_MS) {

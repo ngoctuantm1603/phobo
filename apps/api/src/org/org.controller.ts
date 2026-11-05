@@ -23,6 +23,7 @@ import { CSRF_COOKIE, SESSION_COOKIE } from '../auth/auth.constants.js';
 import { getConfig } from '../config.js';
 import { OrgService } from './org.service.js';
 import { SLUG_RE } from './org.utils.js';
+import { Authenticated, Can } from '../rbac/rbac.decorators.js';
 
 const roleSchema = z.enum(Roles);
 const brandSchema = z.object({
@@ -51,11 +52,13 @@ const acceptSchema = z.object({
 export class OrgController {
   constructor(@Inject(OrgService) private readonly org: OrgService) {}
 
+  @Authenticated()
   @Get('org')
   getOrganization(@CurrentTenant() ctx: TenantContext) {
     return this.org.getOrganization(ctx);
   }
 
+  @Can('org.manage')
   @Patch('org')
   updateOrganization(
     @Body() raw: unknown,
@@ -66,11 +69,13 @@ export class OrgController {
     return this.org.updateOrganization(ctx, actor, parse(orgPatchSchema, raw), requestMeta(req));
   }
 
+  @Can('org.manage')
   @Get('org/brands')
   listBrands(@CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
     return this.org.listBrands(ctx, actor);
   }
 
+  @Can('org.manage')
   @Get('org/brands/:id')
   getBrand(
     @Param('id') id: string,
@@ -80,6 +85,7 @@ export class OrgController {
     return this.org.getBrand(ctx, actor, id);
   }
 
+  @Can('org.manage')
   @Post('org/brands')
   createBrand(
     @Body() raw: unknown,
@@ -90,6 +96,7 @@ export class OrgController {
     return this.org.createBrand(ctx, actor, parse(brandSchema, raw), requestMeta(req));
   }
 
+  @Can('org.manage')
   @Patch('org/brands/:id')
   updateBrand(
     @Param('id') id: string,
@@ -101,6 +108,7 @@ export class OrgController {
     return this.org.updateBrand(ctx, actor, id, parse(brandPatchSchema, raw), requestMeta(req));
   }
 
+  @Can('org.manage')
   @Delete('org/brands/:id')
   deleteBrand(
     @Param('id') id: string,
@@ -111,6 +119,7 @@ export class OrgController {
     return this.org.deleteBrand(ctx, actor, id, requestMeta(req));
   }
 
+  @Can('org.manage')
   @Get('org/members')
   listMembers(
     @Query('cursor') cursor: string | undefined,
@@ -122,6 +131,7 @@ export class OrgController {
     return this.org.listMembers(ctx, actor, cursor, limit);
   }
 
+  @Can('member.disable')
   @Patch('org/members/:id')
   patchMember(
     @Param('id') id: string,
@@ -133,6 +143,7 @@ export class OrgController {
     return this.org.patchMember(ctx, actor, id, parse(memberPatchSchema, raw), requestMeta(req));
   }
 
+  @Can('member.invite')
   @Post('org/invitations')
   createInvitation(
     @Body() raw: unknown,
@@ -144,11 +155,13 @@ export class OrgController {
     return this.org.createInvitation(ctx, actor, input.email, input.role as Role, requestMeta(req));
   }
 
+  @Can('member.invite')
   @Get('org/invitations')
   listInvitations(@CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
     return this.org.listInvitations(ctx, actor);
   }
 
+  @Can('member.invite')
   @Delete('org/invitations/:id')
   revokeInvitation(
     @Param('id') id: string,
