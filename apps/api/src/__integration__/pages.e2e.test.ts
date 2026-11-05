@@ -2,9 +2,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '@phobo/auth';
 import { createSystemClient, disconnectPrisma } from '@phobo/database';
 import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
-import type { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
+import { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
+import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
 import { systemContext } from '@phobo/shared';
-import { createApp } from '../app.js';
+import { AppModule } from '../app.module.js';
+import { HttpExceptionFilter } from '../common/http-exception.filter.js';
 import { AuditService } from '../audit/audit.service.js';
 import { META_ADAPTER } from '../meta/meta.tokens.js';
 import { SecretsService } from '../secrets/secrets.service.js';
@@ -12,7 +17,8 @@ import { SecretsService } from '../secrets/secrets.service.js';
 const sys = createSystemClient(systemContext('pages-e2e-setup'));
 const stamp = Date.now();
 const password = 'RBAC-01-Test-Password!';
-let app: Awaited<ReturnType<typeof createApp>>;
+let app: NestFastifyApplication;
+let fake: FakeMetaAdapter;
 let orgA = '';
 let orgB = '';
 let page1 = '';
@@ -32,7 +38,16 @@ const emails = {
 };
 
 beforeAll(async () => {
-  app = await createApp();
+  fake = new FakeMetaAdapter();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(META_ADAPTER)
+    .useValue(fake)
+    .compile();
+  app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+  await app.register(cookie);
+  await app.register(multipart, { limits: { files: 1, fileSize: 1024 * 1024 * 1024 } });
+  app.setGlobalPrefix('api/v1');
+  app.useGlobalFilters(new HttpExceptionFilter());
   await app.init();
   const a = await sys.organization.create({ data: { name: 'RBAC A', slug: 'rbac-a-' + stamp } });
   const b = await sys.organization.create({ data: { name: 'RBAC B', slug: 'rbac-b-' + stamp } });
@@ -411,7 +426,6 @@ describe('RBAC-01 pages e2e', () => {
 
   it('PAGES-01 recheck đổi capability thì emit event; lần không đổi không emit thêm', async () => {
     const admin = await login(emails.admin);
-    const fake = app.get(META_ADAPTER) as FakeMetaAdapter;
     fake.addPage({
       id: providerPage1,
       name: 'E2E Page 1',
@@ -495,7 +509,6 @@ describe('RBAC-01 pages e2e', () => {
 
   it('recheck 190/PERMISSION đánh dấu reconnect đúng trạng thái và chỉ emit event một lần', async () => {
     const admin = await login(emails.admin);
-    const fake = app.get(META_ADAPTER) as FakeMetaAdapter;
     const page = await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } });
     const reconnectBefore = await sys.domainEvent.count({
       where: {
