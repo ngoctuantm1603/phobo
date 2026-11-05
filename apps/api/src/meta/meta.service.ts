@@ -300,7 +300,7 @@ export class MetaService {
   }
 
   async refreshCapabilities(ctx: TenantContext, connectionId: string) {
-    const connection = await this.connection(ctx, connectionId);
+    await this.connection(ctx, connectionId);
     const db = createTenantClient(ctx);
     const pages = await db.facebookPage.findMany({
       where: { metaConnectionId: connectionId, archivedAt: null },
