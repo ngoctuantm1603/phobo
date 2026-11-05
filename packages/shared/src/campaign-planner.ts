@@ -115,21 +115,24 @@ export function planCampaign(input: CampaignPlannerInput): CampaignPlanItem[] {
     let position = 0;
     for (const contentItemId of order) {
       let selected: Date | null = null;
+      const offset = deterministicJitter(input.campaignId, pageId, contentItemId, settings.jitterMinutes);
       while (position < validSlots.length) {
         const slot = validSlots[position++]!;
-        const key = pageId + ':' + localDayKey(slot, settings.timezone);
+        const jittered = new Date(slot.getTime() + offset * 60_000);
+        if (jittered > end || jittered < now) continue;
+        if (!allowedWeekday(jittered, settings.timezone, settings.schedule.daysOfWeek)) continue;
+        const key = pageId + ':' + localDayKey(jittered, settings.timezone);
         const count = pageDailyCounts.get(key) ?? 0;
         if (count >= maxPerDay) continue;
         pageDailyCounts.set(key, count + 1);
-        selected = slot;
+        selected = jittered;
         break;
       }
       if (!selected) break;
-      const offset = deterministicJitter(input.campaignId, pageId, contentItemId, settings.jitterMinutes);
       plans.push({
         pageId,
         contentItemId,
-        scheduledAtUtc: new Date(selected.getTime() + offset * 60_000).toISOString(),
+        scheduledAtUtc: selected.toISOString(),
       });
     }
   });

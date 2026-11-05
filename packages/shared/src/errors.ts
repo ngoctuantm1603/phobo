@@ -12,6 +12,8 @@ export const ErrorCodes = {
   META_PERMISSION: 'META_PERMISSION',
   STALE_VERSION: 'STALE_VERSION',
   SELF_APPROVAL: 'SELF_APPROVAL',
+  PLAN_CHANGED: 'PLAN_CHANGED',
+  IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
