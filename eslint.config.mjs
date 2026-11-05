@@ -1,0 +1,107 @@
+// Lint boundaries theo ARCHITECTURE-v0.2 §3 và API-BOUNDARIES-v0.2 §4.
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
+import globals from 'globals';
+
+const rawQuerySelector =
+  'MemberExpression[property.name=/^\\$?(queryRaw|executeRaw|queryRawUnsafe|executeRawUnsafe)$/]';
+
+const rawQueryRestriction = {
+  selector: rawQuerySelector,
+  message: 'Cấm $queryRaw/$executeRaw ngoài packages/database/src/tooling (ARCHITECTURE §1.5).',
+};
+const metaLiteralRestriction = {
+  selector: 'Literal[value=/facebook\\.com|fbcdn\\.net/]',
+  message: 'Mọi call Meta phải qua packages/meta-adapter (ARCHITECTURE §1.2).',
+};
+
+const prismaClientRestriction = {
+  paths: [
+    {
+      name: '@prisma/client',
+      message: 'Chỉ packages/database được import @prisma/client (ARCHITECTURE §3).',
+    },
+  ],
+  patterns: [
+    {
+      group: ['@prisma/client/*', '**/node_modules/.prisma/*'],
+      message: 'Chỉ packages/database được import Prisma client.',
+    },
+  ],
+};
+
+export default tseslint.config(
+  {
+    ignores: ['**/dist/**', '**/node_modules/**', '**/.turbo/**', '**/coverage/**', 'pnpm-lock.yaml'],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    languageOptions: {
+      globals: { ...globals.node, ...globals.es2022 },
+      // NestJS DI cần import giá trị cho decorator metadata; báo cho rule consistent-type-imports biết.
+      parserOptions: { emitDecoratorMetadata: true, experimentalDecorators: true },
+    },
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      '@typescript-eslint/consistent-type-imports': 'error',
+    },
+  },
+  // Chỉ packages/database được import Prisma client.
+  {
+    files: ['apps/**/*.{ts,tsx}', 'packages/!(database)/**/*.{ts,tsx}'],
+    rules: { 'no-restricted-imports': ['error', prismaClientRestriction] },
+  },
+  // no-restricted-syntax: ESLint thay cả config khi block sau cùng rule, nên 3 block dưới KHÔNG được chồng file.
+  // (a) Mặc định: cấm raw query (ARCHITECTURE §1.5) và cấm literal facebook.com (§1.2).
+  {
+    files: ['**/*.{ts,tsx}'],
+    ignores: ['packages/database/src/tooling/**', 'packages/meta-adapter/**'],
+    rules: { 'no-restricted-syntax': ['error', rawQueryRestriction, metaLiteralRestriction] },
+  },
+  // (b) tooling của database: được raw query, vẫn cấm facebook.com.
+  {
+    files: ['packages/database/src/tooling/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', metaLiteralRestriction] },
+  },
+  // (c) meta-adapter: được facebook.com, vẫn cấm raw query.
+  {
+    files: ['packages/meta-adapter/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', rawQueryRestriction] },
+  },
+  // web không được chạm database / meta-adapter / storage.
+  {
+    files: ['apps/web/**/*.{ts,tsx}'],
+    languageOptions: { globals: { ...globals.browser } },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          ...prismaClientRestriction,
+          paths: [
+            ...prismaClientRestriction.paths,
+            { name: '@phobo/database', message: 'apps/web chỉ gọi /api/v1 (API-BOUNDARIES §4).' },
+            { name: '@phobo/meta-adapter', message: 'apps/web không được gọi Meta (API-BOUNDARIES §4).' },
+            { name: '@phobo/storage', message: 'apps/web không truy cập storage trực tiếp.' },
+          ],
+        },
+      ],
+    },
+  },
+  // meta-adapter / storage không được phụ thuộc database.
+  {
+    files: ['packages/meta-adapter/**/*.ts', 'packages/storage/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          ...prismaClientRestriction,
+          paths: [
+            ...prismaClientRestriction.paths,
+            { name: '@phobo/database', message: 'Package này không được import database (ARCHITECTURE §3).' },
+          ],
+        },
+      ],
+    },
+  },
+);

@@ -1,0 +1,44 @@
+{
+  "name": "phobo",
+  "private": true,
+  "version": "0.0.1",
+  "description": "TDH Pho Bo Manager - Core Web",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "eslint . && pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "vitest run && pnpm -r --if-present test",
+    "test:integration": "pnpm -r --if-present test:integration",
+    "build": "pnpm -r --if-present build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "pnpm --filter @phobo/database generate",
+    "db:migrate": "pnpm --filter @phobo/database migrate:deploy",
+    "db:seed": "pnpm --filter @phobo/database seed",
+    "dev:api": "pnpm --filter @phobo/api dev",
+    "dev:worker": "pnpm --filter @phobo/worker dev",
+    "dev:web": "pnpm --filter @phobo/web dev"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "prisma",
+      "esbuild"
+    ]
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^24.0.0",
+    "dotenv-cli": "^8.0.0",
+    "eslint": "^9.17.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.0",
+    "vitest": "^3.0.0"
+  }
+}

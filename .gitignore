@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+*.log
+.env
+.env.*
+!.env.example
+infra/data/
+/var/
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+packages/database/src/generated/
