@@ -92,3 +92,17 @@ export { CampaignRepository } from './campaign.repository.js';
 export type { CampaignDetail, CreateCampaignInput, UpdateCampaignInput } from './campaign.repository.js';
 export { CampaignGenerationRepository } from './campaign-generation.repository.js';
 export type { CreateCampaignGenerationInput } from './campaign-generation.repository.js';
+export {
+  PageMetricSnapshotRepository,
+  PageMetricSnapshotSystemRepository,
+} from './page-metric-snapshot.repository.js';
+export type {
+  UpsertPageMetricSnapshotInput,
+  SystemUpsertPageMetricSnapshotInput,
+} from './page-metric-snapshot.repository.js';
+export { InsightSyncRunRepository } from './insight-sync-run.repository.js';
+export type {
+  CreateInsightSyncRunInput,
+  FinishInsightSyncRunInput,
+  InsightSyncRunListQuery,
+} from './insight-sync-run.repository.js';
