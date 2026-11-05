@@ -12,7 +12,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { AppError, ErrorCodes, campaignSettingsSchema, type TenantContext } from '@phobo/shared';
+import { AppError, ErrorCodes, type TenantContext } from '@phobo/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { CurrentActor, CurrentTenant } from '../auth/auth.decorators.js';
@@ -22,13 +22,14 @@ import { CampaignsService } from './campaigns.service.js';
 
 const uuid = z.string().uuid();
 const iso = z.string().datetime({ offset: true });
+const rawSettings = z.custom<unknown>((value) => value !== undefined, { message: 'settings bắt buộc' });
 const campaignCreate = z
   .object({
     name: z.string().trim().min(1).max(500),
     brand_id: uuid.nullable().optional(),
     starts_at: iso.optional(),
     ends_at: iso.nullable().optional(),
-    settings: campaignSettingsSchema,
+    settings: rawSettings,
   })
   .strict();
 const campaignPatch = campaignCreate.partial().strict();

@@ -341,6 +341,39 @@ describe('CAMPAIGN-01 API integration', () => {
       }),
     ).toBe(1);
   });
+
+  it('defaults omitted campaign timezone from organization and rejects an invalid explicit timezone', async () => {
+    const owner = await login(ownerEmail, orgSlugA);
+    await sys.organization.update({ where: { id: orgA }, data: { timezone: 'Asia/Tokyo' } });
+    try {
+      const withoutTimezone = {
+        schedule: settings.schedule,
+        distribution: settings.distribution,
+        jitterMinutes: settings.jitterMinutes,
+      };
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/campaigns',
+        headers: authHeaders(owner),
+        payload: { name: 'Organization timezone campaign', settings: withoutTimezone },
+      });
+      expect(created.statusCode).toBe(201);
+      expect(created.json<{ data: { settings: { timezone: string } } }>().data.settings.timezone).toBe(
+        'Asia/Tokyo',
+      );
+
+      const invalid = await app.inject({
+        method: 'POST',
+        url: '/api/v1/campaigns',
+        headers: authHeaders(owner),
+        payload: { name: 'Invalid timezone campaign', settings: { ...settings, timezone: 'Mars/Olympus' } },
+      });
+      expect(invalid.statusCode).toBe(422);
+      expect(invalid.json<{ error: { code: string } }>().error.code).toBe('VALIDATION');
+    } finally {
+      await sys.organization.update({ where: { id: orgA }, data: { timezone: 'Asia/Ho_Chi_Minh' } });
+    }
+  });
 });
 
 interface PreviewResponse {

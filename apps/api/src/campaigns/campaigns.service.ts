@@ -8,6 +8,7 @@ import {
   ContentVariantRepository,
   DomainEventRepository,
   FacebookPageRepository,
+  OrganizationRepository,
   PageGrantRepository,
   PublicationRepository,
   withTenantTx,
@@ -24,7 +25,9 @@ import {
   planCampaign,
   publicationFingerprint,
   type CampaignResolvedPlanItem,
+  type CampaignSettings,
   type TenantContext,
+  systemContext,
 } from '@phobo/shared';
 import type { FastifyRequest } from 'fastify';
 import type { RequestActor } from '../auth/auth.types.js';
@@ -99,10 +102,10 @@ export class CampaignsService {
   async create(
     ctx: TenantContext,
     actor: RequestActor,
-    input: CampaignMutation & { name: string; settings: unknown },
+    input: CampaignMutation & { name: string; settings?: unknown },
     req: FastifyRequest,
   ) {
-    const settings = campaignSettingsSchema.parse(input.settings);
+    const settings = await this.parseSettings(ctx, input.settings);
     const startsAt = new Date(input.starts_at ?? settings.schedule.startAt);
     const endsAt =
       input.ends_at === undefined
@@ -144,7 +147,8 @@ export class CampaignsService {
       if (input.brand_id && !(await new BrandRepository(ctx, tx).findById(input.brand_id))) {
         throw notFound('Không tìm thấy brand');
       }
-      const settings = input.settings ? campaignSettingsSchema.parse(input.settings) : undefined;
+      const settings =
+        input.settings !== undefined ? await this.parseSettings(ctx, input.settings) : undefined;
       const row = await repo.update(id, {
         name: input.name,
         brandId: input.brand_id,
@@ -645,6 +649,30 @@ export class CampaignsService {
       seedComments: item.currentVersion.seedComments,
       variantId: variant?.id ?? null,
     };
+  }
+
+  private async parseSettings(ctx: TenantContext, raw: unknown): Promise<CampaignSettings> {
+    let candidate = raw;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const object = raw as Record<string, unknown>;
+      if (object.timezone === undefined) {
+        const organization = await new OrganizationRepository(
+          systemContext('campaign-settings-timezone'),
+        ).findById(ctx.organizationId);
+        if (!organization) throw notFound('Không tìm thấy organization');
+        candidate = { ...object, timezone: organization.timezone };
+      }
+    }
+    const parsed = campaignSettingsSchema.safeParse(candidate);
+    if (!parsed.success) {
+      throw new AppError(ErrorCodes.VALIDATION, 'Campaign settings không hợp lệ', 422, {
+        fields: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+    return parsed.data;
   }
 }
 
