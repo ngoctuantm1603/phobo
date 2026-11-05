@@ -46,6 +46,12 @@ export class NotificationLogSystemRepository extends SystemRepository {
     });
   }
 
+  findByDedup(channelId: string, dedupKey: string): Promise<NotificationLog | null> {
+    return this.db.notificationLog.findUnique({
+      where: { channelId_dedupKey: { channelId, dedupKey } },
+    });
+  }
+
   deleteOlderThan(before: Date): Promise<number> {
     return this.db.notificationLog.deleteMany({ where: { createdAt: { lt: before } } }).then((r) => r.count);
   }
