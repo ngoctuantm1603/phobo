@@ -64,7 +64,10 @@ describe('MEDIA-01 MediaAssetRepository', () => {
       model: 'MediaAsset',
       seed: (org) => mediaFor(org),
       readAll: async (org) => (await new MediaAssetRepository(tenantCtx(org)).list()).data,
-      mutate: (org, row) => tenantDb(org).mediaAsset.deleteMany({ where: { id: row.id } }).then((r) => r.count),
+      mutate: (org, row) =>
+        tenantDb(org)
+          .mediaAsset.deleteMany({ where: { id: row.id } })
+          .then((r) => r.count),
       createFor: async (org, target) =>
         tenantDb(org).mediaAsset.create({
           data: {
@@ -100,7 +103,9 @@ describe('MEDIA-01 MediaAssetRepository', () => {
   it('system claimProcessing chỉ lấy processing chưa xóa', async () => {
     const processing = await mediaFor(B);
     const ready = await mediaFor(B, 'ready');
-    const claimed = await new MediaAssetSystemRepository(systemContext('media-processor')).claimProcessing(100);
+    const claimed = await new MediaAssetSystemRepository(systemContext('media-processor')).claimProcessing(
+      100,
+    );
     expect(claimed.some((row) => row.id === processing.id)).toBe(true);
     expect(claimed.some((row) => row.id === ready.id)).toBe(false);
     expect(await sys.mediaAsset.findUnique({ where: { id: processing.id } })).not.toBeNull();

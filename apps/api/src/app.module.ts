@@ -9,6 +9,15 @@ import { RbacModule } from './rbac/rbac.module.js';
 import { SecretsModule } from './secrets/secrets.module.js';
 
 @Module({
-  imports: [SecretsModule, AuditModule, AuthModule, RbacModule, OrgModule, PagesModule, MediaModule, AdminModule],
+  imports: [
+    SecretsModule,
+    AuditModule,
+    AuthModule,
+    RbacModule,
+    OrgModule,
+    PagesModule,
+    MediaModule,
+    AdminModule,
+  ],
 })
 export class AppModule {}
