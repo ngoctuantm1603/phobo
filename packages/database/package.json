@@ -30,6 +30,7 @@
     "migrate:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
     "migrate:reset": "dotenv -e ../../.env -- prisma migrate reset --force",
     "seed": "dotenv -e ../../.env -- tsx --conditions=development src/seed.ts",
+    "rotate-secrets": "dotenv -e ../../.env -- tsx --conditions=development src/tooling/rotate-secrets.ts",
     "test": "vitest run --config vitest.config.ts",
     "test:integration": "dotenv -e ../../.env -- vitest run --config vitest.integration.config.ts"
   },
