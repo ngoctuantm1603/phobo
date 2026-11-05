@@ -25,6 +25,13 @@ export const AUDIT_ACTIONS = {
     targetType: 'facebook_page',
     keys: ['pageId', 'providerPageId', 'count', 'providerPageIds'],
   },
+  'page.update': { targetType: 'facebook_page', keys: ['pageId', 'changedKeys'] },
+  'page.group.update': { targetType: 'page_group', keys: ['groupId', 'action', 'count'] },
+  'page.tag.update': { targetType: 'page_tag', keys: ['pageId', 'tagId', 'action', 'count'] },
+  'page.capability_recheck': {
+    targetType: 'facebook_page',
+    keys: ['pageId', 'changed', 'before', 'after'],
+  },
   'media.upload': { targetType: 'media_asset', keys: ['mediaId', 'kind', 'sizeBytes', 'sha256'] },
   'media.delete': { targetType: 'media_asset', keys: ['mediaId'] },
   'content.submit': { targetType: 'content', keys: ['contentId', 'pageId'] },

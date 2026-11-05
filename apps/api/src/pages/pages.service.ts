@@ -16,6 +16,10 @@ export interface PageListQuery {
   cursor?: string;
   limit?: number;
   status?: FacebookPageStatus;
+  groupId?: string;
+  tagId?: string;
+  brandId?: string;
+  q?: string;
 }
 
 export interface ReplaceGrantInput {
@@ -42,14 +46,26 @@ export class PagesService {
         .map(([pageId]) => pageId);
       if (ids.length === 0) return { data: [], next_cursor: null };
     }
-    const page = await new FacebookPageRepository(ctx).list({ ...query, ids });
-    return { data: page.data.map(toPageDto), next_cursor: page.nextCursor };
+    const repo = new FacebookPageRepository(ctx);
+    const page = await repo.list({ ...query, ids });
+    return { data: await enrichPages(repo, page.data), next_cursor: page.nextCursor };
   }
 
-  async get(ctx: TenantContext, id: string) {
+  async get(ctx: TenantContext, id: string, actor?: RequestActor) {
     const row = await new FacebookPageRepository(ctx).findById(id);
     if (!row) throw notFound('Không tìm thấy Page');
-    return toPageDto(row);
+    const [result] = await enrichPages(new FacebookPageRepository(ctx), [row]);
+    if (!actor) return result;
+    actor.pageGrants ??= await new PageGrantRepository(ctx).mapForUser(actor.userId);
+    return { ...result, my_grants: [...(actor.pageGrants.get(id) ?? [])] };
+  }
+
+  async allowedIds(ctx: TenantContext, actor: RequestActor): Promise<string[] | undefined> {
+    if (hasFullPageList(actor.role)) return undefined;
+    actor.pageGrants ??= await new PageGrantRepository(ctx).mapForUser(actor.userId);
+    return [...actor.pageGrants.entries()]
+      .filter(([, permissions]) => permissions.has('view'))
+      .map(([pageId]) => pageId);
   }
 
   async listGrants(ctx: TenantContext, id: string) {
@@ -110,6 +126,22 @@ export class PagesService {
 
 function hasFullPageList(role: Role): boolean {
   return role === 'owner' || role === 'admin' || role === 'manager';
+}
+
+export async function enrichPages(
+  repo: FacebookPageRepository,
+  rows: NonNullable<Awaited<ReturnType<FacebookPageRepository['findById']>>>[],
+) {
+  const [relations, brands] = await Promise.all([
+    repo.groupsTagsForPages(rows.map((row) => row.id)),
+    repo.findBrandsForPages(rows),
+  ]);
+  return rows.map((row) => ({
+    ...toPageDto(row),
+    groups: relations.groups.get(row.id) ?? [],
+    tags: relations.tags.get(row.id) ?? [],
+    brand: row.brandId ? (brands.get(row.brandId) ?? null) : null,
+  }));
 }
 
 function toPageDto(row: Awaited<ReturnType<FacebookPageRepository['findById']>> & object) {
