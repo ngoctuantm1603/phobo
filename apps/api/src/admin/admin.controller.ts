@@ -49,6 +49,12 @@ export class AdminController {
     return this.admin.listOutbox(query.status ?? 'pending', query.limit ?? 50);
   }
 
+  @Can('admin.health')
+  @Get('queues')
+  listQueues() {
+    return this.admin.listQueues();
+  }
+
   @Can('admin.flags')
   @Get('flags')
   listFlags(@CurrentTenant() ctx: TenantContext) {

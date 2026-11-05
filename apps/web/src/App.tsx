@@ -1611,10 +1611,20 @@ interface AdminFlagRow {
   globalPayload: unknown;
 }
 
+interface AdminQueueRow {
+  name: string;
+  waiting: number | null;
+  active: number | null;
+  failed: number | null;
+  delayed: number | null;
+}
+
 function AdminScreen() {
   const [health, setHealth] = useState<Health | null>(null);
   const [outbox, setOutbox] = useState<AdminOutboxRow[]>([]);
   const [flags, setFlags] = useState<AdminFlagRow[]>([]);
+  const [queues, setQueues] = useState<AdminQueueRow[]>([]);
+  const [queueOutbox, setQueueOutbox] = useState<{ pending: number; stale: number } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1623,12 +1633,13 @@ function AdminScreen() {
 
   async function loadAdmin() {
     setMessage(null);
-    const [healthRes, outboxRes, flagsRes] = await Promise.all([
+    const [healthRes, outboxRes, flagsRes, queuesRes] = await Promise.all([
       fetch('/api/v1/admin/health', { credentials: 'include' }),
       fetch('/api/v1/admin/outbox?status=pending&limit=50', { credentials: 'include' }),
       fetch('/api/v1/admin/flags', { credentials: 'include' }),
+      fetch('/api/v1/admin/queues', { credentials: 'include' }),
     ]);
-    if (!healthRes.ok || !outboxRes.ok || !flagsRes.ok) {
+    if (!healthRes.ok || !outboxRes.ok || !flagsRes.ok || !queuesRes.ok) {
       setMessage(
         healthRes.status === 401
           ? 'Cần đăng nhập trước khi mở /admin.'
@@ -1640,6 +1651,12 @@ function AdminScreen() {
     setHealth((await healthRes.json()) as Health);
     setOutbox(((await outboxRes.json()) as { data: AdminOutboxRow[] }).data);
     setFlags(((await flagsRes.json()) as { data: AdminFlagRow[] }).data);
+    const queueBody = (await queuesRes.json()) as {
+      data: AdminQueueRow[];
+      outbox: { pending: number; stale: number };
+    };
+    setQueues(queueBody.data);
+    setQueueOutbox(queueBody.outbox);
   }
 
   async function toggleFlag(flag: AdminFlagRow, scope: 'organization' | 'global') {
@@ -1721,6 +1738,36 @@ function AdminScreen() {
             </section>
           </>
         )}
+        <section className="mt-6 rounded-lg border bg-white p-4 overflow-auto">
+          <h2 className="font-medium">Queues</h2>
+          {queueOutbox && (
+            <p className="mt-1 text-xs text-slate-500">
+              DB outbox: {queueOutbox.pending} pending · {queueOutbox.stale} stale
+            </p>
+          )}
+          <table className="mt-3 min-w-full text-sm">
+            <thead>
+              <tr className="text-left">
+                <th className="p-2">Queue</th>
+                <th>Waiting</th>
+                <th>Active</th>
+                <th>Failed</th>
+                <th>Delayed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {queues.map((queue) => (
+                <tr key={queue.name} className="border-t">
+                  <td className="p-2 font-mono">{queue.name}</td>
+                  <td>{queue.waiting ?? 'N/A'}</td>
+                  <td>{queue.active ?? 'N/A'}</td>
+                  <td>{queue.failed ?? 'N/A'}</td>
+                  <td>{queue.delayed ?? 'N/A'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
         <section className="mt-6 rounded-lg border bg-white p-4 overflow-auto">
           <h2 className="font-medium">Pending outbox</h2>
           <table className="mt-3 min-w-full text-sm">

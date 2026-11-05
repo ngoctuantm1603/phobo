@@ -8,12 +8,15 @@
     "start": "node dist/main.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "dotenv -e ../../.env -- vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@phobo/database": "workspace:*",
+    "@phobo/meta-adapter": "workspace:*",
     "@phobo/shared": "workspace:*",
     "@phobo/storage": "workspace:*",
+    "bullmq": "^6.7.0",
     "ioredis": "^5.4.2",
     "pino": "^9.6.0"
   },

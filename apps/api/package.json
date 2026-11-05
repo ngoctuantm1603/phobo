@@ -23,6 +23,7 @@
     "@phobo/permissions": "workspace:*",
     "@phobo/shared": "workspace:*",
     "@phobo/storage": "workspace:*",
+    "bullmq": "^6.7.0",
     "fastify": "^5.2.0",
     "file-type": "22.3.0",
     "ioredis": "^5.4.2",

@@ -2,6 +2,7 @@ import type { DomainEvent, DomainEventDelivery, EventConsumer, Prisma } from '@p
 import { createHash } from 'node:crypto';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 import { claimDeliveries } from '../tooling/claim.js';
+import { withAppendOnlyBypass } from '../tooling/append-only-bypass.js';
 
 /** Worker đã mất lease (delivery được claim lại với attempts mới) — không được ghi kết quả. */
 export class StaleDeliveryClaimError extends Error {
@@ -170,6 +171,23 @@ export class DomainEventSystemRepository extends SystemRepository {
 
   findEvent(id: string): Promise<DomainEvent | null> {
     return this.db.domainEvent.findUnique({ where: { id } });
+  }
+
+  async cleanupRetention(now = new Date()): Promise<{ deliveries: number; events: number }> {
+    const doneBefore = new Date(now.getTime() - 30 * 24 * 60 * 60_000);
+    const eventsBefore = new Date(now.getTime() - 90 * 24 * 60 * 60_000);
+    return withAppendOnlyBypass(this.ctx, async (tx) => {
+      const deliveries = await tx.domainEventDelivery.deleteMany({
+        where: { status: 'done', processedAt: { lt: doneBefore } },
+      });
+      const events = await tx.domainEvent.deleteMany({
+        where: {
+          occurredAt: { lt: eventsBefore },
+          deliveries: { none: { status: 'pending' } },
+        },
+      });
+      return { deliveries: deliveries.count, events: events.count };
+    });
   }
 }
 

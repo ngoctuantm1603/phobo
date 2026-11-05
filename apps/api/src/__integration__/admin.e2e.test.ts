@@ -115,7 +115,7 @@ describe('OPS-01 admin endpoints', () => {
     expect(pendingText).toContain(`ops-pending-${stamp}`);
     expect(pendingText).not.toContain('must-not-leak');
     const pendingRows = pending.json<{ data: Array<{ lastError: string | null }> }>().data;
-    expect(pendingRows.find((row) => row.lastError)?.lastError).toHaveLength(200);
+    expect(pendingRows.find((row) => row.lastError)?.lastError).toBe('<b64***>');
 
     const stale = await app.inject({
       method: 'GET',
@@ -125,6 +125,38 @@ describe('OPS-01 admin endpoints', () => {
     expect(stale.statusCode).toBe(200);
     expect(stale.body).toContain(`ops-stale-${stamp}`);
     expect(stale.body).not.toContain('must-not-leak-stale');
+  });
+
+  it('queues chỉ Owner/Admin và trả đủ queue + outbox counters', async () => {
+    const viewer = await login(emails.viewer);
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/queues',
+      headers: { cookie: viewer.cookies },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const admin = await login(emails.admin);
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/queues',
+      headers: { cookie: admin.cookies },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json<{
+      data: Array<{ name: string }>;
+      outbox: { pending: number; stale: number };
+    }>();
+    expect(body.data.map((row) => row.name)).toEqual([
+      'publish',
+      'reconcile',
+      'insights_sync',
+      'media_process',
+      'notify',
+      'maintenance',
+    ]);
+    expect(body.outbox.pending).toBeGreaterThanOrEqual(1);
+    expect(body.outbox.stale).toBeGreaterThanOrEqual(1);
   });
 
   it('flags: defaults registry, Admin không set global, Owner set global + audit', async () => {

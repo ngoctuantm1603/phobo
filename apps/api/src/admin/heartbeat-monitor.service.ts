@@ -8,6 +8,7 @@ import { APP_VERSION, getConfig } from '../config.js';
 
 export const HEARTBEAT_KEY_PREFIX = 'phobo:worker:heartbeat:';
 export const HEARTBEAT_LAST_SEEN_HASH = 'phobo:monitor:worker:last-seen';
+export const HEARTBEAT_PRUNE_MS = 30 * 24 * 60 * 60_000;
 export const HEARTBEAT_STATE_KEY = 'phobo:monitor:heartbeat:state';
 export const HEARTBEAT_MISSED_DEDUP_KEY = 'phobo:alert:heartbeat_missed';
 export const HEARTBEAT_RESTORED_DEDUP_KEY = 'phobo:alert:heartbeat_restored';
@@ -107,6 +108,10 @@ export class HeartbeatMonitorService implements OnModuleInit, OnModuleDestroy {
       }
       const seenMs = Date.parse(heartbeat.at);
       const ageMs = Math.max(0, now.getTime() - seenMs);
+      if (ageMs > HEARTBEAT_PRUNE_MS) {
+        invalidIds.push(workerId);
+        continue;
+      }
       instances.push({
         workerId,
         lastSeenAt: new Date(seenMs).toISOString(),

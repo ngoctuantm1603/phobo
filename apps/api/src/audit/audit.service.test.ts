@@ -109,7 +109,7 @@ describe('AuditService actor/context rules', () => {
     ).rejects.toThrow(/UUID/);
   });
 
-  it('SystemContext luôn ghi actorType system', async () => {
+  it('SystemContext có actorUserId ghi actorType user', async () => {
     const append = vi.spyOn(AuditLogSystemRepository.prototype, 'append').mockResolvedValue({} as never);
     try {
       const organizationId = '019a0000-0000-7000-8000-000000000001';
@@ -118,7 +118,7 @@ describe('AuditService actor/context rules', () => {
         actorUserId: '019a0000-0000-7000-8000-000000000002',
         payload: { key: 'x', enabled: true },
       });
-      expect(append).toHaveBeenCalledWith(organizationId, expect.objectContaining({ actorType: 'system' }));
+      expect(append).toHaveBeenCalledWith(organizationId, expect.objectContaining({ actorType: 'user' }));
     } finally {
       append.mockRestore();
     }

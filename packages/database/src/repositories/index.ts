@@ -26,7 +26,7 @@ export type { CreateInvitationInput } from './invitation.repository.js';
 export { AuditLogRepository, AuditLogSystemRepository } from './audit-log.repository.js';
 export type { AppendAuditInput, AuditListQuery } from './audit-log.repository.js';
 export { JobOutboxRepository, JobOutboxSystemRepository } from './job-outbox.repository.js';
-export type { AdminOutboxRow, EnqueueInput } from './job-outbox.repository.js';
+export type { AdminOutboxRow, EnqueueInput, OrphanMediaRow } from './job-outbox.repository.js';
 export {
   DomainEventRepository,
   DomainEventSystemRepository,

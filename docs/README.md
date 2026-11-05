@@ -66,3 +66,11 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - Mọi Graph call đi qua adapter; token đặt trong `Authorization: Bearer`, telemetry chỉ log operation/page/status/latency/usage, không log URL/body/token.
 - Upload ảnh nhận bytes qua `MetaAdapterOptions.loadMedia(storageKey)` để package adapter không phụ thuộc `packages/storage`; PUBLISH-01 chịu trách nhiệm kiểm tra SHA-256 trước khi gọi adapter.
 - Test/integration không gọi Meta thật: `import { FakeMetaAdapter } from '@phobo/meta-adapter/testing'`; fake hỗ trợ page in-memory, cursor, `failNext(op, kind)` và `callCount(op)`.
+
+## Viết processor (OUTBOX-01)
+
+- Dang ky handler bang registerProcessor(kind, handler) trong worker bootstrap. Handler nhan OutboxJob va ProcessorContext.
+- Job co the chay lai sau crash: handler bat buoc doc trang thai aggregate hien tai truoc khi side effect va no-op neu trang thai da hoan tat.
+- Framework khong tu retry (attempts=1). Nghiep vu muon retry phai ghi outbox moi theo state machine/generation cua ticket nghiep vu.
+- Secret chi reveal qua ctx.secrets; Meta chi goi qua ctx.adapter; media qua ctx.storage. Khong log payload/token.
+- Dispatcher claim DB truoc, add BullMQ bang jobId kind:aggregateId:generation, roi ack DB. Watchdog tha claim qua stale window; removeOnComplete.age phai lon hon stale window de Redis con nho jobId khi re-dispatch.
