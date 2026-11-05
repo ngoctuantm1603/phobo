@@ -78,6 +78,6 @@ export class LocalDiskStorage implements StorageAdapter {
   }
 }
 
-export function createStorage(env: Pick<NodeJS.ProcessEnv, 'MEDIA_PATH'> = process.env): StorageAdapter {
+export function createStorage(env: { MEDIA_PATH?: string } = process.env): StorageAdapter {
   return new LocalDiskStorage(env.MEDIA_PATH?.trim() || '/var/phobo/media');
 }

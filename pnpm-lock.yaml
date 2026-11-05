@@ -57,6 +57,9 @@ importers:
       '@fastify/cookie':
         specifier: ^11.0.1
         version: 11.1.5
+      '@fastify/multipart':
+        specifier: 10.1.7
+        version: 10.1.7
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.2.8(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -78,9 +81,15 @@ importers:
       '@phobo/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@phobo/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       fastify:
         specifier: 5.11.3
         version: 5.11.3
+      file-type:
+        specifier: 22.3.0
+        version: 22.3.0
       ioredis:
         specifier: ^5.4.2
         version: 5.11.1
@@ -93,6 +102,9 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.2
+      sharp:
+        specifier: 0.35.5
+        version: 0.35.5(@types/node@24.19.2)
       zod:
         specifier: ^3.24.1
         version: 3.25.76
