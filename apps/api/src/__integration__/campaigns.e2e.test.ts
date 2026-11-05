@@ -363,7 +363,9 @@ describe('CAMPAIGN-01 API integration', () => {
     const owner = await login(ownerEmail, orgSlugA);
     const campaignId = await createCampaignRow('Progress campaign', ownerId, [page1], [content1], {
       ...settings,
-      schedule: { ...settings.schedule, slots: ['09:00'] },
+      // A previous test generated the same Page/Content at 09:00; progress needs
+      // a distinct slot, otherwise duplicate suppression correctly skips it.
+      schedule: { ...settings.schedule, slots: ['10:00'] },
     });
     const previewResponse = await preview(owner, campaignId);
     const planned = previewResponse.json<PreviewResponse>();
