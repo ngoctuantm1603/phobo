@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import {
   generateCsrfToken,
@@ -8,8 +8,6 @@ import {
   verifyPassword,
 } from '@phobo/auth';
 import {
-  AuditLogRepository,
-  AuditLogSystemRepository,
   BrandRepository,
   InvitationRepository,
   InvitationSystemRepository,
@@ -20,12 +18,12 @@ import {
   UserRepository,
   withSystemTx,
   withTenantTx,
-  type AppendAuditInput,
   type SystemTx,
 } from '@phobo/database';
 import type { Role } from '@phobo/permissions';
 import { AppError, ErrorCodes, systemContext, tenantContext, type TenantContext } from '@phobo/shared';
 import { getConfig } from '../config.js';
+import { AuditService } from '../audit/audit.service.js';
 import type { AuthCookies, RequestMeta } from '../auth/auth.service.js';
 import type { RequestActor } from '../auth/auth.types.js';
 import { conflict, isUniqueError, maskEmail, notFound, requireAction } from './org.utils.js';
@@ -43,7 +41,7 @@ export interface MemberPatch {
 
 @Injectable()
 export class OrgService {
-  constructor() {}
+  constructor(@Inject(AuditService) private readonly audit: AuditService) {}
 
   async getOrganization(ctx: TenantContext) {
     const row = await new OrganizationRepository(systemContext('org-get', ctx.requestId)).findById(
@@ -61,21 +59,20 @@ export class OrgService {
   ) {
     requireAction(actor.role, 'org.manage');
     const changedKeys = Object.keys(patch);
-    return withSystemTx(systemContext('org-update', meta.requestId), async (tx) => {
-      const repo = new OrganizationRepository(systemContext('org-update', meta.requestId), tx);
+    const sys = systemContext('org-update', meta.requestId);
+    return withSystemTx(sys, async (tx) => {
+      const repo = new OrganizationRepository(sys, tx);
       const row = await repo.update(ctx.organizationId, patch);
-      await new AuditLogSystemRepository(systemContext('org-update-audit', meta.requestId), tx).append(
-        ctx.organizationId,
+      await this.audit.record(
+        ctx,
+        'org.update',
         {
           actorUserId: actor.userId,
-          actorType: 'user',
-          action: 'org.update',
-          targetType: 'organization',
           targetId: ctx.organizationId,
           payload: { changedKeys },
-          ip: meta.ip,
-          userAgent: meta.userAgent,
         },
+        meta,
+        tx,
       );
       return row;
     });
@@ -98,8 +95,12 @@ export class OrgService {
     try {
       return await withTenantTx(ctx, async (tx) => {
         const row = await new BrandRepository(ctx, tx).create(input);
-        await new AuditLogRepository(ctx, tx).append(
-          auditInput(actor, 'brand.create', 'brand', row.id, { slug: row.slug }, meta),
+        await this.audit.record(
+          ctx,
+          'brand.create',
+          { actorUserId: actor.userId, targetId: row.id, payload: { slug: row.slug } },
+          meta,
+          tx,
         );
         return row;
       });
@@ -124,8 +125,12 @@ export class OrgService {
         if (!before) throw notFound('Không tìm thấy brand');
         const row = await repo.update(id, input);
         if (!row) throw notFound('Không tìm thấy brand');
-        await new AuditLogRepository(ctx, tx).append(
-          auditInput(actor, 'brand.update', 'brand', id, { changedKeys: Object.keys(input) }, meta),
+        await this.audit.record(
+          ctx,
+          'brand.update',
+          { actorUserId: actor.userId, targetId: id, payload: { changedKeys: Object.keys(input) } },
+          meta,
+          tx,
         );
         return row;
       });
@@ -141,7 +146,7 @@ export class OrgService {
       const repo = new BrandRepository(ctx, tx);
       if (!(await repo.findById(id))) throw notFound('Không tìm thấy brand');
       await repo.delete(id);
-      await new AuditLogRepository(ctx, tx).append(auditInput(actor, 'brand.delete', 'brand', id, {}, meta));
+      await this.audit.record(ctx, 'brand.delete', { actorUserId: actor.userId, targetId: id }, meta, tx);
       return { deleted: true };
     });
   }
@@ -181,28 +186,40 @@ export class OrgService {
         throw conflict('Organization phải còn ít nhất một Owner', 'LAST_OWNER');
 
       let row = target;
-      const audit = new AuditLogRepository(ctx, tx);
       if (patch.role && patch.role !== target.role) {
         row = await repo.updateRole(id, patch.role);
-        await audit.append(
-          auditInput(
-            actor,
-            'member.role_change',
-            'membership',
-            id,
-            { membershipId: id, from: target.role, to: patch.role },
-            meta,
-          ),
+        await this.audit.record(
+          ctx,
+          'member.role_change',
+          {
+            actorUserId: actor.userId,
+            targetId: id,
+            payload: { membershipId: id, from: target.role, to: patch.role },
+          },
+          meta,
+          tx,
         );
       }
       if (patch.disabled === true && !row.disabledAt) {
         row = await repo.disable(id);
         await new SessionRepository(ctx, tx).revokeAllForUser(row.userId);
-        await audit.append(auditInput(actor, 'member.disable', 'membership', id, { membershipId: id }, meta));
+        await this.audit.record(
+          ctx,
+          'member.disable',
+          { actorUserId: actor.userId, targetId: id, payload: { membershipId: id } },
+          meta,
+          tx,
+        );
       }
       if (patch.disabled === false && row.disabledAt) {
         row = await repo.enable(id);
-        await audit.append(auditInput(actor, 'member.enable', 'membership', id, { membershipId: id }, meta));
+        await this.audit.record(
+          ctx,
+          'member.enable',
+          { actorUserId: actor.userId, targetId: id, payload: { membershipId: id } },
+          meta,
+          tx,
+        );
       }
       return row;
     });
@@ -240,15 +257,16 @@ export class OrgService {
         invitedBy: actor.userId,
         expiresAt,
       });
-      await new AuditLogRepository(ctx, tx).append(
-        auditInput(
-          actor,
-          'invitation.create',
-          'invitation',
-          row.id,
-          { email_masked: maskEmail(email), role },
-          meta,
-        ),
+      await this.audit.record(
+        ctx,
+        'invitation.create',
+        {
+          actorUserId: actor.userId,
+          targetId: row.id,
+          payload: { email, role },
+        },
+        meta,
+        tx,
       );
       return row;
     });
@@ -274,8 +292,12 @@ export class OrgService {
       const pending = await repo.listPending();
       if (!pending.some((i) => i.id === id)) throw notFound('Không tìm thấy invitation');
       await repo.revoke(id);
-      await new AuditLogRepository(ctx, tx).append(
-        auditInput(actor, 'invitation.revoke', 'invitation', id, {}, meta),
+      await this.audit.record(
+        ctx,
+        'invitation.revoke',
+        { actorUserId: actor.userId, targetId: id },
+        meta,
+        tx,
       );
       return { revoked: true };
     });
@@ -368,16 +390,17 @@ export class OrgService {
         userAgent: meta.userAgent,
         expiresAt,
       });
-      await new AuditLogSystemRepository(sys, systemDb).append(invitation.organizationId, {
-        actorUserId: user.id,
-        actorType: 'user',
-        action: 'invitation.accept',
-        targetType: 'invitation',
-        targetId: invitation.id,
-        payload: { email_masked: maskEmail(invitation.email), role: invitation.role },
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
+      await this.audit.record(
+        tenantContext(invitation.organizationId, user.id, meta.requestId),
+        'invitation.accept',
+        {
+          actorUserId: user.id,
+          targetId: invitation.id,
+          payload: { email: invitation.email, role: invitation.role },
+        },
+        meta,
+        systemDb,
+      );
       return { user };
     });
     if (currentSessionId) await new SessionSystemRepository(sys).revoke(currentSessionId);
@@ -397,24 +420,4 @@ function existingUserAuthRequired(): AppError {
   return new AppError(ErrorCodes.UNAUTHENTICATED, 'Cần xác thực tài khoản hiện có để nhận lời mời', 401, {
     reason: 'EXISTING_USER_AUTH_REQUIRED',
   });
-}
-
-function auditInput(
-  actor: RequestActor,
-  action: string,
-  targetType: string,
-  targetId: string,
-  payload: NonNullable<AppendAuditInput['payload']>,
-  meta: RequestMeta,
-) {
-  return {
-    actorUserId: actor.userId,
-    actorType: 'user' as const,
-    action,
-    targetType,
-    targetId,
-    payload,
-    ip: meta.ip,
-    userAgent: meta.userAgent,
-  };
 }

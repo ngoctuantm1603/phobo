@@ -7,8 +7,7 @@ import {
   verifyPassword,
 } from '@phobo/auth';
 import {
-  AuditLogRepository,
-  AuditLogSystemRepository,
+  OrganizationRepository,
   SessionRepository,
   SessionSystemRepository,
   UserRepository,
@@ -16,7 +15,16 @@ import {
   withTenantTx,
 } from '@phobo/database';
 import { can, type Role } from '@phobo/permissions';
-import { AppError, ErrorCodes, systemContext, type TenantContext } from '@phobo/shared';
+import {
+  AppError,
+  ErrorCodes,
+  maskAuditEmail,
+  systemContext,
+  tenantContext,
+  type TenantContext,
+} from '@phobo/shared';
+import pino from 'pino';
+import { AuditService } from '../audit/audit.service.js';
 import { getConfig } from '../config.js';
 import { LoginRateLimitService } from './rate-limit.service.js';
 import type { RequestActor } from './auth.types.js';
@@ -43,7 +51,16 @@ export interface AuthCookies {
 
 @Injectable()
 export class AuthService {
-  constructor(@Inject(LoginRateLimitService) private readonly rateLimit: LoginRateLimitService) {}
+  private readonly logger = pino({
+    name: AuthService.name,
+    level: process.env.LOG_LEVEL ?? 'info',
+    enabled: process.env.NODE_ENV !== 'test',
+  });
+
+  constructor(
+    @Inject(LoginRateLimitService) private readonly rateLimit: LoginRateLimitService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
 
   async login(input: LoginInput, meta: RequestMeta) {
     const email = input.email.trim().toLowerCase();
@@ -51,7 +68,6 @@ export class AuthService {
 
     const sys = systemContext('auth-login', meta.requestId);
     const users = new UserRepository(sys);
-    const audit = new AuditLogSystemRepository(sys);
     const user = await users.findByEmail(email);
     const verification = await verifyPassword(input.password, user?.passwordHash ?? (await DUMMY_HASH));
     const memberships = user ? await users.listMembershipsForUser(user.id) : [];
@@ -64,19 +80,34 @@ export class AuthService {
 
     if (!user || user.status !== 'active' || !verification.valid || !selected) {
       await this.rateLimit.recordFailure(email, meta.ip);
-      if (user && active[0]) {
-        await audit
-          .append(active[0].organizationId, {
-            actorUserId: user.id,
-            actorType: 'user',
-            action: 'auth.login_failed',
-            targetType: 'user',
-            targetId: user.id,
-            payload: { email_masked: maskEmail(email), ip: meta.ip },
-            ip: meta.ip,
-            userAgent: meta.userAgent,
-          })
-          .catch(() => undefined);
+      if (user && active.length) {
+        const organizations = new OrganizationRepository(sys);
+        const activeOrganizations: typeof active = [];
+        for (const membership of active) {
+          const organization = await organizations.findById(membership.organizationId);
+          if (organization?.status === 'active') activeOrganizations.push(membership);
+        }
+        const reason = loginFailureReason(user.status, verification.valid, selected !== undefined);
+        await withSystemTx(sys, async (tx) => {
+          for (const membership of activeOrganizations) {
+            await this.audit.record(
+              tenantContext(membership.organizationId, user.id, meta.requestId),
+              'auth.login_failed',
+              {
+                actorUserId: user.id,
+                targetId: user.id,
+                payload: { userId: user.id, email, reason },
+              },
+              meta,
+              tx,
+            );
+          }
+        }).catch(() => undefined);
+      } else if (!user) {
+        this.logger.warn(
+          { email_masked: maskAuditEmail(email), ip: meta.ip },
+          'auth.login_failed unknown email',
+        );
       }
       if (await this.rateLimit.isBlocked(email, meta.ip)) throw rateLimited();
       throw unauthenticated();
@@ -87,19 +118,19 @@ export class AuthService {
     const cookies = await withSystemTx(sys, async (tx) => {
       const txUsers = new UserRepository(sys, tx);
       const txSessions = new SessionSystemRepository(sys, tx);
-      const txAudit = new AuditLogSystemRepository(sys, tx);
       if (rehashed) await txUsers.updatePasswordHash(user.id, rehashed);
       await txUsers.touchLastLogin(user.id);
       const nextCookies = await this.createSession(txSessions, user.id, selected.organizationId, meta);
-      await txAudit.append(selected.organizationId, {
-        actorUserId: user.id,
-        actorType: 'user',
-        action: 'auth.login',
-        targetType: 'session',
-        payload: { userId: user.id, organizationId: selected.organizationId, ip: meta.ip },
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
+      await this.audit.record(
+        tenantContext(selected.organizationId, user.id, meta.requestId),
+        'auth.login',
+        {
+          actorUserId: user.id,
+          payload: { userId: user.id, organizationId: selected.organizationId },
+        },
+        meta,
+        tx,
+      );
       return nextCookies;
     });
 
@@ -160,16 +191,17 @@ export class AuthService {
       }
       const count = await repo.revoke(targetSessionId);
       if (!count) throw new AppError(ErrorCodes.NOT_FOUND, 'Không tìm thấy phiên', 404);
-      await new AuditLogRepository(ctx, tx).append({
-        actorUserId: actor.userId,
-        actorType: 'user',
-        action: 'auth.session.revoke',
-        targetType: 'session',
-        targetId: targetSessionId,
-        payload: { self: targetSessionId === currentSessionId },
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
+      await this.audit.record(
+        ctx,
+        'auth.session.revoke',
+        {
+          actorUserId: actor.userId,
+          targetId: targetSessionId,
+          payload: { self: targetSessionId === currentSessionId },
+        },
+        meta,
+        tx,
+      );
       return { revoked: true, current: targetSessionId === currentSessionId };
     });
   }
@@ -178,16 +210,13 @@ export class AuthService {
     const sys = systemContext('auth-logout', meta.requestId);
     await withSystemTx(sys, async (tx) => {
       await new SessionSystemRepository(sys, tx).revoke(sessionId);
-      await new AuditLogSystemRepository(sys, tx).append(ctx.organizationId, {
-        actorUserId: actor.userId,
-        actorType: 'user',
-        action: 'auth.logout',
-        targetType: 'session',
-        targetId: sessionId,
-        payload: {},
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
+      await this.audit.record(
+        ctx,
+        'auth.logout',
+        { actorUserId: actor.userId, targetId: sessionId },
+        meta,
+        tx,
+      );
     });
   }
 
@@ -209,16 +238,17 @@ export class AuthService {
       const sessions = new SessionSystemRepository(sys, tx);
       await sessions.revoke(currentSessionId);
       const nextCookies = await this.createSession(sessions, actor.userId, target.organizationId, meta);
-      await new AuditLogSystemRepository(sys, tx).append(ctx.organizationId, {
-        actorUserId: actor.userId,
-        actorType: 'user',
-        action: 'auth.switch_org',
-        targetType: 'organization',
-        targetId: target.organizationId,
-        payload: { fromOrganizationId: ctx.organizationId, toOrganizationId: target.organizationId },
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
+      await this.audit.record(
+        ctx,
+        'auth.switch_org',
+        {
+          actorUserId: actor.userId,
+          targetId: target.organizationId,
+          payload: { fromOrganizationId: ctx.organizationId, toOrganizationId: target.organizationId },
+        },
+        meta,
+        tx,
+      );
       return nextCookies;
     });
     return { cookies, organization: target.organization, role: target.role };
@@ -246,9 +276,15 @@ export class AuthService {
   }
 }
 
-function maskEmail(email: string): string {
-  const [local = '', domain = ''] = email.split('@');
-  return `${local.slice(0, 1)}***@${domain}`;
+function loginFailureReason(
+  userStatus: string,
+  passwordValid: boolean,
+  hasSelectedOrganization: boolean,
+): string {
+  if (userStatus !== 'active') return 'user_disabled';
+  if (!passwordValid) return 'invalid_password';
+  if (!hasSelectedOrganization) return 'organization_unavailable';
+  return 'invalid_credentials';
 }
 
 function unauthenticated(): AppError {

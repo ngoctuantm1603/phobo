@@ -1,0 +1,135 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { AuditLogRepository, AuditLogSystemRepository } from '@phobo/database';
+import {
+  REDACTED,
+  addAuditRequestId,
+  sanitizeAuditPayload,
+  systemContext,
+  tenantContext,
+} from '@phobo/shared';
+import { AuditService } from './audit.service.js';
+
+describe('audit payload policy', () => {
+  it('allow-list bỏ password/access_token và giữ userId', () => {
+    expect(
+      sanitizeAuditPayload('auth.login', {
+        userId: 'u1',
+        password: 'x',
+        access_token: 'EAA012345678901234567890123456789',
+      }),
+    ).toEqual({ userId: 'u1' });
+  });
+
+  it('email luôn mask và caller không tự chèn _rid', () => {
+    const payload = sanitizeAuditPayload('invitation.create', {
+      email: 'Alice@Example.com',
+      role: 'viewer',
+      _rid: 'caller-controlled',
+    });
+    expect(payload).toEqual({ email: 'a***@example.com', role: 'viewer' });
+    expect(addAuditRequestId(payload, 'server-rid')).toEqual({
+      email: 'a***@example.com',
+      role: 'viewer',
+      _rid: 'server-rid',
+    });
+  });
+
+  it('deep object fail-safe thay subtree trước khi secret sâu lọt qua', () => {
+    let deep: Record<string, unknown> = { password: 'deep-secret' };
+    for (let i = 0; i < 14; i++) deep = { nested: deep };
+    const payload = sanitizeAuditPayload('page.grant.update', { pageId: 'p1', changes: deep });
+    expect(JSON.stringify(payload)).not.toContain('deep-secret');
+    expect(JSON.stringify(payload)).toContain(REDACTED);
+  });
+
+  it('normalize Date/bigint và drop primitive không JSON-safe', () => {
+    const scheduledAt = new Date('2026-11-05T10:00:00.000Z');
+    const payload = sanitizeAuditPayload('publication.schedule', {
+      publicationId: 'pub-1',
+      scheduledAt,
+      pageId: 123n,
+      ignored: Symbol('x'),
+    });
+    expect(payload).toEqual({
+      publicationId: 'pub-1',
+      scheduledAt: scheduledAt.toISOString(),
+      pageId: '123',
+    });
+    expect(() => JSON.stringify(payload)).not.toThrow();
+  });
+
+  it('secret.reveal chỉ whitelist capability/resource theo frozen schema', () => {
+    expect(
+      sanitizeAuditPayload('secret.reveal', {
+        capability: 'publish',
+        resource: 'meta:user-token',
+        secretId: 's1',
+        reason: 'debug',
+      }),
+    ).toEqual({ capability: 'publish', resource: 'meta:user-token' });
+  });
+});
+
+describe('AuditService actor/context rules', () => {
+  it('TenantContext ép actorUserId từ ctx, không cho caller giả actor', async () => {
+    const append = vi.spyOn(AuditLogRepository.prototype, 'append').mockResolvedValue({} as never);
+    try {
+      await new AuditService().record(
+        tenantContext('org-a', 'ctx-user', 'ctx-rid'),
+        'brand.delete',
+        { actorUserId: 'spoofed-user', targetId: 'brand-a' },
+        { ip: '127.0.0.1', userAgent: 'ua', requestId: 'request-rid' },
+      );
+      expect(append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorUserId: 'ctx-user',
+          payload: { _rid: 'request-rid' },
+        }),
+      );
+    } finally {
+      append.mockRestore();
+    }
+  });
+
+  it('TenantContext từ chối organizationId override', async () => {
+    await expect(
+      new AuditService().record(tenantContext('org-a', 'ctx-user'), 'flag.update', {
+        organizationId: '019a0000-0000-7000-8000-000000000001',
+      }),
+    ).rejects.toThrow(/TenantContext.*organizationId/);
+  });
+
+  it('SystemContext thiếu hoặc sai organizationId fail rõ ràng', async () => {
+    await expect(new AuditService().record(systemContext('test'), 'flag.update')).rejects.toThrow(
+      /organizationId/,
+    );
+    await expect(
+      new AuditService().record(systemContext('test'), 'flag.update', { organizationId: 'bad' }),
+    ).rejects.toThrow(/UUID/);
+  });
+
+  it('SystemContext luôn ghi actorType system', async () => {
+    const append = vi.spyOn(AuditLogSystemRepository.prototype, 'append').mockResolvedValue({} as never);
+    try {
+      const organizationId = '019a0000-0000-7000-8000-000000000001';
+      await new AuditService().record(systemContext('test'), 'flag.update', {
+        organizationId,
+        actorUserId: '019a0000-0000-7000-8000-000000000002',
+        payload: { key: 'x', enabled: true },
+      });
+      expect(append).toHaveBeenCalledWith(organizationId, expect.objectContaining({ actorType: 'system' }));
+    } finally {
+      append.mockRestore();
+    }
+  });
+
+  it('AUTH/ORG/PAGES không còn import audit repository trực tiếp', () => {
+    const auth = readFileSync(new URL('../auth/auth.service.ts', import.meta.url), 'utf8');
+    const org = readFileSync(new URL('../org/org.service.ts', import.meta.url), 'utf8');
+    const pages = readFileSync(new URL('../pages/pages.service.ts', import.meta.url), 'utf8');
+    expect(auth).not.toMatch(/AuditLog(?:System)?Repository/);
+    expect(org).not.toMatch(/AuditLog(?:System)?Repository/);
+    expect(pages).not.toMatch(/AuditLog(?:System)?Repository/);
+  });
+});

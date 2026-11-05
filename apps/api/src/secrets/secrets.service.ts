@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import { AuditLogRepository } from '@phobo/database';
+import { Inject, Injectable } from '@nestjs/common';
 import { createSecretBox, type SecretBox, type TenantContext } from '@phobo/shared';
+import { AuditService } from '../audit/audit.service.js';
 import { getConfig } from '../config.js';
 
 export interface SecretRevealMeta {
@@ -13,7 +13,7 @@ export interface SecretRevealMeta {
 export class SecretsService {
   private readonly box: SecretBox;
 
-  constructor() {
+  constructor(@Inject(AuditService) private readonly audit: AuditService) {
     const keys = getConfig().PHOBO_MASTER_KEYS;
     const activeKid = keys.keys().next().value as string | undefined;
     if (!activeKid) throw new Error('PHOBO_MASTER_KEYS không có active kid');
@@ -35,13 +35,9 @@ export class SecretsService {
   async reveal(ctx: TenantContext, sealed: string, meta: SecretRevealMeta): Promise<string> {
     const aad = resourceAad(meta);
     const result = this.box.open(sealed, aad);
-    await new AuditLogRepository(ctx).append({
-      actorUserId: ctx.userId,
-      actorType: 'user',
-      action: 'secret.reveal',
-      targetType: meta.resourceType,
+    await this.audit.record(ctx, 'secret.reveal', {
       targetId: meta.resourceId,
-      payload: { capability: meta.capability, kid: result.kid },
+      payload: { capability: meta.capability, resource: meta.resourceType },
     });
     return result.plain;
   }

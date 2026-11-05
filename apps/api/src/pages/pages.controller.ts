@@ -88,7 +88,7 @@ export class PagesController {
         membershipId: grant.membership_id,
         permissions: grant.permissions,
       })),
-      { ip: req.ip, userAgent: req.headers['user-agent'] ?? null },
+      { ip: req.ip, userAgent: req.headers['user-agent'] ?? null, requestId: String(req.id) },
     );
   }
 }

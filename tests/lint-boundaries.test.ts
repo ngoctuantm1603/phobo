@@ -47,4 +47,21 @@ describe('lint boundaries', () => {
     const ok = await lintAt('packages/meta-adapter/src/w.ts', fixture);
     expect(ok.some((m) => m.includes('meta-adapter'))).toBe(false);
   });
+  it('apps/api ngoài audit module không được import audit repository trực tiếp', async () => {
+    const named = await lintAt(
+      'apps/api/src/auth/x.ts',
+      "import { AuditLogRepository } from '@phobo/database';\nexport const r = AuditLogRepository;\n",
+    );
+    expect(named.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
+    const relative = await lintAt(
+      'apps/api/src/org/x.ts',
+      "import { AuditLogRepository } from '../../../../packages/database/src/repositories/audit-log.repository.js';\nexport const r = AuditLogRepository;\n",
+    );
+    expect(relative.some((m) => m.startsWith('no-restricted-imports'))).toBe(true);
+    const allowed = await lintAt(
+      'apps/api/src/audit/x.ts',
+      "import { AuditLogRepository } from '@phobo/database';\nexport const r = AuditLogRepository;\n",
+    );
+    expect(allowed.some((m) => m.startsWith('no-restricted-imports'))).toBe(false);
+  });
 });
