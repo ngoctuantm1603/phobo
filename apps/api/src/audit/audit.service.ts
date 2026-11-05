@@ -83,7 +83,10 @@ export class AuditService {
 
     const base = {
       actorUserId: ctx.kind === 'tenant' ? ctx.userId : (input.actorUserId ?? null),
-      actorType: ctx.kind === 'tenant' && ctx.userId ? ('user' as const) : ('system' as const),
+      actorType:
+        (ctx.kind === 'tenant' && ctx.userId) || (ctx.kind === 'system' && input.actorUserId)
+          ? ('user' as const)
+          : ('system' as const),
       action,
       targetType: AUDIT_ACTIONS[action].targetType,
       targetId: input.targetId ?? null,

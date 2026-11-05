@@ -75,6 +75,20 @@ describe('HeartbeatMonitorService', () => {
     expect(snapshot.lastSeenAt).toBe(old.toISOString());
   });
 
+  it('prune worker id quá 30 ngày khỏi last-seen hash', async () => {
+    const redis = new FakeRedis();
+    redis.hashes.set(
+      HEARTBEAT_LAST_SEEN_HASH,
+      new Map([['w-stale', JSON.stringify({ at: '2026-09-01T00:00:00.000Z', version: '1.0.0' })]]),
+    );
+    const service = new HeartbeatMonitorService();
+    wire(service, redis);
+
+    const snapshot = await service.snapshot(new Date('2026-11-05T12:00:00.000Z'));
+    expect(snapshot.instances).toEqual([]);
+    expect(redis.hashes.get(HEARTBEAT_LAST_SEEN_HASH)?.has('w-stale')).toBe(false);
+  });
+
   it('chỉ advance state khi transition confirmed; lỗi fanout được retry và dedup sau success', async () => {
     const redis = new FakeRedis();
     redis.strings.set(HEARTBEAT_STATE_KEY, 'healthy');
