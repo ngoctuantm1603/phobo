@@ -130,5 +130,4 @@ export class JobOutboxSystemRepository extends SystemRepository {
       .deleteMany({ where: { dispatchedAt: { not: null, lt: before } } })
       .then((result) => result.count);
   }
-
 }

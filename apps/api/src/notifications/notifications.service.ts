@@ -88,7 +88,11 @@ export class NotificationsService {
       const config = parseConfig(plain);
       await sendTelegramMessage(config.botToken, config.chatId, 'PhoBo test', { timeoutMs: 8_000 });
     } catch {
-      throw new AppError(ErrorCodes.NOTIFICATION_UNAVAILABLE, 'Không gửi được tin nhắn Telegram kiểm tra', 502);
+      throw new AppError(
+        ErrorCodes.NOTIFICATION_UNAVAILABLE,
+        'Không gửi được tin nhắn Telegram kiểm tra',
+        502,
+      );
     }
     await this.audit.record(
       ctx,

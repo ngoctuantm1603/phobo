@@ -1,4 +1,8 @@
-import { DomainEventSystemRepository, JobOutboxSystemRepository, MediaAssetSystemRepository } from '@phobo/database';
+import {
+  DomainEventSystemRepository,
+  JobOutboxSystemRepository,
+  MediaAssetSystemRepository,
+} from '@phobo/database';
 import { systemContext } from '@phobo/shared';
 import type { ProcessorContext } from './registry.js';
 

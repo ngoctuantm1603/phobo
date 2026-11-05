@@ -148,7 +148,10 @@ describe('NOTIF-01 notifications API', () => {
 
   it('Telegram test failure returns NOTIFICATION_UNAVAILABLE (502) without leaking token', async () => {
     const auth = await login(adminEmail, 'notif-a-' + stamp);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: false }), { status: 503 })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ ok: false }), { status: 503 })),
+    );
     const response = await app.inject({
       method: 'POST',
       url: '/api/v1/notifications/channels/telegram/test',
