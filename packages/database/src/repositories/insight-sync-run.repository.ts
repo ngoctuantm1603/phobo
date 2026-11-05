@@ -29,13 +29,15 @@ export interface InsightSyncRunListQuery extends CursorQuery {
 
 export class InsightSyncRunRepository extends TenantRepository {
   async create(input: CreateInsightSyncRunInput): Promise<InsightSyncRun> {
-    if (input.rangeStart > input.rangeEnd) throw new RangeError('rangeStart must be <= rangeEnd');
+    const rangeStart = dateOnly(input.rangeStart, 'rangeStart');
+    const rangeEnd = dateOnly(input.rangeEnd, 'rangeEnd');
+    if (rangeStart > rangeEnd) throw new RangeError('rangeStart must be <= rangeEnd');
     const row = await this.db.insightSyncRun.create({
       data: {
         organizationId: this.organizationId,
         facebookPageId: input.facebookPageId,
-        rangeStart: input.rangeStart,
-        rangeEnd: input.rangeEnd,
+        rangeStart,
+        rangeEnd,
         startedAt: input.startedAt ?? new Date(),
       },
     });
@@ -77,4 +79,10 @@ export class InsightSyncRunRepository extends TenantRepository {
     });
     return row ? assertTenantRow(row, this.ctx, 'InsightSyncRun') : null;
   }
+}
+
+function dateOnly(value: Date, name: string): Date {
+  if (!(value instanceof Date) || !Number.isFinite(value.getTime()))
+    throw new RangeError(`${name} must be valid`);
+  return new Date(value.toISOString().slice(0, 10) + 'T00:00:00.000Z');
 }

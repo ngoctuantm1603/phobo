@@ -18,13 +18,14 @@ export class PageMetricSnapshotRepository extends TenantRepository {
   async upsertMany(rows: UpsertPageMetricSnapshotInput[]): Promise<PageMetricSnapshot[]> {
     const result: PageMetricSnapshot[] = [];
     for (const input of dedupeRows(rows)) {
+      const metricDate = dateOnly(input.metricDate, 'metricDate');
       const row = await this.db.pageMetricSnapshot.upsert({
         where: {
           facebookPageId_metric_period_metricDate: {
             facebookPageId: input.facebookPageId,
             metric: input.metric,
             period: input.period,
-            metricDate: input.metricDate,
+            metricDate,
           },
         },
         create: {
@@ -32,7 +33,7 @@ export class PageMetricSnapshotRepository extends TenantRepository {
           facebookPageId: input.facebookPageId,
           metric: input.metric,
           period: input.period,
-          metricDate: input.metricDate,
+          metricDate,
           value: toBigInt(input.value),
           fetchedAt: input.fetchedAt ?? new Date(),
         },
@@ -58,7 +59,7 @@ export class PageMetricSnapshotRepository extends TenantRepository {
         facebookPageId: { in: [...new Set(pageIds)] },
         metric: { in: [...new Set(metrics)] },
         period: 'day',
-        metricDate: { gte: from, lte: to },
+        metricDate: { gte: dateOnly(from, 'from'), lte: dateOnly(to, 'to') },
       },
       orderBy: [{ metricDate: 'asc' }, { facebookPageId: 'asc' }, { metric: 'asc' }],
     });
@@ -90,6 +91,7 @@ export class PageMetricSnapshotSystemRepository extends SystemRepository {
   async upsertMany(rows: SystemUpsertPageMetricSnapshotInput[]): Promise<PageMetricSnapshot[]> {
     const result: PageMetricSnapshot[] = [];
     for (const input of dedupeSystemRows(rows)) {
+      const metricDate = dateOnly(input.metricDate, 'metricDate');
       result.push(
         await this.db.pageMetricSnapshot.upsert({
           where: {
@@ -97,7 +99,7 @@ export class PageMetricSnapshotSystemRepository extends SystemRepository {
               facebookPageId: input.facebookPageId,
               metric: input.metric,
               period: input.period,
-              metricDate: input.metricDate,
+              metricDate,
             },
           },
           create: {
@@ -105,7 +107,7 @@ export class PageMetricSnapshotSystemRepository extends SystemRepository {
             facebookPageId: input.facebookPageId,
             metric: input.metric,
             period: input.period,
-            metricDate: input.metricDate,
+            metricDate,
             value: toBigInt(input.value),
             fetchedAt: input.fetchedAt ?? new Date(),
           },
@@ -142,8 +144,14 @@ function snapshotKey(row: UpsertPageMetricSnapshotInput): string {
 }
 
 function dateKey(value: Date): string {
-  if (!(value instanceof Date) || !Number.isFinite(value.getTime())) throw new RangeError('metricDate must be valid');
-  return value.toISOString().slice(0, 10);
+  return dateOnly(value, 'metricDate').toISOString().slice(0, 10);
+}
+
+function dateOnly(value: Date, name: string): Date {
+  if (!(value instanceof Date) || !Number.isFinite(value.getTime()))
+    throw new RangeError(`${name} must be valid`);
+  const iso = value.toISOString().slice(0, 10);
+  return new Date(iso + 'T00:00:00.000Z');
 }
 
 function toBigInt(value: bigint | number | string): bigint {
