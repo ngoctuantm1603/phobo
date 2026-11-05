@@ -48,7 +48,6 @@ export interface InsightCompareQuery extends InsightPageFilters {
 
 const FULL_PAGE_ACCESS = new Set(['owner', 'admin']);
 const SYNC_ROLES = new Set(['owner', 'admin', 'manager']);
-const EXPORT_ROLES = new Set(['owner', 'admin', 'manager']);
 const SYNC_COOLDOWN_MS = 5 * 60_000;
 const MAX_SYNC_DAYS = 90;
 const MAX_EXPORT_PAGES = 50;
@@ -127,9 +126,6 @@ export class InsightsService {
     query: InsightPageQuery,
     req?: FastifyRequest,
   ): Promise<{ buffer: Buffer; filename: string }> {
-    if (!EXPORT_ROLES.has(actor.role)) {
-      throw forbidden('insights.export');
-    }
     const range = parseRange(query.from, query.to);
     const days = inclusiveDays(range.from, range.to);
     const pages = await this.selectPages(ctx, actor, query, 'export');

@@ -243,6 +243,31 @@ describe('INSIGHTS-01 API integration', () => {
     ).toBe(1);
   });
 
+  it('viewer with analytics grant can export only the granted page', async () => {
+    await sys.pageGrant.updateMany({
+      where: { organizationId: orgA, membershipId: viewerMembership, facebookPageId: page1 },
+      data: { permissions: ['view', 'analytics'] },
+    });
+    const viewer = await login(emails.viewer, orgSlugA);
+    const response = await app.inject({
+      method: 'GET',
+      url:
+        `/api/v1/insights/export.xlsx?page_ids=${page1},${page2},${pageB}` +
+        '&metric[]=post_engagements&from=2026-10-31&to=2026-11-03&granularity=day',
+      headers: { cookie: viewer.cookies },
+    });
+    expect(response.statusCode).toBe(200);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(response.rawPayload);
+    const pages = workbook.getWorksheet('Pages');
+    expect(pages?.rowCount).toBe(2);
+    expect(pages?.getCell('A2').value).toBe(page1);
+    expect(pages?.getCell('B2').value).toBe("'=Formula Page");
+    const daily = workbook.getWorksheet('Daily');
+    expect(daily?.rowCount).toBe(5);
+    expect(await sys.auditLog.count({ where: { organizationId: orgA, action: 'insights.export' } })).toBe(2);
+  });
+
   it('export enforces 50 page × 366 day cap', async () => {
     const owner = await login(emails.owner, orgSlugA);
     const tooManyDays = await app.inject({
