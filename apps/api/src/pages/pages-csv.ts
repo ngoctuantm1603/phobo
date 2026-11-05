@@ -25,7 +25,7 @@ type CsvPage = {
 };
 
 function quote(value: unknown): string {
-  const text = String(value ?? '');
+  const text = escapeSpreadsheetFormula(value);
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
@@ -57,3 +57,4 @@ export function buildPagesCsv(pages: CsvPage[]): string {
   }
   return '\uFEFF' + rows.join('\r\n') + '\r\n';
 }
+import { escapeSpreadsheetFormula } from '@phobo/shared';

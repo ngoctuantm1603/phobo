@@ -24,4 +24,26 @@ describe('buildPagesCsv', () => {
     expect(csv).toContain('"true","false","1234"');
     expect(csv.endsWith('\r\n')).toBe(true);
   });
+
+  it('prefix dấu nháy đơn cho ô có thể bị spreadsheet formula injection', () => {
+    const csv = buildPagesCsv([
+      {
+        id: '=1+1',
+        name: '+SUM(A1:A2)',
+        provider_page_id: '-2',
+        brand: { name: '@cmd' },
+        groups: [{ name: '\tgroup' }],
+        tags: [{ name: '\rtag' }],
+        status: 'active',
+        imported_at: '2026-11-05T12:00:00.000Z',
+      },
+    ]);
+
+    expect(csv).toContain('"\'=1+1"');
+    expect(csv).toContain('"\'+SUM(A1:A2)"');
+    expect(csv).toContain('"\'-2"');
+    expect(csv).toContain('"\'@cmd"');
+    expect(csv).toContain('"\'\tgroup"');
+    expect(csv).toContain('"\'\rtag"');
+  });
 });
