@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { FacebookPageRepository, MetaConnectionRepository, withTenantTx, type FacebookPage, type MetaConnection } from '@phobo/database';
+import {
+  FacebookPageRepository,
+  MetaConnectionRepository,
+  withTenantTx,
+  type FacebookPage,
+  type MetaConnection,
+} from '@phobo/database';
 import { MetaApiError, type ManagedPage, type MetaAdapter, type PageCapabilities } from '@phobo/meta-adapter';
 import { AppError, ErrorCodes, tenantContext, type TenantContext } from '@phobo/shared';
 import { randomBytes } from 'node:crypto';

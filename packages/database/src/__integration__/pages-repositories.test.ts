@@ -196,7 +196,9 @@ describe('PAGES-01 repository tenant isolation', () => {
     });
     expect(updated[0]!.createdAt.getTime()).toBe(preserved.createdAt.getTime());
     expect(updated[0]!.updatedAt.getTime()).toBeGreaterThanOrEqual(preserved.updatedAt.getTime());
-    expect(await sys.pageGrant.count({ where: { facebookPageId: page.id, membershipId: secondMembership.id } })).toBe(0);
+    expect(
+      await sys.pageGrant.count({ where: { facebookPageId: page.id, membershipId: secondMembership.id } }),
+    ).toBe(0);
   });
 });
 

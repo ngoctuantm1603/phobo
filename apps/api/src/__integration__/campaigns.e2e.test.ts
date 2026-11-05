@@ -387,7 +387,10 @@ describe('CAMPAIGN-01 API integration', () => {
     const plan = (await preview(owner, campaignId)).json<PreviewResponse>();
     const generated = await generate(owner, campaignId, randomUUID(), plan.plan_hash);
     expect(generated.statusCode).toBe(201);
-    const publications = await sys.publication.findMany({ where: { campaignId }, orderBy: { scheduledAt: 'asc' } });
+    const publications = await sys.publication.findMany({
+      where: { campaignId },
+      orderBy: { scheduledAt: 'asc' },
+    });
     expect(publications).toHaveLength(2);
     await sys.publication.update({
       where: { id: publications[0]!.id },

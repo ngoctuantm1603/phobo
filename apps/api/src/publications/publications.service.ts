@@ -335,9 +335,9 @@ export class PublicationService {
   }
 
   async onPublicationFinal(publicationId: string): Promise<void> {
-    const publication = await new PublicationSystemRepository(systemContext('publication-final-campaign')).findById(
-      publicationId,
-    );
+    const publication = await new PublicationSystemRepository(
+      systemContext('publication-final-campaign'),
+    ).findById(publicationId);
     if (!publication?.campaignId) return;
     await completeCampaignIfReady(tenantContext(publication.organizationId, null), publication.campaignId);
   }

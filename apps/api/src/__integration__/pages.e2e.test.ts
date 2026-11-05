@@ -503,10 +503,12 @@ describe('RBAC-01 pages e2e', () => {
         headers: authHeaders(admin),
       });
       expect(expired.statusCode).toBe(502);
-      expect((await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } })).status).toBe('disconnected');
-      expect((await sys.metaConnection.findUniqueOrThrow({ where: { id: page.metaConnectionId } })).status).toBe(
-        'needs_reconnect',
+      expect((await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } })).status).toBe(
+        'disconnected',
       );
+      expect(
+        (await sys.metaConnection.findUniqueOrThrow({ where: { id: page.metaConnectionId } })).status,
+      ).toBe('needs_reconnect');
       const firstCount = await sys.domainEvent.count({
         where: {
           organizationId: orgA,

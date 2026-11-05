@@ -196,7 +196,9 @@ export class PageManagementService {
         });
         throw new AppError(
           ErrorCodes.META_PERMISSION,
-          error.code === 190 ? 'Page token hết hạn; cần kết nối lại' : 'Meta từ chối quyền Page; cần kết nối lại',
+          error.code === 190
+            ? 'Page token hết hạn; cần kết nối lại'
+            : 'Meta từ chối quyền Page; cần kết nối lại',
           502,
         );
       }

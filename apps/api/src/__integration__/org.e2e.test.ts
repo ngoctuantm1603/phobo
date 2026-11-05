@@ -95,7 +95,8 @@ describe('ORG-01 e2e', () => {
     const connection = await sys.metaConnection.create({
       data: {
         organizationId: orgA,
-        connectedByUserId: (await sys.membership.findUniqueOrThrow({ where: { id: ownerMembershipId } })).userId,
+        connectedByUserId: (await sys.membership.findUniqueOrThrow({ where: { id: ownerMembershipId } }))
+          .userId,
         providerUserId: `brand-in-use-provider-${stamp}`,
         providerAppId: 'test-app',
         userTokenEnc: 'enc:test',
