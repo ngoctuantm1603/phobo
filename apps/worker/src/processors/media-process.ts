@@ -67,6 +67,7 @@ async function processVideo(row: Awaited<ReturnType<MediaAssetSystemRepository['
     });
   } catch (error) {
     await mediaRepo.markInvalid(row.id, error instanceof Error ? error.message : String(error));
+    await storage.delete(row.storageKey).catch(() => undefined);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

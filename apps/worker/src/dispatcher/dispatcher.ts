@@ -62,14 +62,16 @@ export class OutboxDispatcher {
     return created;
   }
 
-  async dispatchOnce(limit = 100): Promise<{ claimed: number; acked: number }> {
+  async dispatchOnce(limit = 100): Promise<{ claimed: number; acked: number; failed: number }> {
     const rows = await this.repo.claimBatch(limit);
     const ackIds: string[] = [];
+    let failed = 0;
     for (const row of rows) {
       try {
         await this.queue(row.kind).add(row.kind, toJob(row), jobOptions(row, this.staleMs));
         ackIds.push(row.id);
       } catch (error) {
+        failed++;
         await this.repo.markFailed(row.id, errorMessage(error));
         this.options.logger.warn(
           { kind: row.kind, aggregateId: row.aggregateId, errorClass: errorClass(error) },
@@ -78,7 +80,7 @@ export class OutboxDispatcher {
       }
     }
     if (ackIds.length > 0) await this.repo.ack(ackIds);
-    return { claimed: rows.length, acked: ackIds.length };
+    return { claimed: rows.length, acked: ackIds.length, failed };
   }
 
   async watchdogOnce(): Promise<number> {
@@ -104,7 +106,8 @@ export class OutboxDispatcher {
     let lastWatchdog = 0;
     while (!this.stopped) {
       try {
-        await this.dispatchOnce();
+        const result = await this.dispatchOnce();
+        if (result.failed > 0) throw new Error('OUTBOX_DISPATCH_PARTIAL_FAILURE');
         backoffMs = 1_000;
         const now = Date.now();
         if (now - lastWatchdog >= 60_000) {

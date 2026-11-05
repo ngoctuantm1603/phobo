@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Queue } from 'bullmq';
 import {
   FeatureFlagRepository,
   FeatureFlagSystemRepository,
@@ -12,6 +13,7 @@ import {
   ErrorCodes,
   FeatureFlagKeys,
   getFeatureFlagDefault,
+  redactString,
   systemContext,
   type FeatureFlagKey,
   type TenantContext,
@@ -42,9 +44,57 @@ export class AdminService {
         generation: row.generation,
         attempts: row.attempts,
         availableAt: row.availableAt,
-        lastError: row.lastError?.slice(0, 200) ?? null,
+        lastError: row.lastError ? redactString(row.lastError).slice(0, 200) : null,
       })),
     };
+  }
+
+  async listQueues() {
+    const outboxRepo = new JobOutboxSystemRepository(systemContext('ops-queue-counts'));
+    const [pending, stale] = await Promise.all([outboxRepo.countPending(), outboxRepo.countClaimedStale()]);
+    const redisUrl = process.env.REDIS_URL;
+    const names = [
+      'publish',
+      'reconcile',
+      'insights_sync',
+      'media_process',
+      'notify',
+      'maintenance',
+    ] as const;
+    if (!redisUrl) {
+      return {
+        data: names.map((name) => ({ name, waiting: null, active: null, failed: null, delayed: null })),
+        outbox: { pending, stale },
+      };
+    }
+
+    const queues = names.map(
+      (name) =>
+        new Queue(name, {
+          connection: { url: redisUrl, maxRetriesPerRequest: 1, enableOfflineQueue: false },
+        }),
+    );
+    try {
+      const data = await Promise.all(
+        queues.map(async (queue) => {
+          try {
+            const counts = await queue.getJobCounts('waiting', 'active', 'failed', 'delayed');
+            return {
+              name: queue.name,
+              waiting: counts.waiting ?? 0,
+              active: counts.active ?? 0,
+              failed: counts.failed ?? 0,
+              delayed: counts.delayed ?? 0,
+            };
+          } catch {
+            return { name: queue.name, waiting: null, active: null, failed: null, delayed: null };
+          }
+        }),
+      );
+      return { data, outbox: { pending, stale } };
+    } finally {
+      await Promise.all(queues.map((queue) => queue.close()));
+    }
   }
 
   async listFlags(ctx: TenantContext) {

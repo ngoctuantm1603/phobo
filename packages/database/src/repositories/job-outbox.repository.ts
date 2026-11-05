@@ -19,6 +19,12 @@ export interface AdminOutboxRow {
   lastError: string | null;
 }
 
+export interface OrphanMediaRow {
+  id: string;
+  storageKey: string;
+  thumbnailKey: string | null;
+}
+
 /** Tenant: ghi outbox cùng transaction với thay đổi nghiệp vụ (ARCHITECTURE-v0.2 §5). */
 export class JobOutboxRepository extends TenantRepository {
   /**
@@ -128,6 +134,21 @@ export class JobOutboxSystemRepository extends SystemRepository {
   deleteClaimedOlderThan(before: Date): Promise<number> {
     return this.db.jobOutbox
       .deleteMany({ where: { dispatchedAt: { not: null, lt: before } } })
+      .then((result) => result.count);
+  }
+
+  listOrphanMedia(before: Date, limit = 500): Promise<OrphanMediaRow[]> {
+    return this.db.mediaAsset.findMany({
+      where: { deletedAt: { lt: before } },
+      orderBy: { deletedAt: 'asc' },
+      take: Math.min(Math.max(Math.trunc(limit), 1), 1000),
+      select: { id: true, storageKey: true, thumbnailKey: true },
+    });
+  }
+
+  deleteOrphanMedia(id: string, before: Date): Promise<number> {
+    return this.db.mediaAsset
+      .deleteMany({ where: { id, deletedAt: { lt: before } } })
       .then((result) => result.count);
   }
 }

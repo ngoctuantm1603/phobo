@@ -1,10 +1,13 @@
 import { Queue, Worker, type Job } from 'bullmq';
 import {
-  createSystemClient,
-  createTenantClient,
+  AuditLogSystemRepository,
   DomainEventSystemRepository,
-  type SystemClient,
-  type TenantClient,
+  FacebookPageRepository,
+  JobOutboxSystemRepository,
+  MediaAssetRepository,
+  MediaAssetSystemRepository,
+  MetaConnectionRepository,
+  OrganizationRepository,
   type OutboxKind,
 } from '@phobo/database';
 import type { MetaAdapter } from '@phobo/meta-adapter';
@@ -15,13 +18,27 @@ import type { WorkerSecrets } from '../secrets.js';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
 
 export interface ProcessorContext {
-  systemDb: SystemClient;
-  tenant(organizationId: string): TenantClient;
+  systemDb: ProcessorSystemRepositories;
+  tenant(organizationId: string): ProcessorTenantRepositories;
   secrets: WorkerSecrets;
   adapter: MetaAdapter | null;
   storage: StorageAdapter;
   logger: Logger;
   events: EventWriter;
+}
+
+export interface ProcessorSystemRepositories {
+  outbox: JobOutboxSystemRepository;
+  events: DomainEventSystemRepository;
+  media: MediaAssetSystemRepository;
+  organizations: OrganizationRepository;
+  audit: AuditLogSystemRepository;
+}
+
+export interface ProcessorTenantRepositories {
+  pages: FacebookPageRepository;
+  media: MediaAssetRepository;
+  metaConnections: MetaConnectionRepository;
 }
 
 export type ProcessorHandler = (job: OutboxJob, ctx: ProcessorContext) => Promise<void>;
@@ -46,6 +63,25 @@ export interface StartProcessorsOptions {
   concurrency: Partial<Record<OutboxKind, number>>;
 }
 
+function makeSystemRepositories(ctx: ReturnType<typeof systemContext>): ProcessorSystemRepositories {
+  return {
+    outbox: new JobOutboxSystemRepository(ctx),
+    events: new DomainEventSystemRepository(ctx),
+    media: new MediaAssetSystemRepository(ctx),
+    organizations: new OrganizationRepository(ctx),
+    audit: new AuditLogSystemRepository(ctx),
+  };
+}
+
+function makeTenantRepositories(organizationId: string): ProcessorTenantRepositories {
+  const ctx = tenantContext(organizationId, null);
+  return {
+    pages: new FacebookPageRepository(ctx),
+    media: new MediaAssetRepository(ctx),
+    metaConnections: new MetaConnectionRepository(ctx),
+  };
+}
+
 export async function startRegisteredProcessors(options: StartProcessorsOptions): Promise<{
   workers: Worker[];
   queues: Queue[];
@@ -65,8 +101,8 @@ export async function startRegisteredProcessors(options: StartProcessorsOptions)
         const sysCtx = systemContext(`worker:${kind}`);
         const events = new EventWriter(new DomainEventSystemRepository(sysCtx));
         const ctx: ProcessorContext = {
-          systemDb: createSystemClient(sysCtx),
-          tenant: (organizationId) => createTenantClient(tenantContext(organizationId, null)),
+          systemDb: makeSystemRepositories(sysCtx),
+          tenant: makeTenantRepositories,
           secrets: options.secrets,
           adapter: options.adapter,
           storage: options.storage,
@@ -94,6 +130,31 @@ export async function startRegisteredProcessors(options: StartProcessorsOptions)
     queues.push(new Queue(kind, { connection: { url: options.redisUrl, maxRetriesPerRequest: 1 } }));
   }
   return { workers, queues };
+}
+
+export async function scheduleMaintenance(queue: Queue, now = new Date()): Promise<void> {
+  const hour = now.toISOString().slice(0, 13);
+  const jobKey = 'maintenance:' + hour;
+  await queue.upsertJobScheduler(
+    'maintenance-hourly',
+    { pattern: '0 * * * *' },
+    {
+      name: 'maintenance',
+      data: {
+        outboxId: jobKey,
+        organizationId: '00000000-0000-0000-0000-000000000000',
+        kind: 'maintenance',
+        aggregateId: jobKey,
+        generation: 1,
+        payload: {},
+      } satisfies OutboxJob,
+      opts: {
+        removeOnComplete: { age: 24 * 60 * 60 },
+        removeOnFail: { age: 7 * 24 * 60 * 60 },
+        attempts: 1,
+      },
+    },
+  );
 }
 
 export class EventWriter {

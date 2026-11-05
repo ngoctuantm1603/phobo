@@ -127,6 +127,38 @@ describe('OPS-01 admin endpoints', () => {
     expect(stale.body).not.toContain('must-not-leak-stale');
   });
 
+  it('queues chỉ Owner/Admin và trả đủ queue + outbox counters', async () => {
+    const viewer = await login(emails.viewer);
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/queues',
+      headers: { cookie: viewer.cookies },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const admin = await login(emails.admin);
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/queues',
+      headers: { cookie: admin.cookies },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json<{
+      data: Array<{ name: string }>;
+      outbox: { pending: number; stale: number };
+    }>();
+    expect(body.data.map((row) => row.name)).toEqual([
+      'publish',
+      'reconcile',
+      'insights_sync',
+      'media_process',
+      'notify',
+      'maintenance',
+    ]);
+    expect(body.outbox.pending).toBeGreaterThanOrEqual(1);
+    expect(body.outbox.stale).toBeGreaterThanOrEqual(1);
+  });
+
   it('flags: defaults registry, Admin không set global, Owner set global + audit', async () => {
     const viewer = await login(emails.viewer);
     expect(
