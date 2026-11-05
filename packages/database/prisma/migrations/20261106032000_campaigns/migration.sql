@@ -123,4 +123,3 @@ ALTER TABLE "campaign_generations" ADD CONSTRAINT "campaign_generations_created_
 
 -- RenameIndex
 ALTER INDEX "publication_attempts_organization_id_publication_id_attempt_no_" RENAME TO "publication_attempts_organization_id_publication_id_attempt_idx";
-
