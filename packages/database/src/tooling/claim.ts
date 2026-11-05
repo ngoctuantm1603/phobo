@@ -120,24 +120,54 @@ function mapDelivery(r: DeliveryRow): DomainEventDelivery {
  */
 export function claimDuePublications(
   db: SystemDb,
+  organizationId: string,
   limit: number,
   now: Date = new Date(),
 ): Promise<Publication[]> {
   const n = assertLimit(limit);
   if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new RangeError('invalid now');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(organizationId)) {
+    throw new RangeError('invalid organizationId');
+  }
   return db
     .$queryRaw<PublicationRow[]>(
       Prisma.sql`
-    UPDATE "publications" p SET "status" = 'queued'::"publication_status", "updated_at" = now()
-    WHERE p."id" IN (
-      SELECT "id" FROM "publications"
-      WHERE "status" = 'scheduled'::"publication_status"
-        AND "paused_at" IS NULL AND "scheduled_at" <= ${now}
-      ORDER BY "scheduled_at" ASC, "id" ASC
-      LIMIT ${n}
-      FOR UPDATE SKIP LOCKED
+    WITH claimed AS (
+      UPDATE "publications" p
+      SET "status" = 'queued'::"publication_status", "updated_at" = now()
+      WHERE p."id" IN (
+        SELECT "id" FROM "publications"
+        WHERE "organization_id" = ${organizationId}::uuid
+          AND "status" = 'scheduled'::"publication_status"
+          AND "paused_at" IS NULL AND "scheduled_at" <= ${now}
+        ORDER BY "scheduled_at" ASC, "id" ASC
+        LIMIT ${n}
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING p.*
+    ),
+    enqueued AS (
+      INSERT INTO "job_outbox" (
+        "id", "organization_id", "kind", "aggregate_id", "generation",
+        "payload", "available_at", "created_at"
+      )
+      SELECT
+        md5(c."id"::text || ':publish:' || c."generation"::text)::uuid,
+        c."organization_id",
+        'publish'::"outbox_kind",
+        c."id"::text,
+        c."generation",
+        '{}'::jsonb,
+        now(),
+        now()
+      FROM claimed c
+      ON CONFLICT ("kind", "aggregate_id", "generation") DO NOTHING
+      RETURNING "aggregate_id"
     )
-    RETURNING p.*
+    SELECT c.*
+    FROM claimed c
+    LEFT JOIN enqueued e ON e."aggregate_id" = c."id"::text
+    ORDER BY c."scheduled_at" ASC, c."id" ASC
   `,
     )
     .then((rows) => rows.map(mapPublication));

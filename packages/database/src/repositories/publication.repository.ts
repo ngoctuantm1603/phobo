@@ -153,8 +153,13 @@ export class PublicationRepository extends TenantRepository {
 }
 
 export class PublicationSystemRepository extends SystemRepository {
-  claimDue(limit: number, now: Date = new Date()): Promise<Publication[]> {
-    return claimDuePublications(this.db, limit, now);
+  claimDueAndEnqueue(organizationId: string, limit = 100, now: Date = new Date()): Promise<Publication[]> {
+    return claimDuePublications(this.db, organizationId, limit, now);
+  }
+
+  /** @deprecated Scheduler should call claimDueAndEnqueue. Kept while the worker migrates. */
+  claimDue(limit: number, now: Date, organizationId: string): Promise<Publication[]> {
+    return this.claimDueAndEnqueue(organizationId, limit, now);
   }
 
   async findById(id: string): Promise<Publication | null> {

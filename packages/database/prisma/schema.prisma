@@ -226,6 +226,7 @@ model Organization {
   publications         Publication[]
   publicationAttempts  PublicationAttempt[]
   seedComments         SeedComment[]
+  idempotencyKeys      IdempotencyKey[]
 
   @@map("organizations")
 }
@@ -717,6 +718,26 @@ model SeedComment {
   @@unique([publicationId, sortOrder])
   @@index([organizationId, publicationId])
   @@map("seed_comments")
+}
+
+model IdempotencyKey {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  scope            String    @db.VarChar(100)
+  key              String    @db.VarChar(255)
+  requestHash      String    @map("request_hash") @db.VarChar(64)
+  resourceId       String?   @map("resource_id") @db.Uuid
+  responseStatus   Int?      @map("response_status")
+  responseBody     Json?     @map("response_body")
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
 }
 
 /// Append-only. Role DB của app không có UPDATE/DELETE (ARCHITECTURE-v0.2 §8).

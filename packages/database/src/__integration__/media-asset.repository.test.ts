@@ -110,4 +110,46 @@ describe('MEDIA-01 MediaAssetRepository', () => {
     expect(claimed.some((row) => row.id === ready.id)).toBe(false);
     expect(await sys.mediaAsset.findUnique({ where: { id: processing.id } })).not.toBeNull();
   });
+
+  it('chặn delete media đang được content tham chiếu và orphan cleanup bỏ qua media đó', async () => {
+    const media = await mediaFor(A, 'ready');
+    const userId = await uploaderFor(A);
+    const item = await sys.contentItem.create({
+      data: {
+        organizationId: A,
+        title: 'media-reference-' + Date.now(),
+        contentType: 'photo',
+        createdBy: userId,
+      },
+    });
+    const version = await sys.contentVersion.create({
+      data: {
+        organizationId: A,
+        contentItemId: item.id,
+        versionNo: 1,
+        createdBy: userId,
+      },
+    });
+    await sys.contentVersionMedia.create({
+      data: {
+        organizationId: A,
+        contentVersionId: version.id,
+        mediaAssetId: media.id,
+        sortOrder: 0,
+      },
+    });
+
+    const tenantRepo = new MediaAssetRepository(tenantCtx(A));
+    expect(await tenantRepo.isReferenced(media.id)).toBe(true);
+    expect(await tenantRepo.softDeleteIfUnreferenced(media.id)).toBe('in_use');
+
+    const old = new Date('2026-10-01T00:00:00.000Z');
+    await sys.mediaAsset.update({ where: { id: media.id }, data: { deletedAt: old } });
+    const systemRepo = new MediaAssetSystemRepository(systemContext('media-orphan-test'));
+    const orphanIds = (await systemRepo.listOrphanMedia(new Date('2026-11-01T00:00:00.000Z'))).map(
+      (row) => row.id,
+    );
+    expect(orphanIds).not.toContain(media.id);
+    expect(await systemRepo.deleteOrphanMedia(media.id, new Date('2026-11-01T00:00:00.000Z'))).toBe(0);
+  });
 });

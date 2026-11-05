@@ -1,6 +1,7 @@
 import type { JobOutbox, OutboxKind, Prisma } from '@prisma/client';
 import { SystemRepository, TenantRepository } from './base.js';
 import { claimOutboxBatch } from '../tooling/claim.js';
+import type { OrphanMediaRow } from './media-asset.repository.js';
 
 export interface EnqueueInput {
   kind: OutboxKind;
@@ -17,12 +18,6 @@ export interface AdminOutboxRow {
   attempts: number;
   availableAt: Date;
   lastError: string | null;
-}
-
-export interface OrphanMediaRow {
-  id: string;
-  storageKey: string;
-  thumbnailKey: string | null;
 }
 
 /** Tenant: ghi outbox cùng transaction với thay đổi nghiệp vụ (ARCHITECTURE-v0.2 §5). */
@@ -139,7 +134,11 @@ export class JobOutboxSystemRepository extends SystemRepository {
 
   listOrphanMedia(before: Date, limit = 500): Promise<OrphanMediaRow[]> {
     return this.db.mediaAsset.findMany({
-      where: { deletedAt: { lt: before } },
+      where: {
+        deletedAt: { lt: before },
+        contentVersionMedia: { none: {} },
+        contentVariantMedia: { none: {} },
+      },
       orderBy: { deletedAt: 'asc' },
       take: Math.min(Math.max(Math.trunc(limit), 1), 1000),
       select: { id: true, storageKey: true, thumbnailKey: true },
@@ -148,7 +147,14 @@ export class JobOutboxSystemRepository extends SystemRepository {
 
   deleteOrphanMedia(id: string, before: Date): Promise<number> {
     return this.db.mediaAsset
-      .deleteMany({ where: { id, deletedAt: { lt: before } } })
+      .deleteMany({
+        where: {
+          id,
+          deletedAt: { lt: before },
+          contentVersionMedia: { none: {} },
+          contentVariantMedia: { none: {} },
+        },
+      })
       .then((result) => result.count);
   }
 }
