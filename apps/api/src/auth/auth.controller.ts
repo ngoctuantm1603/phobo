@@ -7,6 +7,7 @@ import { CsrfExempt, CurrentActor, CurrentTenant, Public } from './auth.decorato
 import type { RequestActor } from './auth.types.js';
 import { CSRF_COOKIE, SESSION_COOKIE } from './auth.constants.js';
 import { getConfig } from '../config.js';
+import { Authenticated } from '../rbac/rbac.decorators.js';
 
 const loginSchema = z.object({
   email: z.string().email().max(254),
@@ -35,6 +36,7 @@ export class AuthController {
   }
 
   @HttpCode(200)
+  @Authenticated()
   @Post('logout')
   async logout(
     @CurrentTenant() ctx: TenantContext,
@@ -48,16 +50,19 @@ export class AuthController {
     return { ok: true };
   }
 
+  @Authenticated()
   @Get('me')
   me(@CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
     return this.auth.me(ctx, actor);
   }
 
+  @Authenticated()
   @Get('sessions')
   sessions(@CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
     return this.auth.listSessions(ctx, actor);
   }
 
+  @Authenticated()
   @Delete('sessions/:id')
   async revokeSession(
     @Param('id') id: string,
@@ -73,6 +78,7 @@ export class AuthController {
   }
 
   @HttpCode(200)
+  @Authenticated()
   @Post('switch-org')
   async switchOrg(
     @Body() raw: unknown,

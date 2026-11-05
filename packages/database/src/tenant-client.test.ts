@@ -16,6 +16,9 @@ describe('TENANT_SCOPED_MODELS', () => {
       'DomainEvent',
       'DomainEventDelivery',
       'FeatureFlag',
+      'MetaConnection',
+      'FacebookPage',
+      'PageGrant',
     ]) {
       expect(TENANT_SCOPED_MODELS.has(m), m).toBe(true);
     }
@@ -24,7 +27,7 @@ describe('TENANT_SCOPED_MODELS', () => {
 
 describe('RELATION_FIELDS (DB-01 chặn nested write)', () => {
   it('biết field relation của Membership và Session', () => {
-    expect(RELATION_FIELDS.get('Membership')).toEqual(new Set(['organization', 'user']));
+    expect(RELATION_FIELDS.get('Membership')).toEqual(new Set(['organization', 'user', 'pageGrants']));
     expect(RELATION_FIELDS.get('DomainEventDelivery')).toEqual(new Set(['event', 'organization']));
   });
 });

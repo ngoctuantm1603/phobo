@@ -36,6 +36,32 @@ enum MembershipRole {
   @@map("membership_role")
 }
 
+enum MetaConnectionStatus {
+  active
+  expired
+  revoked
+  needs_reconnect
+
+  @@map("meta_connection_status")
+}
+
+enum FacebookPageStatus {
+  active
+  disconnected
+  limited
+
+  @@map("facebook_page_status")
+}
+
+enum PageGrantPermission {
+  view
+  publish
+  approve
+  analytics
+
+  @@map("page_grant_permission")
+}
+
 enum ActorType {
   user
   system
@@ -81,15 +107,18 @@ model Organization {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  memberships   Membership[]
-  sessions      Session[]
-  invitations   Invitation[]
-  auditLogs     AuditLog[]
-  jobOutbox     JobOutbox[]
-  domainEvents  DomainEvent[]
+  memberships     Membership[]
+  sessions        Session[]
+  invitations     Invitation[]
+  auditLogs       AuditLog[]
+  jobOutbox       JobOutbox[]
+  domainEvents    DomainEvent[]
   eventDeliveries DomainEventDelivery[]
-  featureFlags  FeatureFlag[]
-  brands        Brand[]
+  featureFlags    FeatureFlag[]
+  brands          Brand[]
+  metaConnections MetaConnection[]
+  facebookPages   FacebookPage[]
+  pageGrants      PageGrant[]
 
   @@map("organizations")
 }
@@ -103,12 +132,66 @@ model Brand {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facebookPages FacebookPage[]
 
   @@unique([organizationId, slug])
   @@unique([id, organizationId])
   @@index([organizationId, name])
   @@map("brands")
+}
+
+model MetaConnection {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  organizationId    String               @map("organization_id") @db.Uuid
+  connectedByUserId String               @map("connected_by_user_id") @db.Uuid
+  providerUserId    String               @map("provider_user_id")
+  providerAppId     String               @map("provider_app_id")
+  userTokenEnc      String               @map("user_token_enc")
+  tokenExpiresAt    DateTime?            @map("token_expires_at") @db.Timestamptz
+  grantedScopes     String[]             @default([]) @map("granted_scopes")
+  status            MetaConnectionStatus @default(active)
+  lastCheckedAt     DateTime?            @map("last_checked_at") @db.Timestamptz
+  lastError         String?              @map("last_error")
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facebookPages FacebookPage[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status])
+  @@map("meta_connections")
+}
+
+model FacebookPage {
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  organizationId      String             @map("organization_id") @db.Uuid
+  brandId             String?            @map("brand_id") @db.Uuid
+  metaConnectionId    String             @map("meta_connection_id") @db.Uuid
+  providerPageId      String             @map("provider_page_id")
+  name                String
+  category            String?
+  pictureUrl          String?            @map("picture_url")
+  pageTokenEnc        String             @map("page_token_enc")
+  tasks               String[]           @default([])
+  capabilities        Json               @default("{}")
+  capabilityCheckedAt DateTime?          @map("capability_checked_at") @db.Timestamptz
+  status              FacebookPageStatus @default(active)
+  importedAt          DateTime           @default(now()) @map("imported_at") @db.Timestamptz
+  archivedAt          DateTime?          @map("archived_at") @db.Timestamptz
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand          Brand?         @relation(fields: [brandId, organizationId], references: [id, organizationId])
+  metaConnection MetaConnection @relation(fields: [metaConnectionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  pageGrants     PageGrant[]
+
+  @@unique([organizationId, providerPageId])
+  @@unique([id, organizationId])
+  @@index([organizationId, status, id])
+  @@map("facebook_pages")
 }
 
 model User {
@@ -142,10 +225,30 @@ model Membership {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pageGrants   PageGrant[]
 
   @@unique([organizationId, userId])
   @@unique([id, organizationId])
   @@map("memberships")
+}
+
+model PageGrant {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  membershipId   String                @map("membership_id") @db.Uuid
+  facebookPageId String                @map("facebook_page_id") @db.Uuid
+  permissions    PageGrantPermission[] @default([])
+  grantedBy      String                @map("granted_by") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  membership   Membership   @relation(fields: [membershipId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  facebookPage FacebookPage @relation(fields: [facebookPageId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([membershipId, facebookPageId])
+  @@index([organizationId, facebookPageId])
+  @@map("page_grants")
 }
 
 model Session {

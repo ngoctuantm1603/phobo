@@ -15,16 +15,13 @@ afterAll(async () => {
 });
 
 describe('GET /api/v1/admin/health', () => {
-  it('trả ok khi DB sống', async () => {
+  it('anonymous bị 401 vì health yêu cầu session hợp lệ', async () => {
     const res = await app
       .getHttpAdapter()
       .getInstance()
       .inject({ method: 'GET', url: '/api/v1/admin/health' });
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.db).toBe(true);
-    expect(body.status).toBe('ok');
-    expect(typeof body.version).toBe('string');
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error.code).toBe('UNAUTHENTICATED');
   });
   it('route lạ trả error envelope', async () => {
     const res = await app.getHttpAdapter().getInstance().inject({ method: 'GET', url: '/api/v1/nope' });

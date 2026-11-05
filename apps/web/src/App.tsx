@@ -9,6 +9,7 @@ interface Health {
 }
 
 export default function App() {
+  if (window.location.pathname === '/pages') return <PagesScreen />;
   const inviteToken = window.location.pathname.startsWith('/invite/')
     ? window.location.pathname.slice('/invite/'.length)
     : null;
@@ -25,11 +26,12 @@ export default function App() {
   const [displayName, setDisplayName] = useState('');
 
   useEffect(() => {
+    if (!me) return;
     fetch('/api/v1/admin/health')
       .then((r) => r.json() as Promise<Health>)
       .then(setHealth)
       .catch((e: Error) => setError(e.message));
-  }, []);
+  }, [me]);
 
   async function login(e: FormEvent) {
     e.preventDefault();
@@ -207,4 +209,138 @@ export default function App() {
       )}
     </main>
   );
+}
+
+interface PageRow {
+  id: string;
+  name: string;
+  provider_page_id: string;
+  status: string;
+}
+
+interface GrantRow {
+  membership_id: string;
+  permissions: string[];
+}
+
+function PagesScreen() {
+  const [pages, setPages] = useState<PageRow[]>([]);
+  const [pageId, setPageId] = useState('');
+  const [grantsJson, setGrantsJson] = useState('[]');
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadPages();
+  }, []);
+
+  useEffect(() => {
+    if (!pageId) return;
+    void fetch(`/api/v1/pages/${encodeURIComponent(pageId)}/grants`, { credentials: 'include' }).then(
+      async (response) => {
+        if (!response.ok) return;
+        const body = (await response.json()) as { data: GrantRow[] };
+        setGrantsJson(
+          JSON.stringify(
+            body.data.map((grant) => ({
+              membership_id: grant.membership_id,
+              permissions: grant.permissions,
+            })),
+            null,
+            2,
+          ),
+        );
+      },
+    );
+  }, [pageId]);
+
+  async function loadPages() {
+    const response = await fetch('/api/v1/pages', { credentials: 'include' });
+    if (!response.ok) {
+      setMessage(response.status === 401 ? 'Cần đăng nhập trước khi mở /pages.' : 'Không tải được Pages.');
+      return;
+    }
+    const body = (await response.json()) as { data: PageRow[] };
+    setPages(body.data);
+    setPageId((current) => current || body.data[0]?.id || '');
+  }
+
+  async function saveGrants(e: FormEvent) {
+    e.preventDefault();
+    setMessage(null);
+    try {
+      const grants = JSON.parse(grantsJson) as unknown;
+      const csrf = readCookie('phobo_csrf');
+      const response = await fetch(`/api/v1/pages/${encodeURIComponent(pageId)}/grants`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf ?? '' },
+        body: JSON.stringify({ grants }),
+      });
+      const body = (await response.json()) as { error?: { message?: string } };
+      setMessage(response.ok ? 'Đã cập nhật page grants.' : (body.error?.message ?? 'Cập nhật thất bại.'));
+    } catch {
+      setMessage('JSON grants không hợp lệ.');
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 text-slate-900 p-8">
+      <div className="flex items-center justify-between max-w-4xl">
+        <div>
+          <h1 className="text-2xl font-semibold">Pages</h1>
+          <p className="text-slate-600 mt-1">Danh sách Page và form thay thế grants dành cho Admin.</p>
+        </div>
+        <a className="underline text-sm" href="/">
+          Về trang chính
+        </a>
+      </div>
+      {message && <p className="mt-4 text-sm">{message}</p>}
+      <section className="mt-6 max-w-4xl rounded-lg border bg-white p-4">
+        <h2 className="font-medium">Facebook Pages</h2>
+        <ul className="mt-3 divide-y text-sm">
+          {pages.map((page) => (
+            <li key={page.id} className="py-2 flex justify-between gap-4">
+              <span>{page.name}</span>
+              <span className="text-slate-500">
+                {page.provider_page_id} · {page.status}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="mt-6 max-w-4xl rounded-lg border bg-white p-4">
+        <h2 className="font-medium">Page grants</h2>
+        <form className="mt-3 space-y-3" onSubmit={saveGrants}>
+          <select
+            className="w-full border rounded p-2"
+            value={pageId}
+            onChange={(e) => setPageId(e.target.value)}
+          >
+            {pages.map((page) => (
+              <option value={page.id} key={page.id}>
+                {page.name}
+              </option>
+            ))}
+          </select>
+          <textarea
+            className="w-full min-h-64 border rounded p-2 font-mono text-xs"
+            value={grantsJson}
+            onChange={(e) => setGrantsJson(e.target.value)}
+          />
+          <button className="border rounded px-3 py-2" type="submit" disabled={!pageId}>
+            Lưu toàn bộ grants
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
+function readCookie(name: string): string | null {
+  const prefix = `${name}=`;
+  const value = document.cookie
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix));
+  return value ? decodeURIComponent(value.slice(prefix.length)) : null;
 }

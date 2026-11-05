@@ -1,0 +1,61 @@
+import type { MetaConnection, MetaConnectionStatus } from '@prisma/client';
+import {
+  assertTenantRow,
+  assertTenantRows,
+  clampLimit,
+  TenantRepository,
+  toPage,
+  type CursorQuery,
+  type Page,
+} from './base.js';
+
+export interface CreateMetaConnectionInput {
+  connectedByUserId: string;
+  providerUserId: string;
+  providerAppId: string;
+  userTokenEnc: string;
+  tokenExpiresAt?: Date | null;
+  grantedScopes?: string[];
+  status?: MetaConnectionStatus;
+  lastCheckedAt?: Date | null;
+  lastError?: string | null;
+}
+
+export class MetaConnectionRepository extends TenantRepository {
+  async list(q: CursorQuery = {}): Promise<Page<MetaConnection>> {
+    const limit = clampLimit(q.limit);
+    const rows = await this.db.metaConnection.findMany({
+      where: q.cursor ? { id: { gt: q.cursor } } : {},
+      orderBy: { id: 'asc' },
+      take: limit + 1,
+    });
+    return toPage(assertTenantRows(rows, this.ctx, 'MetaConnection'), limit);
+  }
+
+  async findById(id: string): Promise<MetaConnection | null> {
+    const row = await this.db.metaConnection.findFirst({ where: { id } });
+    return row ? assertTenantRow(row, this.ctx, 'MetaConnection') : null;
+  }
+
+  create(input: CreateMetaConnectionInput): Promise<MetaConnection> {
+    return this.db.metaConnection.create({
+      data: {
+        organizationId: this.organizationId,
+        connectedByUserId: input.connectedByUserId,
+        providerUserId: input.providerUserId,
+        providerAppId: input.providerAppId,
+        userTokenEnc: input.userTokenEnc,
+        tokenExpiresAt: input.tokenExpiresAt ?? null,
+        grantedScopes: input.grantedScopes ?? [],
+        status: input.status ?? 'active',
+        lastCheckedAt: input.lastCheckedAt ?? null,
+        lastError: input.lastError ?? null,
+      },
+    });
+  }
+
+  async setStatus(id: string, status: MetaConnectionStatus): Promise<MetaConnection | null> {
+    const updated = await this.db.metaConnection.updateMany({ where: { id }, data: { status } });
+    return updated.count === 1 ? this.findById(id) : null;
+  }
+}
