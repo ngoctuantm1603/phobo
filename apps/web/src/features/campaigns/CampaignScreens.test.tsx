@@ -1,0 +1,112 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  CampaignPreviewTable,
+  CampaignWizardNav,
+  campaignPreviewRowHasConflict,
+  campaignSettingsFromForm,
+  campaignWizardStepFromSearch,
+  moveCampaignContent,
+  type CampaignPreviewRow,
+  type CampaignWarning,
+} from './CampaignScreens';
+
+afterEach(() => cleanup());
+
+const previewRow: CampaignPreviewRow = {
+  pageId: 'page-1',
+  contentItemId: 'content-1',
+  scheduledAtUtc: '2026-11-07T02:00:00.000Z',
+  versionId: 'version-12345678',
+  approvalId: 'approval-1',
+  pageName: 'Page Hà Nội',
+  contentTitle: 'Bài Black Friday',
+};
+
+const duplicateWarning: CampaignWarning = {
+  code: 'DUPLICATE_WINDOW',
+  pageId: 'page-1',
+  contentId: 'content-1',
+  scheduledAt: previewRow.scheduledAtUtc,
+  message: 'Trùng lịch trong cửa sổ 15 phút',
+};
+
+describe('WEB-02 campaign wizard', () => {
+  it('hiển thị đúng 4 bước và chuyển bước khi bấm', () => {
+    const onStepChange = vi.fn();
+    render(<CampaignWizardNav step={1} onStepChange={onStepChange} />);
+    expect(screen.getAllByRole('button')).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: '3. Nội dung' }));
+    expect(onStepChange).toHaveBeenCalledWith(3);
+  });
+
+  it('đọc step hợp lệ từ query string', () => {
+    expect(campaignWizardStepFromSearch('?step=4')).toBe(4);
+    expect(campaignWizardStepFromSearch('?step=2')).toBe(2);
+  });
+
+  it('query step sai quay về bước 1', () => {
+    expect(campaignWizardStepFromSearch('?step=9')).toBe(1);
+    expect(campaignWizardStepFromSearch('')).toBe(1);
+  });
+
+  it('kéo nội dung đổi đúng thứ tự', () => {
+    expect(moveCampaignContent(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b']);
+    expect(moveCampaignContent(['a', 'b', 'c'], 'a', 'c')).toEqual(['b', 'c', 'a']);
+  });
+
+  it('không đổi mảng khi id kéo không tồn tại', () => {
+    const current = ['a', 'b'];
+    expect(moveCampaignContent(current, 'x', 'b')).toBe(current);
+  });
+
+  it('nhận diện conflict đúng item preview', () => {
+    expect(campaignPreviewRowHasConflict(previewRow, [duplicateWarning])).toBe(true);
+    expect(campaignPreviewRowHasConflict({ ...previewRow, pageId: 'page-2' }, [duplicateWarning])).toBe(
+      false,
+    );
+  });
+
+  it('render conflict bằng hàng đỏ có data-conflict', () => {
+    const { container } = render(<CampaignPreviewTable plan={[previewRow]} warnings={[duplicateWarning]} />);
+    expect(screen.getByText('Page Hà Nội')).toBeTruthy();
+    expect(container.querySelector('tr[data-conflict="true"]')).toBeTruthy();
+  });
+
+  it('preview rỗng có empty state', () => {
+    render(<CampaignPreviewTable plan={[]} warnings={[]} />);
+    expect(screen.getByText('Không có item hợp lệ để generate.')).toBeTruthy();
+  });
+
+  it('fixed slots parse và giữ timezone', () => {
+    const result = campaignSettingsFromForm({
+      timezone: 'Asia/Ho_Chi_Minh',
+      mode: 'fixed_slots',
+      slots: '09:00, 14:00',
+      intervalMinutes: '120',
+      daysOfWeek: [1, 2, 3],
+      startIso: '2026-11-07T02:00:00.000Z',
+      endIso: '2026-11-14T02:00:00.000Z',
+      distribution: 'round_robin',
+      jitterMinutes: 5,
+    });
+    expect(result.schedule.slots).toEqual(['09:00', '14:00']);
+    expect(result.timezone).toBe('Asia/Ho_Chi_Minh');
+  });
+
+  it('interval dưới 15 phút bị chặn', () => {
+    expect(() =>
+      campaignSettingsFromForm({
+        timezone: 'Asia/Ho_Chi_Minh',
+        mode: 'interval',
+        slots: '',
+        intervalMinutes: '10',
+        daysOfWeek: [1],
+        startIso: '2026-11-07T02:00:00.000Z',
+        endIso: '2026-11-14T02:00:00.000Z',
+        distribution: 'round_robin',
+        jitterMinutes: 0,
+      }),
+    ).toThrow('intervalMinutes >= 15');
+  });
+});
