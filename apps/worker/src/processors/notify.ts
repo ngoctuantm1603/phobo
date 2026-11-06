@@ -313,4 +313,9 @@ export async function scheduleNotifyConsumer(queue: Queue): Promise<void> {
       } satisfies OutboxJob,
       opts: {
         removeOnComplete: { age: 60 * 60 },
-        removeOnFail: { age: 24 * 60 * 60 }
+        removeOnFail: { age: 24 * 60 * 60 },
+        attempts: 1,
+      },
+    },
+  );
+}
