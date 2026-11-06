@@ -514,7 +514,8 @@ describe('PUBLISH-01 API', () => {
     const storyCreate = await create(storyContent);
     expect(storyCreate.statusCode).toBe(201);
     expect(
-      storyCreate.json<{ data: { renderedPayload: { content_type: string } } }>().data.renderedPayload.content_type,
+      storyCreate.json<{ data: { renderedPayload: { content_type: string } } }>().data.renderedPayload
+        .content_type,
     ).toBe('story');
 
     const longReel = await create(longReelContent);
@@ -545,7 +546,9 @@ describe('PUBLISH-01 API', () => {
       headers: { cookie: auth.cookies },
     });
     expect(processingDetail.statusCode).toBe(200);
-    expect(processingDetail.json<{ data: { provider_processing: boolean } }>().data.provider_processing).toBe(true);
+    expect(processingDetail.json<{ data: { provider_processing: boolean } }>().data.provider_processing).toBe(
+      true,
+    );
 
     await sys.publication.update({
       where: { id: videoPublication.id },
@@ -557,7 +560,9 @@ describe('PUBLISH-01 API', () => {
       headers: { cookie: auth.cookies },
     });
     expect(readyDetail.statusCode).toBe(200);
-    expect(readyDetail.json<{ data: { provider_processing: boolean } }>().data.provider_processing).toBe(false);
+    expect(readyDetail.json<{ data: { provider_processing: boolean } }>().data.provider_processing).toBe(
+      false,
+    );
   });
 
   it('DELETE media trả MEDIA_IN_USE khi content version còn tham chiếu', async () => {

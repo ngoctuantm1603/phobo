@@ -96,9 +96,9 @@ describe('PublicationService', () => {
     } as never);
     const service = new PublicationService({} as never, {} as never);
 
-    await expect(
-      service.get(ctx, owner, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-    ).resolves.toMatchObject({ data: { provider_processing: true } });
+    await expect(service.get(ctx, owner, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')).resolves.toMatchObject({
+      data: { provider_processing: true },
+    });
   });
 
   it('từ chối lịch dưới 1 phút trước khi resolve content', async () => {
