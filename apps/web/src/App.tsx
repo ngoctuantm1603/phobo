@@ -672,7 +672,9 @@ function ContentListScreen() {
         ((newType === 'video' || newType === 'reel') && matchingMedia[0]?.kind !== 'video') ||
         (newType !== 'story' && linkUrl.trim())
       ) {
-        setError('Video/Reel yêu cầu đúng một video ready và không có URL liên kết; Story yêu cầu đúng một ảnh hoặc video ready.');
+        setError(
+          'Video/Reel yêu cầu đúng một video ready và không có URL liên kết; Story yêu cầu đúng một ảnh hoặc video ready.',
+        );
         return;
       }
     }
@@ -802,7 +804,9 @@ function ContentListScreen() {
                   : media
               }
               selected={mediaIds}
-              onChange={(ids) => setMediaIds(['video', 'reel', 'story'].includes(newType) ? ids.slice(-1) : ids)}
+              onChange={(ids) =>
+                setMediaIds(['video', 'reel', 'story'].includes(newType) ? ids.slice(-1) : ids)
+              }
             />
             <button className="rounded border px-4 py-2" disabled={busy || !title.trim()} type="submit">
               {busy ? 'Đang lưu...' : 'Tạo nội dung'}
