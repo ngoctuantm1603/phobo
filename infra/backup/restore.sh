@@ -85,7 +85,19 @@ if [[ -n "$media" ]]; then
   media_volume="$(resolve_media_volume)"
 fi
 
-before_counts="$(capture_table_counts)"
+capture_counts_best_effort() {
+  local table
+  local count
+  for table in "${BACKUP_TABLES[@]}"; do
+    if count="$(db_count_table "$table" 2>/dev/null)" && [[ "$count" =~ ^[0-9]+$ ]]; then
+      printf '%s=%s\n' "$table" "$count"
+    else
+      printf '%s=unavailable\n' "$table"
+    fi
+  done
+}
+
+before_counts="$(capture_counts_best_effort)"
 before_sha="$(printf '%s\n' "$before_counts" | counts_sha256)"
 printf 'before_counts_sha256=%s\n%s\n' "$before_sha" "$before_counts"
 
@@ -101,6 +113,7 @@ restore_notice() {
 trap restore_notice EXIT
 
 log "restoring PostgreSQL dump"
+# shellcheck disable=SC2016 # Expanded by the shell inside the postgres container.
 compose exec -T postgres sh -eu -c '
   export PGPASSWORD="${POSTGRES_PASSWORD:?}"
   exec pg_restore --clean --if-exists --exit-on-error --no-owner --no-privileges -U "${POSTGRES_USER:?}" -d "${POSTGRES_DB:?}"

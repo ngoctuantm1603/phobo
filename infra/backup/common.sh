@@ -50,7 +50,7 @@ compose() {
   elif [[ "$PG_DUMP_MODE" != "direct" ]]; then
     die "environment file not found: $ENV_FILE"
   fi
-  docker compose "${args[@]}" "$@"
+  PHOBO_ENV_FILE="$ENV_FILE" docker compose "${args[@]}" "$@"
 }
 
 prepare_direct_pg_env() {
@@ -61,11 +61,12 @@ prepare_direct_pg_env() {
     while IFS= read -r -d '' item; do
       parts+=("$item")
     done < <(
-      python3 - "$DATABASE_URL" <<'PY'
+      python3 - <<'PY'
+import os
 import sys
 from urllib.parse import unquote, urlparse
 
-url = urlparse(sys.argv[1])
+url = urlparse(os.environ["DATABASE_URL"])
 if url.scheme not in {"postgres", "postgresql"}:
     raise SystemExit("DATABASE_URL must use postgres/postgresql")
 database = unquote(url.path.lstrip("/"))
@@ -103,6 +104,7 @@ db_query() {
     return
   fi
 
+  # shellcheck disable=SC2016 # Expanded by the shell inside the postgres container.
   compose exec -T postgres sh -eu -c '
     export PGPASSWORD="${POSTGRES_PASSWORD:?}"
     exec psql -XAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:?}" -d "${POSTGRES_DB:?}" -c "$1"
@@ -116,6 +118,7 @@ db_dump_custom() {
     return
   fi
 
+  # shellcheck disable=SC2016 # Expanded by the shell inside the postgres container.
   compose exec -T postgres sh -eu -c '
     export PGPASSWORD="${POSTGRES_PASSWORD:?}"
     exec pg_dump -Fc --no-owner --no-privileges -U "${POSTGRES_USER:?}" -d "${POSTGRES_DB:?}"
@@ -221,6 +224,7 @@ snapshot_media() {
   local destination_name
   destination_name="$(basename -- "$destination")"
 
+  # shellcheck disable=SC2016 # Positional parameters are expanded by the helper container shell.
   docker run --rm -v "$volume:/source:ro" -v "$backup_abs:/backup" "$RSYNC_HELPER_IMAGE" sh -eu -c '
       apk add --no-cache rsync >/dev/null
       destination="$1"
@@ -398,6 +402,9 @@ restore_media_to_volume() {
 
 prune_retention() {
   require_nonnegative_integer BACKUP_KEEP_DAYS "$BACKUP_KEEP_DAYS"
+  if [[ "$BACKUP_KEEP_DAYS" == "0" ]]; then
+    return
+  fi
   python3 - "$BACKUP_ROOT" "$BACKUP_KEEP_DAYS" <<'PY'
 import os
 import shutil

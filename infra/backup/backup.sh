@@ -35,13 +35,14 @@ media_final="$BACKUP_ROOT/$media_rel"
 manifest_tmp="$BACKUP_ROOT/manifests/.$timestamp.json.tmp"
 manifest_final="$BACKUP_ROOT/$manifest_rel"
 counts_tmp="$BACKUP_ROOT/.counts-$timestamp.tmp"
+counts_before_tmp="$BACKUP_ROOT/.counts-before-$timestamp.tmp"
 complete=0
 
 [[ ! -e "$dump_final" && ! -e "$media_final" && ! -e "$manifest_final" ]] ||
   die "backup timestamp collision: $timestamp"
 
 cleanup() {
-  rm -f -- "$dump_tmp" "$manifest_tmp" "$counts_tmp" "$BACKUP_ROOT/.manifest.json.tmp" "$BACKUP_ROOT/.last-ok.tmp"
+  rm -f -- "$dump_tmp" "$manifest_tmp" "$counts_tmp" "$counts_before_tmp" "$BACKUP_ROOT/.manifest.json.tmp" "$BACKUP_ROOT/.last-ok.tmp"
   rm -rf -- "$media_tmp"
   if [[ "$complete" != "1" ]]; then
     rm -f -- "$dump_final" "$manifest_final"
@@ -50,12 +51,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+log "capturing table counts before dump"
+capture_table_counts >"$counts_before_tmp"
 log "creating PostgreSQL custom-format dump"
 db_dump_custom "$dump_tmp"
 [[ -s "$dump_tmp" ]] || die "pg_dump produced an empty file"
-
-log "capturing table counts"
+log "capturing table counts after dump"
 capture_table_counts >"$counts_tmp"
+cmp -s "$counts_before_tmp" "$counts_tmp" ||
+  die "tracked table counts changed during pg_dump; retry backup"
 
 previous="$(latest_media_snapshot || true)"
 mkdir -p "$media_tmp"
@@ -76,10 +80,9 @@ mv -- "$manifest_tmp" "$manifest_final"
 
 cp -- "$manifest_final" "$BACKUP_ROOT/.manifest.json.tmp"
 mv -- "$BACKUP_ROOT/.manifest.json.tmp" "$BACKUP_ROOT/manifest.json"
-printf '%s\n' "$created_at" >"$BACKUP_ROOT/.last-ok.tmp"
-mv -- "$BACKUP_ROOT/.last-ok.tmp" "$BACKUP_ROOT/last-ok"
-
 complete=1
 prune_retention
+printf '%s\n' "$created_at" >"$BACKUP_ROOT/.last-ok.tmp"
+mv -- "$BACKUP_ROOT/.last-ok.tmp" "$BACKUP_ROOT/last-ok"
 
 log "backup complete: $dump_rel, $media_rel, $manifest_rel"

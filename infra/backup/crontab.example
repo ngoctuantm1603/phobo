@@ -1,0 +1,15 @@
+# PhoBo production backup schedule.
+# Install for the deployment user after setting BACKUP_ROOT and, optionally,
+# TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID in that user's cron environment or
+# another secret-injection mechanism. Never paste the token into this file.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+CRON_TZ=UTC
+BACKUP_ROOT=/var/backups/phobo
+BACKUP_KEEP_DAYS=14
+
+# 02:30 UTC: database + linked media snapshot.
+30 2 * * * cd /opt/phobo && ./infra/backup/backup.sh >>/var/log/phobo-backup.log 2>&1 || ./infra/backup/notify-telegram.sh "PhoBo backup failed"
+
+# 03:30 UTC: restore the newest backup into an isolated PostgreSQL container.
+30 3 * * * cd /opt/phobo && ./infra/backup/restore-test.sh >>/var/log/phobo-restore-test.log 2>&1 || ./infra/backup/notify-telegram.sh "PhoBo restore test failed"
