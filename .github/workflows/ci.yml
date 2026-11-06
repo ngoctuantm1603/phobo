@@ -277,8 +277,6 @@ jobs:
       SEED_OWNER_PASSWORD: ci-owner-password-not-for-production
       NODE_ENV: test
       COOKIE_SECURE: 'false'
-      META_APP_ID: ''
-      META_APP_SECRET: ''
       MEDIA_PATH: ${{ github.workspace }}/.phobo-ci/e2e-media
     steps:
       - uses: actions/checkout@v4
