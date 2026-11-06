@@ -51,7 +51,7 @@ RUN apk add --no-cache openssl tini \
 COPY --from=build --chown=phobo:phobo /out/api/ ./
 COPY --from=build --chown=phobo:phobo /workspace/packages/database/prisma/ ./prisma/
 
-RUN node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --schema /app/prisma/schema.prisma'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
+RUN node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --schema /app/prisma/schema.prisma','db:seed':'node node_modules/@phobo/database/dist/seed.js'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
   && chown phobo:phobo package.json
 
 USER phobo
