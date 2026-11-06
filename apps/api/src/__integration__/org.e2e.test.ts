@@ -83,6 +83,117 @@ describe('ORG-01 e2e', () => {
     expect(cross.statusCode).toBe(404);
   });
 
+  it('API-REV-01: vai trò đọc brands/members/content/media; email thành viên che theo quyền', async () => {
+    const roles = ['admin', 'manager', 'operator', 'viewer'] as const;
+    const accounts = await Promise.all(
+      roles.map(async (role) => {
+        const email = `org-api-rev-${role}-${stamp}@test.local`;
+        const user = await sys.user.create({
+          data: { email, passwordHash: await hashPassword(password), displayName: `Role ${role}` },
+        });
+        createdUsers.push(user.id);
+        await sys.membership.create({
+          data: { organizationId: orgA, userId: user.id, role, acceptedAt: new Date() },
+        });
+        return { role, email };
+      }),
+    );
+    const owner = await login(ownerEmail);
+    const editor = await login(editorEmail);
+    const ownerMembers = await app.inject({
+      method: 'GET',
+      url: '/api/v1/org/members',
+      headers: { cookie: owner.cookies },
+    });
+    expect(ownerMembers.statusCode).toBe(200);
+    const fullEmail = ownerMembers
+      .json<{ data: { email: string }[] }>()
+      .data.find((m) => m.email === editorEmail);
+    expect(fullEmail?.email).toBe(editorEmail);
+
+    const brand = await app.inject({
+      method: 'POST',
+      url: '/api/v1/org/brands',
+      headers: authHeaders(owner),
+      payload: { name: 'API Revision', slug: `api-revision-${stamp}` },
+    });
+    expect(brand.statusCode).toBe(201);
+    const brandId = brand.json<{ id: string }>().id;
+    const content = await app.inject({
+      method: 'POST',
+      url: '/api/v1/content',
+      headers: authHeaders(editor),
+      payload: { title: 'API revision content', content_type: 'text', body: 'visible' },
+    });
+    expect(content.statusCode).toBe(201);
+    const contentId = content.json<{ data: { id: string } }>().data.id;
+    const media = await sys.mediaAsset.create({
+      data: {
+        organizationId: orgA,
+        uploadedBy: (await sys.membership.findUniqueOrThrow({ where: { id: editorMembershipId } })).userId,
+        kind: 'image',
+        storageKey: `${orgA}/api-revision-${stamp}.png`,
+        originalName: 'revision.png',
+        mime: 'image/png',
+        sizeBytes: 10n,
+        sha256: `api-revision-${stamp}`,
+        status: 'ready',
+      },
+    });
+
+    for (const account of [
+      { role: 'owner', email: ownerEmail },
+      { role: 'editor', email: editorEmail },
+      ...accounts,
+    ]) {
+      const auth =
+        account.role === 'owner' ? owner : account.role === 'editor' ? editor : await login(account.email);
+      for (const url of [
+        '/api/v1/org/brands',
+        `/api/v1/org/brands/${brandId}`,
+        '/api/v1/content',
+        `/api/v1/content/${contentId}`,
+        `/api/v1/content/${contentId}/versions`,
+        '/api/v1/media',
+        `/api/v1/media/${media.id}`,
+      ]) {
+        const response = await app.inject({ method: 'GET', url, headers: { cookie: auth.cookies } });
+        expect(response.statusCode, `${account.role} GET ${url}`).toBe(200);
+      }
+      const members = await app.inject({
+        method: 'GET',
+        url: '/api/v1/org/members',
+        headers: { cookie: auth.cookies },
+      });
+      const canReadMembers = !['operator', 'viewer'].includes(account.role);
+      expect(members.statusCode, `${account.role} GET members`).toBe(canReadMembers ? 200 : 403);
+      if (canReadMembers) {
+        const emails = members.json<{ data: { email: string }[] }>().data.map((m) => m.email);
+        expect(emails).toContain(['owner', 'admin'].includes(account.role) ? editorEmail : `o***@test.local`);
+        if (!['owner', 'admin'].includes(account.role)) expect(emails).not.toContain(editorEmail);
+      }
+      if (['viewer', 'operator'].includes(account.role)) {
+        const denied = await app.inject({
+          method: 'POST',
+          url: '/api/v1/content',
+          headers: authHeaders(auth),
+          payload: { title: 'Forbidden', content_type: 'text', body: 'nope' },
+        });
+        expect(denied.statusCode, `${account.role} POST content`).toBe(403);
+      }
+    }
+
+    const ownerInB = await switchOrg(owner, orgB);
+    for (const url of [
+      `/api/v1/org/brands/${brandId}`,
+      `/api/v1/content/${contentId}`,
+      `/api/v1/media/${media.id}`,
+    ]) {
+      const response = await app.inject({ method: 'GET', url, headers: { cookie: ownerInB.cookies } });
+      expect(response.statusCode, `cross-tenant GET ${url}`).toBe(404);
+    }
+  });
+
   it('DELETE brand đang được tham chiếu trả 409 BRAND_IN_USE trước khi chạm FK', async () => {
     const owner = await login(ownerEmail);
     const created = await app.inject({

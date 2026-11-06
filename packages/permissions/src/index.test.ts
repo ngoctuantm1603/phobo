@@ -28,4 +28,19 @@ describe('can()', () => {
     expect(can({ role: 'manager', pageGrants: g }, 'page.grant.manage', { pageId: 'p1' })).toBe(true);
     expect(can({ role: 'manager', pageGrants: g }, 'page.grant.manage', { pageId: 'p2' })).toBe(false);
   });
+  it('quyền đọc brand, content, media cho mọi role không cần page grant', () => {
+    for (const role of ['owner', 'admin', 'manager', 'editor', 'operator', 'viewer'] as const) {
+      for (const action of ['brand.view', 'content.view', 'media.view'] as const) {
+        expect(can({ role }, action)).toBe(true);
+      }
+    }
+  });
+  it('member.view chỉ cho owner, admin, manager và editor', () => {
+    for (const role of ['owner', 'admin', 'manager', 'editor'] as const) {
+      expect(can({ role }, 'member.view')).toBe(true);
+    }
+    for (const role of ['operator', 'viewer'] as const) {
+      expect(can({ role }, 'member.view')).toBe(false);
+    }
+  });
 });

@@ -14,11 +14,13 @@ const stamp = Date.now();
 const password = 'MEDIA-01-Strong-Password!';
 const emailA = `media-editor-${stamp}@test.local`;
 const emailB = `media-viewer-${stamp}@test.local`;
+const emailC = `media-viewer-same-org-${stamp}@test.local`;
 let app: Awaited<ReturnType<typeof createApp>>;
 let orgA = '';
 let orgB = '';
 let userA = '';
 let userB = '';
+let userC = '';
 let mediaId = '';
 let dir = '';
 let originalMediaPath: string | undefined;
@@ -39,20 +41,25 @@ beforeAll(async () => {
   const b = await sys.organization.create({ data: { name: 'Media B', slug: `media-b-${stamp}` } });
   orgA = a.id;
   orgB = b.id;
-  const [editor, viewer] = await Promise.all([
+  const [editor, viewer, viewerSameOrg] = await Promise.all([
     sys.user.create({
       data: { email: emailA, passwordHash: await hashPassword(password), displayName: 'Editor' },
     }),
     sys.user.create({
       data: { email: emailB, passwordHash: await hashPassword(password), displayName: 'Viewer' },
     }),
+    sys.user.create({
+      data: { email: emailC, passwordHash: await hashPassword(password), displayName: 'Viewer same org' },
+    }),
   ]);
   userA = editor.id;
   userB = viewer.id;
+  userC = viewerSameOrg.id;
   await sys.membership.createMany({
     data: [
       { organizationId: orgA, userId: userA, role: 'editor', acceptedAt: new Date() },
       { organizationId: orgB, userId: userB, role: 'viewer', acceptedAt: new Date() },
+      { organizationId: orgA, userId: userC, role: 'viewer', acceptedAt: new Date() },
     ],
   });
 });
@@ -60,7 +67,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app.close();
   await deleteTestOrgs([orgA, orgB]);
-  await deleteTestUsers([userA, userB]);
+  await deleteTestUsers([userA, userB, userC]);
   await disconnectPrisma();
   await rm(dir, { recursive: true, force: true });
   if (originalMediaPath === undefined) delete process.env.MEDIA_PATH;
@@ -106,6 +113,20 @@ describe('MEDIA-01 upload/stream/tenant e2e', () => {
     const auth = await login(emailA);
     const res = await upload(auth, Buffer.concat([Buffer.from('MZ'), Buffer.alloc(5000)]), 'bad.png');
     expect(res.statusCode).toBe(415);
+  });
+
+  it('API-REV-01 viewer cùng org đọc file được nhưng vẫn không upload', async () => {
+    const viewer = await login(emailC);
+    const file = await app.inject({
+      method: 'GET',
+      url: `/api/v1/media/${mediaId}/file`,
+      headers: { cookie: viewer.cookies },
+    });
+    expect(file.statusCode).toBe(200);
+    expect(file.rawPayload.equals(png)).toBe(true);
+
+    const deniedUpload = await upload(viewer, png, 'viewer.png');
+    expect(deniedUpload.statusCode).toBe(403);
   });
 
   it('org khác không được đọc kể cả khi đã đăng nhập', async () => {

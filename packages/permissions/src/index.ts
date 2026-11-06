@@ -7,6 +7,8 @@ export type PageGrantPermission = (typeof PageGrantPermissions)[number];
 
 export const Actions = [
   'org.manage',
+  'brand.view',
+  'member.view',
   'member.invite',
   'member.disable',
   'meta.connect',
@@ -16,7 +18,9 @@ export const Actions = [
   'page.group.manage',
   'page.tag.manage',
   'page.grant.manage',
+  'media.view',
   'media.upload',
+  'content.view',
   'content.create',
   'content.edit',
   'content.approve',
@@ -46,6 +50,8 @@ const EDIT: readonly Role[] = ['owner', 'admin', 'manager', 'editor'];
 /** Mỗi action: role nào được mặc định; `grant` = với role ngoài owner/admin còn cần page grant tương ứng. */
 export const MATRIX: Record<Action, Rule> = {
   'org.manage': { roles: FULL },
+  'brand.view': { roles: ALL },
+  'member.view': { roles: EDIT },
   'member.invite': { roles: FULL },
   'member.disable': { roles: FULL },
   'meta.connect': { roles: FULL },
@@ -55,7 +61,9 @@ export const MATRIX: Record<Action, Rule> = {
   'page.group.manage': { roles: MGR },
   'page.tag.manage': { roles: MGR },
   'page.grant.manage': { roles: MGR, grant: 'approve' },
+  'media.view': { roles: ALL },
   'media.upload': { roles: EDIT },
+  'content.view': { roles: ALL },
   'content.create': { roles: EDIT },
   'content.edit': { roles: EDIT },
   'content.approve': { roles: MGR, grant: 'approve' },

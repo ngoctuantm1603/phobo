@@ -46,7 +46,7 @@ const rejectPayload = decisionPayload.extend({ note: z.string().trim().min(1).ma
 export class ContentController {
   constructor(@Inject(ContentService) private readonly service: ContentService) {}
 
-  @Can('publication.view', { collection: true })
+  @Can('content.view', { collection: true })
   @Get()
   list(
     @Query('cursor') cursor: string | undefined,
@@ -93,7 +93,7 @@ export class ContentController {
     );
   }
 
-  @Can('publication.view', { collection: true })
+  @Can('content.view', { collection: true })
   @Get(':id')
   get(@Param('id') id: string, @CurrentTenant() ctx: TenantContext) {
     return this.service.get(ctx, parse(uuid, id));
@@ -124,7 +124,7 @@ export class ContentController {
     );
   }
 
-  @Can('publication.view', { collection: true })
+  @Can('content.view', { collection: true })
   @Get(':id/versions')
   versions(@Param('id') id: string, @CurrentTenant() ctx: TenantContext) {
     return this.service.listVersions(ctx, parse(uuid, id));

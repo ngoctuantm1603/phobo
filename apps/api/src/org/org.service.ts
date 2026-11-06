@@ -83,12 +83,12 @@ export class OrgService {
   }
 
   listBrands(ctx: TenantContext, actor: RequestActor) {
-    requireAction(actor.role, 'org.manage');
+    requireAction(actor.role, 'brand.view');
     return new BrandRepository(ctx).list();
   }
 
   async getBrand(ctx: TenantContext, actor: RequestActor, id: string) {
-    requireAction(actor.role, 'org.manage');
+    requireAction(actor.role, 'brand.view');
     const row = await new BrandRepository(ctx).findById(id);
     if (!row) throw notFound('Không tìm thấy brand');
     return row;
@@ -163,13 +163,13 @@ export class OrgService {
   }
 
   async listMembers(ctx: TenantContext, actor: RequestActor, cursor?: string, limit?: number) {
-    requireAction(actor.role, 'org.manage');
+    requireAction(actor.role, 'member.view');
     const page = await new MembershipRepository(ctx).list({ cursor, limit });
     return {
       data: page.data.map((m) => ({
         id: m.id,
         userId: m.userId,
-        email: m.user.email,
+        email: actor.role === 'owner' || actor.role === 'admin' ? m.user.email : maskEmail(m.user.email),
         displayName: m.user.displayName,
         role: m.role,
         acceptedAt: m.acceptedAt,

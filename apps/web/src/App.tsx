@@ -26,6 +26,16 @@ interface AuthMeResponse {
   mfa_required?: boolean;
 }
 
+interface OrgMemberView {
+  id: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  role: string;
+  acceptedAt: string | null;
+  disabledAt: string | null;
+}
+
 export default function App() {
   if (window.location.pathname === '/auth/mfa/setup') return <AuthMfaSetupScreen />;
   if (window.location.pathname === '/auth/mfa') return <AuthMfaChallengeScreen />;
@@ -62,7 +72,7 @@ export default function App() {
   const [csrf, setCsrf] = useState<string | null>(null);
   const [me, setMe] = useState<AuthMeResponse | null>(null);
   const [org, setOrg] = useState<unknown>(null);
-  const [members, setMembers] = useState<unknown>(null);
+  const [members, setMembers] = useState<OrgMemberView[] | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [acceptUrl, setAcceptUrl] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState('');
@@ -120,7 +130,12 @@ export default function App() {
       fetch('/api/v1/org/members', { credentials: 'include' }),
     ]);
     if (o.ok) setOrg(await o.json());
-    if (m.ok) setMembers(await m.json());
+    if (m.ok) {
+      const body = (await m.json()) as { data?: OrgMemberView[] };
+      setMembers(body.data ?? []);
+    } else {
+      setMembers(null);
+    }
   }
 
   async function createInvitation(e: FormEvent) {
@@ -201,7 +216,7 @@ export default function App() {
           Phiên đăng nhập
         </a>
         <a className="underline" href="/pages">
-          Pages
+          Pages / Brands
         </a>
         <a className="underline" href="/media">
           Media
@@ -286,8 +301,36 @@ export default function App() {
         <section className="mt-6 rounded-lg border bg-white p-4 max-w-2xl">
           <h2 className="font-medium">ORG-01 smoke</h2>
           {Boolean(org) && <pre className="mt-2 text-xs overflow-auto">{JSON.stringify(org, null, 2)}</pre>}
-          {Boolean(members) && (
-            <pre className="mt-2 text-xs overflow-auto">{JSON.stringify(members, null, 2)}</pre>
+          {members && (
+            <div className="mt-3 overflow-auto rounded border">
+              <table className="min-w-full text-left text-xs">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th className="p-2">Thành viên</th>
+                    <th className="p-2">Email</th>
+                    <th className="p-2">Vai trò</th>
+                    <th className="p-2">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.map((member) => (
+                    <tr className="border-t" key={member.id}>
+                      <td className="p-2">{member.displayName}</td>
+                      <td className="p-2 font-mono">{member.email}</td>
+                      <td className="p-2">{member.role}</td>
+                      <td className="p-2">{member.disabledAt ? 'Đã vô hiệu hóa' : 'Đang hoạt động'}</td>
+                    </tr>
+                  ))}
+                  {members.length === 0 && (
+                    <tr>
+                      <td className="p-2 text-slate-500" colSpan={4}>
+                        Chưa có thành viên.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           )}
           <form className="mt-4 flex gap-2" onSubmit={createInvitation}>
             <input
