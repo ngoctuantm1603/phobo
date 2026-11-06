@@ -102,7 +102,8 @@ export class LocalDiskStorage implements StorageAdapter {
   async openMedia(key: string): Promise<StorageMediaHandle> {
     const path = this.pathFor(key);
     const info = await stat(path);
-    if (!Number.isSafeInteger(info.size) || info.size <= 0) throw new Error('storage media rỗng hoặc quá lớn');
+    if (!Number.isSafeInteger(info.size) || info.size <= 0)
+      throw new Error('storage media rỗng hoặc quá lớn');
     return {
       size: info.size,
       contentType: contentTypeForKey(key),
