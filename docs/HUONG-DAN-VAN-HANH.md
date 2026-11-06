@@ -24,7 +24,7 @@ Tài liệu dành cho nhân viên TDH sử dụng PhoBo hằng ngày. Ảnh đư
 
 ### 3. Thành viên, mật khẩu và 6 vai trò
 
-Hiện web chưa có form đổi mật khẩu; khi cần đổi, báo Owner/Admin thực hiện theo quy trình tài khoản của TDH. API đổi mật khẩu sẽ thu hồi ngay các phiên đăng nhập khác để tránh giữ phiên cũ. Owner/Admin mời thành viên ở **Thành viên & Brand**.
+Hiện web chưa có form đổi mật khẩu; khi cần đổi, báo Owner/Admin thực hiện theo quy trình tài khoản của TDH. Kỹ thuật có thể dùng `POST /auth/password/change`; sau khi đổi, API thu hồi ngay các phiên đăng nhập khác để tránh giữ phiên cũ. Owner/Admin mời thành viên ở **Thành viên & Brand**.
 
 | Vai trò  | Quyền chính                                           |
 | -------- | ----------------------------------------------------- |
