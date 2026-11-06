@@ -1,6 +1,7 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
+import { useAuth } from '../../lib/auth';
 
 export interface PageRelation {
   id: string;
@@ -48,6 +49,7 @@ export interface GrantRow {
 }
 
 export function PagesScreen() {
+  const { can } = useAuth();
   const [pages, setPages] = useState<PageRow[]>([]);
   const [groups, setGroups] = useState<PageGroupRow[]>([]);
   const [tags, setTags] = useState<PageTagRow[]>([]);
@@ -67,6 +69,9 @@ export function PagesScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selectedPageIds, setSelectedPageIds] = useState<string[]>([]);
+  const [bulkTagId, setBulkTagId] = useState('');
+  const [bulkProgress, setBulkProgress] = useState('');
 
   useEffect(() => {
     void Promise.all([loadPages(), loadOrganizationLists()]);
@@ -265,6 +270,41 @@ export function PagesScreen() {
     }
   }
 
+  async function addTagToSelected() {
+    if (!bulkTagId || selectedPageIds.length === 0 || !can('page.tag.manage')) return;
+    setBusy(true);
+    setError(null);
+    let completed = 0;
+    const failures: string[] = [];
+    try {
+      for (const id of selectedPageIds) {
+        const page = pages.find((item) => item.id === id);
+        if (!page) continue;
+        const ids = [...new Set([...page.tags.map((tag) => tag.id), bulkTagId])];
+        try {
+          const response = await apiFetch(`/api/v1/pages/${encodeURIComponent(id)}/tags`, {
+            method: 'PUT',
+            body: JSON.stringify({ tag_ids: ids }),
+          });
+          if (!response.ok) failures.push(page.name);
+        } catch {
+          failures.push(page.name);
+        }
+        completed++;
+        setBulkProgress(`${completed}/${selectedPageIds.length} Page`);
+      }
+      setMessage(
+        failures.length
+          ? `Đã xử lý ${completed} Page; lỗi: ${failures.join(', ')}`
+          : `Đã gắn nhãn cho ${completed} Page.`,
+      );
+      setSelectedPageIds([]);
+      await loadPages();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function recheck(page: PageRow) {
     if (
       await mutate(
@@ -398,10 +438,57 @@ export function PagesScreen() {
           </div>
         </form>
 
+        {can('page.tag.manage') && (
+          <section
+            className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border bg-white p-3 text-sm"
+            aria-label="Gắn nhãn hàng loạt"
+          >
+            <span>Đã chọn {selectedPageIds.length} Page</span>
+            <select
+              className="rounded border p-2"
+              aria-label="Nhãn áp dụng hàng loạt"
+              value={bulkTagId}
+              onChange={(event) => setBulkTagId(event.target.value)}
+            >
+              <option value="">Chọn nhãn</option>
+              {tags.map((tag) => (
+                <option key={tag.id} value={tag.id}>
+                  {tag.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="rounded border px-3 py-2 disabled:opacity-50"
+              disabled={busy || !selectedPageIds.length || !bulkTagId}
+              onClick={() => void addTagToSelected()}
+            >
+              Gắn nhãn cho Page đã chọn
+            </button>
+            {bulkProgress && (
+              <span role="status" className="text-slate-600">
+                {bulkProgress}
+              </span>
+            )}
+          </section>
+        )}
+
         <div className="mt-6 overflow-auto rounded-xl border bg-white">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left">
               <tr>
+                {can('page.tag.manage') && (
+                  <th className="p-3">
+                    <input
+                      aria-label="Chọn tất cả Page"
+                      type="checkbox"
+                      checked={pages.length > 0 && selectedPageIds.length === pages.length}
+                      onChange={(event) =>
+                        setSelectedPageIds(event.target.checked ? pages.map((page) => page.id) : [])
+                      }
+                    />
+                  </th>
+                )}
                 <th className="p-3">Page</th>
                 <th className="p-3">Brand</th>
                 <th className="p-3">Nhóm / nhãn</th>
@@ -413,6 +500,16 @@ export function PagesScreen() {
             <tbody>
               {pages.map((page) => (
                 <tr className="border-t align-top" key={page.id}>
+                  {can('page.tag.manage') && (
+                    <td className="p-3">
+                      <input
+                        type="checkbox"
+                        aria-label={`Chọn ${page.name}`}
+                        checked={selectedPageIds.includes(page.id)}
+                        onChange={() => toggleId(setSelectedPageIds, selectedPageIds, page.id)}
+                      />
+                    </td>
+                  )}
                   <td className="p-3">
                     <button
                       className="text-left font-medium underline"
@@ -467,7 +564,7 @@ export function PagesScreen() {
               ))}
               {pages.length === 0 && (
                 <tr>
-                  <td className="p-6 text-center text-slate-500" colSpan={6}>
+                  <td className="p-6 text-center text-slate-500" colSpan={can('page.tag.manage') ? 7 : 6}>
                     Không có Page phù hợp bộ lọc.
                   </td>
                 </tr>

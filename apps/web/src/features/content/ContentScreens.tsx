@@ -1,5 +1,8 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
+import { validateContentPayload } from '@phobo/shared';
+import { MediaPickerDialog } from '../media/MediaPickerDialog';
+import { useAuth } from '../../lib/auth';
 import type { MediaRow, MediaListResponse } from '../media/MediaScreen';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import type { PageRow } from '../pages/PagesScreen';
@@ -67,6 +70,7 @@ export interface ContentDetailRow extends ContentListRow {
 }
 
 export function ContentListScreen() {
+  const { can } = useAuth();
   const [rows, setRows] = useState<ContentListRow[]>([]);
   const [media, setMedia] = useState<MediaRow[]>([]);
   const [q, setQ] = useState('');
@@ -110,6 +114,22 @@ export function ContentListScreen() {
 
   async function createContent(e: FormEvent) {
     e.preventDefault();
+    const issues = validateContentPayload(newType, {
+      body,
+      linkUrl,
+      seedComments: splitLines(seedComments),
+      media: media
+        .filter((item) => mediaIds.includes(item.id))
+        .map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          status: item.status,
+        })),
+    });
+    if (issues.length) {
+      setError(issues.map((issue) => issue.message).join(' · '));
+      return;
+    }
     if (['video', 'reel', 'story'].includes(newType)) {
       const matchingMedia = media.filter((item) => mediaIds.includes(item.id));
       if (
@@ -252,8 +272,21 @@ export function ContentListScreen() {
               onChange={(ids) =>
                 setMediaIds(['video', 'reel', 'story'].includes(newType) ? ids.slice(-1) : ids)
               }
+              onRefresh={() => void loadReadyMedia()}
+              kind={
+                ['photo', 'multi_photo'].includes(newType)
+                  ? 'image'
+                  : ['video', 'reel'].includes(newType)
+                    ? 'video'
+                    : undefined
+              }
+              single={['photo', 'video', 'reel', 'story'].includes(newType)}
             />
-            <button className="rounded border px-4 py-2" disabled={busy || !title.trim()} type="submit">
+            <button
+              className="rounded border px-4 py-2"
+              disabled={busy || !title.trim() || !can('content.create')}
+              type="submit"
+            >
               {busy ? 'Đang lưu...' : 'Tạo nội dung'}
             </button>
           </form>
@@ -327,6 +360,7 @@ export function ContentListScreen() {
 }
 
 export function ContentDetailScreen({ itemId }: { itemId: string }) {
+  const { can } = useAuth();
   const [item, setItem] = useState<ContentDetailRow | null>(null);
   const [media, setMedia] = useState<MediaRow[]>([]);
   const [pages, setPages] = useState<PageRow[]>([]);
@@ -344,6 +378,7 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [compareVersions, setCompareVersions] = useState<[string, string]>(['', '']);
 
   useEffect(() => {
     void loadAll();
@@ -376,6 +411,11 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
       setPages(pageRows);
       setPageId((currentPage) => currentPage || pageRows[0]?.id || '');
     }
+  }
+
+  async function refreshReadyMedia() {
+    const response = await apiFetch('/api/v1/media?status=ready');
+    if (response.ok) setMedia(((await response.json()) as MediaListResponse).data ?? []);
   }
 
   useEffect(() => {
@@ -503,14 +543,23 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
                 onChange={(e) => setSeedComments(e.target.value)}
                 placeholder="Seed comments, mỗi dòng một comment"
               />
-              <MediaPicker rows={media} selected={versionMediaIds} onChange={setVersionMediaIds} />
+              <MediaPicker
+                rows={media}
+                selected={versionMediaIds}
+                onChange={setVersionMediaIds}
+                onRefresh={() => void refreshReadyMedia()}
+              />
               <input
                 className="w-full rounded border p-2"
                 value={changeNote}
                 onChange={(e) => setChangeNote(e.target.value)}
                 placeholder="Ghi chú thay đổi"
               />
-              <button className="rounded border px-3 py-2" disabled={busy} type="submit">
+              <button
+                className="rounded border px-3 py-2"
+                disabled={busy || !can('content.edit')}
+                type="submit"
+              >
                 Tạo version
               </button>
             </form>
@@ -552,9 +601,18 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
                 <option value="override">override media</option>
               </select>
               {variantMediaMode === 'override' && (
-                <MediaPicker rows={media} selected={variantMediaIds} onChange={setVariantMediaIds} />
+                <MediaPicker
+                  rows={media}
+                  selected={variantMediaIds}
+                  onChange={setVariantMediaIds}
+                  onRefresh={() => void refreshReadyMedia()}
+                />
               )}
-              <button className="rounded border px-3 py-2" disabled={busy || !pageId} type="submit">
+              <button
+                className="rounded border px-3 py-2"
+                disabled={busy || !pageId || !can('content.edit')}
+                type="submit"
+              >
                 Lưu variant
               </button>
             </form>
@@ -566,7 +624,7 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               className="rounded border px-3 py-2"
-              disabled={busy || item.status !== 'draft'}
+              disabled={busy || item.status !== 'draft' || !can('content.edit')}
               onClick={() =>
                 void mutate(
                   '/api/v1/content/' + encodeURIComponent(itemId) + '/submit',
@@ -580,7 +638,7 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
             </button>
             <button
               className="rounded border px-3 py-2"
-              disabled={busy || item.status !== 'pending_approval'}
+              disabled={busy || item.status !== 'pending_approval' || !can('content.approve')}
               onClick={() =>
                 void mutate(
                   '/api/v1/content/' + encodeURIComponent(itemId) + '/approve',
@@ -594,7 +652,9 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
             </button>
             <button
               className="rounded border px-3 py-2"
-              disabled={busy || item.status !== 'pending_approval' || !rejectNote.trim()}
+              disabled={
+                busy || item.status !== 'pending_approval' || !rejectNote.trim() || !can('content.approve')
+              }
               onClick={() =>
                 void mutate(
                   '/api/v1/content/' + encodeURIComponent(itemId) + '/reject',
@@ -614,7 +674,7 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
             />
             <button
               className="rounded border px-3 py-2"
-              disabled={busy || item.status === 'archived'}
+              disabled={busy || item.status === 'archived' || !can('content.edit')}
               onClick={() =>
                 void mutate(
                   '/api/v1/content/' + encodeURIComponent(itemId) + '/archive',
@@ -632,6 +692,45 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <section className="rounded-xl border bg-white p-5">
             <h2 className="font-medium">Lịch sử version</h2>
+            {item.versions.length >= 2 && (
+              <div className="mt-3 space-y-3 rounded-lg bg-slate-50 p-3 text-sm">
+                <p className="font-medium">So sánh nội dung hai version</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[0, 1].map((index) => (
+                    <label key={index}>
+                      Version {index + 1}
+                      <select
+                        className="ml-2 rounded border bg-white px-2 py-1"
+                        value={compareVersions[index] || item.versions[index]?.id || ''}
+                        onChange={(event) =>
+                          setCompareVersions((current) =>
+                            index === 0 ? [event.target.value, current[1]] : [current[0], event.target.value],
+                          )
+                        }
+                      >
+                        {item.versions.map((version) => (
+                          <option key={version.id} value={version.id}>
+                            v{version.versionNo}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[0, 1].map((index) => (
+                    <pre
+                      key={index}
+                      className="min-h-20 whitespace-pre-wrap rounded border bg-white p-3 text-xs"
+                    >
+                      {item.versions.find(
+                        (version) => version.id === (compareVersions[index] || item.versions[index]?.id),
+                      )?.body || 'Không có nội dung'}
+                    </pre>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="mt-3 space-y-3">
               {item.versions.map((version) => (
                 <article className="rounded border p-3 text-sm" key={version.id}>
@@ -674,14 +773,30 @@ export function MediaPicker({
   rows,
   selected,
   onChange,
+  onRefresh,
+  kind,
+  single,
 }: {
   rows: MediaRow[];
   selected: string[];
   onChange: (ids: string[]) => void;
+  onRefresh?: () => void;
+  kind?: 'image' | 'video';
+  single?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   return (
     <div>
-      <div className="text-sm font-medium">Media ready</div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-sm font-medium">Media đã sẵn sàng</div>
+        <button
+          type="button"
+          className="rounded border bg-white px-3 py-2 text-sm"
+          onClick={() => setOpen(true)}
+        >
+          Mở thư viện / tải file
+        </button>
+      </div>
       <div className="mt-2 grid max-h-48 gap-2 overflow-auto rounded border p-2 sm:grid-cols-2">
         {rows.map((row) => (
           <label className="flex items-center gap-2 text-sm" key={row.id}>
@@ -711,6 +826,17 @@ export function MediaPicker({
         ))}
         {rows.length === 0 && <span className="text-sm text-slate-500">Chưa có media ready.</span>}
       </div>
+      <MediaPickerDialog
+        open={open}
+        selected={selected}
+        onChange={onChange}
+        onClose={() => {
+          setOpen(false);
+          onRefresh?.();
+        }}
+        kind={kind}
+        single={single}
+      />
     </div>
   );
 }
