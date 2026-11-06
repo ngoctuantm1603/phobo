@@ -16,6 +16,7 @@ const stamp = Date.now();
 const ownerEmail = `org-owner-${stamp}@test.local`;
 const editorEmail = `org-editor-${stamp}@test.local`;
 const password = 'Org-01-Test-Password!';
+const invitationRateLimitIp = `203.0.113.${((stamp + 73) % 200) + 20}`;
 
 beforeAll(async () => {
   app = await createApp();
@@ -234,7 +235,7 @@ describe('ORG-01 e2e', () => {
       const response = await app.inject({
         method: 'POST',
         url: `/api/v1/invitations/${token}/accept`,
-        remoteAddress: '203.0.113.88',
+        remoteAddress: invitationRateLimitIp,
         payload: { password: 'wrong-password' },
       });
       expect(response.statusCode).toBe(attempt === 5 ? 429 : 401);

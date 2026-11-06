@@ -12,6 +12,7 @@ let orgA = '';
 let orgB = '';
 let userId = '';
 let membershipA = '';
+let rateLimitIp = '';
 const email = `auth-${Date.now()}@test.local`;
 const password = 'Auth-01-Test-Password!';
 
@@ -19,6 +20,7 @@ beforeAll(async () => {
   app = await createApp();
   await app.init();
   const stamp = Date.now();
+  rateLimitIp = `203.0.113.${(stamp % 200) + 20}`;
   const a = await sys.organization.create({ data: { name: 'Auth A', slug: `auth-a-${stamp}` } });
   const b = await sys.organization.create({ data: { name: 'Auth B', slug: `auth-b-${stamp}` } });
   orgA = a.id;
@@ -84,14 +86,14 @@ describe('AUTH-01 e2e', () => {
     const first = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      remoteAddress: '203.0.113.10',
+      remoteAddress: rateLimitIp,
       payload: { email: badEmail, password: 'wrong' },
     });
     expect(first.statusCode).toBe(401);
     const badPass = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      remoteAddress: '203.0.113.10',
+      remoteAddress: rateLimitIp,
       payload: { email, password: 'wrong' },
     });
     expect(badPass.statusCode).toBe(401);
@@ -101,14 +103,14 @@ describe('AUTH-01 e2e', () => {
       await app.inject({
         method: 'POST',
         url: '/api/v1/auth/login',
-        remoteAddress: '203.0.113.10',
+        remoteAddress: rateLimitIp,
         payload: { email: badEmail, password: 'wrong' },
       });
     }
     const fifth = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      remoteAddress: '203.0.113.10',
+      remoteAddress: rateLimitIp,
       payload: { email: badEmail, password: 'wrong' },
     });
     expect(fifth.statusCode).toBe(429);

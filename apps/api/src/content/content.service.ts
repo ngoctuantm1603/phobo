@@ -399,10 +399,7 @@ export class ContentService {
       seedComments: input.seedComments,
       media: media.map((row) => ({
         id: row.id,
-        // Page stories accept either a photo or a video. The shared V1 validator treats
-        // every non-photo type as video-only, so normalize story media here while preserving
-        // its ready-state/count checks.
-        kind: contentType === 'story' ? 'video' : row.kind,
+        kind: row.kind,
         status: row.status,
       })),
     });

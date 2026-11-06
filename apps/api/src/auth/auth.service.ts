@@ -1,11 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  generateCsrfToken,
-  generateSessionToken,
-  hashPassword,
-  hashSessionToken,
-  verifyPassword,
-} from '@phobo/auth';
+import { hashPassword, verifyPassword } from '@phobo/auth';
 import {
   OrganizationRepository,
   SessionRepository,
@@ -25,16 +19,16 @@ import {
 } from '@phobo/shared';
 import pino from 'pino';
 import { AuditService } from '../audit/audit.service.js';
-import { getConfig } from '../config.js';
 import { LoginRateLimitService } from './rate-limit.service.js';
 import { MfaService } from './mfa.service.js';
+import { createAuthSession, type SessionRequestMeta } from './session-factory.js';
 import type { RequestActor } from './auth.types.js';
+
+export type { AuthCookies } from './session-factory.js';
 
 const DUMMY_HASH = hashPassword('phobo-dummy-password-never-used');
 
-export interface RequestMeta {
-  ip: string;
-  userAgent: string | null;
+export interface RequestMeta extends SessionRequestMeta {
   requestId?: string;
 }
 
@@ -42,12 +36,6 @@ export interface LoginInput {
   email: string;
   password: string;
   organizationSlug?: string;
-}
-
-export interface AuthCookies {
-  sessionToken: string;
-  csrfToken: string;
-  expiresAt: Date;
 }
 
 @Injectable()
@@ -144,7 +132,7 @@ export class AuthService {
       const txSessions = new SessionSystemRepository(sys, tx);
       if (rehashed) await txUsers.updatePasswordHash(user.id, rehashed);
       await txUsers.touchLastLogin(user.id);
-      const nextCookies = await this.createSession(txSessions, user.id, selected.organizationId, meta);
+      const nextCookies = await createAuthSession(txSessions, user.id, selected.organizationId, meta);
       await this.audit.record(
         tenantContext(selected.organizationId, user.id, meta.requestId),
         'auth.login',
@@ -264,7 +252,7 @@ export class AuthService {
     const cookies = await withSystemTx(sys, async (tx) => {
       const sessions = new SessionSystemRepository(sys, tx);
       await sessions.revoke(currentSessionId);
-      const nextCookies = await this.createSession(
+      const nextCookies = await createAuthSession(
         sessions,
         actor.userId,
         target.organizationId,
@@ -285,29 +273,6 @@ export class AuthService {
       return nextCookies;
     });
     return { cookies, organization: target.organization, role: target.role };
-  }
-
-  private async createSession(
-    sessions: SessionSystemRepository,
-    userId: string,
-    organizationId: string,
-    meta: RequestMeta,
-    mfaVerified = false,
-  ): Promise<AuthCookies> {
-    const cfg = getConfig();
-    const sessionToken = generateSessionToken();
-    const csrfToken = generateCsrfToken();
-    const expiresAt = new Date(Date.now() + cfg.SESSION_TTL_HOURS * 60 * 60_000);
-    await sessions.create({
-      userId,
-      organizationId,
-      tokenHash: hashSessionToken(sessionToken),
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-      expiresAt,
-      mfaVerifiedAt: mfaVerified ? new Date() : null,
-    });
-    return { sessionToken, csrfToken, expiresAt };
   }
 }
 

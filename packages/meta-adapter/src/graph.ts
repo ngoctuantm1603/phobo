@@ -295,8 +295,9 @@ export class GraphMetaAdapter implements MetaAdapter {
     });
     const rawStatus = typeof response.status === 'string' ? response.status : response.status?.video_status;
     const status = rawStatus?.toLowerCase();
+    const permalink = response.permalink_url ?? null;
     return {
-      permalink: response.permalink_url ?? null,
+      permalink: permalink?.startsWith('/') ? `https://www.facebook.com${permalink}` : permalink,
       videoStatus:
         status === 'error' || status === 'failed'
           ? 'error'
@@ -396,7 +397,7 @@ export class GraphMetaAdapter implements MetaAdapter {
     while (offset < media.size) {
       if (end <= offset || end > media.size)
         throw new MetaApiError('FATAL', 'Meta upload offset không hợp lệ');
-      if (++index > Math.ceil(media.size / 1) + 1)
+      if (++index > Math.ceil(media.size / UPLOAD_CHUNK_BYTES) * 2 + 2)
         throw new MetaApiError('FATAL', 'Meta upload không tiến triển');
       await hooks?.beforeMediaUpload?.({
         storageKey: key,

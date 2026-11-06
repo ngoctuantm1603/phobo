@@ -56,6 +56,8 @@ export function validateContentPayload(
     validateMediaCount(issues, media, 'image', 1, 1);
   } else if (contentType === 'multi_photo') {
     validateMediaCount(issues, media, 'image', 2, 10);
+  } else if (contentType === 'story') {
+    validateStoryMedia(issues, media);
   } else {
     validateMediaCount(issues, media, 'video', 1, 1);
   }
@@ -83,6 +85,15 @@ function validateMediaCount(
     });
   }
   if (media.some((item) => item.kind !== kind)) {
+    issues.push({ field: 'media_ids', message: 'Sai loại media cho content_type' });
+  }
+}
+
+function validateStoryMedia(issues: ContentValidationIssue[], media: ContentMediaRef[]) {
+  if (media.length !== 1) {
+    issues.push({ field: 'media_ids', message: 'Cần đúng 1 media' });
+  }
+  if (media.some((item) => item.kind !== 'image' && item.kind !== 'video')) {
     issues.push({ field: 'media_ids', message: 'Sai loại media cho content_type' });
   }
 }

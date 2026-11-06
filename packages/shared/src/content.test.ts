@@ -17,6 +17,11 @@ describe('CONTENT-01 content validation', () => {
     expect(validateContentPayload('photo', { media: [image] })).toEqual([]);
     expect(validateContentPayload('multi_photo', { media: [image, image] })).toEqual([]);
     expect(validateContentPayload('video', { media: [video] })).toEqual([]);
+    expect(validateContentPayload('story', { media: [image] })).toEqual([]);
+    expect(validateContentPayload('story', { media: [video] })).toEqual([]);
+    expect(validateContentPayload('story', { media: [image, video] })).toEqual([
+      { field: 'media_ids', message: 'Cần đúng 1 media' },
+    ]);
     expect(validateContentPayload('reel', { media: [image] })).toEqual([
       { field: 'media_ids', message: 'Sai loại media cho content_type' },
     ]);

@@ -418,7 +418,7 @@ describe('PUBLISH-01 processor acceptance', () => {
     });
     expect(memory.outbox.at(-1)).toMatchObject({
       kind: 'reconcile',
-      generation: 1,
+      generation: 11,
       availableAt: new Date(NOW.getTime() + 60_000),
     });
     expect(ctx.storage.get).not.toHaveBeenCalled();
@@ -438,19 +438,19 @@ describe('PUBLISH-01 processor acceptance', () => {
     adapter.setPostStatus('provider-video', { permalink: null, videoStatus: 'processing' });
     const ctx = processorContext(adapter);
 
-    await processReconcile(reconcileJob(1), ctx);
+    await processReconcile(reconcileJob(11), ctx);
     expect(memory.publication!.status).toBe('published');
     expect(memory.outbox.at(-1)).toMatchObject({
       kind: 'reconcile',
-      generation: 2,
+      generation: 12,
       availableAt: new Date(NOW.getTime() + 5 * 60_000),
     });
 
-    await processReconcile(reconcileJob(2), ctx);
+    await processReconcile(reconcileJob(12), ctx);
     expect(memory.publication!.status).toBe('published');
     expect(memory.outbox.at(-1)).toMatchObject({
       kind: 'reconcile',
-      generation: 3,
+      generation: 13,
       availableAt: new Date(NOW.getTime() + 15 * 60_000),
     });
 
@@ -458,7 +458,7 @@ describe('PUBLISH-01 processor acceptance', () => {
       permalink: 'https://facebook.test/provider-video',
       videoStatus: 'ready',
     });
-    await processReconcile(reconcileJob(3), ctx);
+    await processReconcile(reconcileJob(13), ctx);
     expect(memory.publication!.status).toBe('published');
     expect(memory.publication!.providerPermalink).toBe('https://facebook.test/provider-video');
     expect(adapter.callCount('getPostPermalink')).toBe(3);
@@ -476,7 +476,7 @@ describe('PUBLISH-01 processor acceptance', () => {
     const adapter = adapterWithPage();
     adapter.setPostStatus('provider-video', { permalink: null, videoStatus: 'error' });
 
-    await processReconcile(reconcileJob(1), processorContext(adapter));
+    await processReconcile(reconcileJob(11), processorContext(adapter));
 
     expect(memory.publication!.status).toBe('published');
     expect(memory.publication!.needsReviewReason).toBe('PROVIDER_PROCESSING_FAILED');
@@ -485,6 +485,54 @@ describe('PUBLISH-01 processor acceptance', () => {
       payload: { reason: 'PROVIDER_PROCESSING_FAILED' },
     });
     expect(memory.outbox).toHaveLength(0);
+  });
+
+  it('does not reveal a page token when published reconcile has neither permalink work nor seed comments', async () => {
+    memory.publication = publication({ content_type: 'text', seed_comments: [] });
+    memory.publication!.status = 'published';
+    memory.publication!.providerPostId = 'provider-text';
+    memory.publication!.providerPermalink = 'https://facebook.test/provider-text';
+    memory.publication!.publishedAt = NOW;
+    const ctx = processorContext(adapterWithPage());
+
+    await processReconcile(reconcileJob(1), ctx);
+
+    expect(ctx.secrets.reveal).not.toHaveBeenCalled();
+  });
+
+  it('uses a fresh permalink reconcile generation after SENT_UNKNOWN review and retry-anyway generation bump', async () => {
+    const bytes = Buffer.from('retry-anyway-video');
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    memory.publication = publication({
+      content_type: 'video',
+      media: [{ media_id: 'video-1', storage_key: 'org/video.mp4', sha256: hash }],
+    });
+    const uncertainAdapter = adapterWithPage();
+    uncertainAdapter.failNext('publish', 'SENT_UNKNOWN');
+
+    await processPublish(publishJob(1), processorContext(uncertainAdapter, bytes));
+    expect(memory.publication!.status).toBe('unknown');
+    expect(memory.outbox.at(-1)).toMatchObject({ kind: 'reconcile', generation: 1 });
+    await processReconcile(reconcileJob(1), processorContext(uncertainAdapter, bytes));
+    expect(memory.publication!.status).toBe('needs_review');
+
+    // Equivalent state produced by PublicationsService.retryAnyway: a fresh publication generation.
+    memory.publication!.status = 'queued';
+    memory.publication!.generation = 2;
+    memory.publication!.needsReviewReason = null;
+    const retryAdapter = chunkingVideoAdapter(1);
+    const retryCtx = processorContext(retryAdapter, bytes);
+    await processPublish(publishJob(2), retryCtx);
+
+    expect(memory.publication!.status).toBe('published');
+    expect(memory.outbox.at(-1)).toMatchObject({ kind: 'reconcile', generation: 21 });
+    retryAdapter.setPostStatus('provider-video', {
+      permalink: 'https://facebook.test/provider-video',
+      videoStatus: 'ready',
+    });
+    await processReconcile(reconcileJob(21), retryCtx);
+    expect(memory.publication!.providerPermalink).toBe('https://facebook.test/provider-video');
+    expect(retryAdapter.callCount('getPostPermalink')).toBe(1);
   });
 
   it('never resends a seed comment after provider success becomes DB-uncertain', async () => {
