@@ -52,9 +52,23 @@ describe('TRUST_PROXY', () => {
 
     expect(response.json()).toEqual({ ip: '127.0.0.1' });
   });
+
+  it('mặc định không tin proxy khi TRUST_PROXY không được cấu hình', async () => {
+    const adapter = testAdapter();
+    const fastify = adapter.getInstance();
+    fastify.get('/ip', (request) => ({ ip: request.ip }));
+
+    const response = await fastify.inject({
+      method: 'GET',
+      url: '/ip',
+      headers: { 'x-forwarded-for': '1.2.3.4, 10.0.0.1' },
+    });
+
+    expect(response.json()).toEqual({ ip: '127.0.0.1' });
+  });
 });
 
-function testAdapter(trustProxy: boolean) {
+function testAdapter(trustProxy?: boolean) {
   const adapter = createFastifyAdapter({
     NODE_ENV: 'test',
     DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
@@ -62,7 +76,7 @@ function testAdapter(trustProxy: boolean) {
     SESSION_SECRET: 'x'.repeat(40),
     LOG_LEVEL: 'fatal',
     MFA_ENFORCE: 'false',
-    TRUST_PROXY: String(trustProxy),
+    ...(trustProxy === undefined ? {} : { TRUST_PROXY: String(trustProxy) }),
   });
   adapters.push(adapter);
   return adapter;
