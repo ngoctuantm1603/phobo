@@ -6,11 +6,10 @@ import { dirname, resolve } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const workspace = resolve(here, '../../..');
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-const child = spawn(
-  pnpm,
-  ['--dir', workspace, '--filter', '@phobo/worker', 'exec', 'tsx', '--conditions=development', 'src/main.ts'],
-  { env: process.env, stdio: 'inherit' },
-);
+const child = spawn(pnpm, ['--dir', workspace, '--filter', '@phobo/worker', 'start'], {
+  env: process.env,
+  stdio: 'inherit',
+});
 
 let ready = false;
 const server = createServer((request, response) => {

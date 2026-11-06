@@ -12,7 +12,9 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   globalSetup: './global-setup.ts',
   globalTeardown: './global-teardown.ts',
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list'], ['html', { open: 'never' }]],
+  reporter: process.env.CI
+    ? [['list'], ['html', { open: 'never' }]]
+    : [['list'], ['html', { open: 'never' }]],
   outputDir: 'test-results',
   use: {
     ...devices['Desktop Chrome'],
@@ -23,22 +25,22 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'pnpm --dir ../.. --filter @phobo/api exec tsx --conditions=development src/main.ts',
+      command: 'pnpm --dir ../.. --filter @phobo/api start',
       port: 3000,
       reuseExistingServer: !process.env.CI,
-      timeout: 60_000,
+      timeout: 120_000,
     },
     {
       command: 'node scripts/worker-server.mjs',
       url: 'http://127.0.0.1:3789/ready',
       reuseExistingServer: false,
-      timeout: 60_000,
+      timeout: 120_000,
     },
     {
-      command: 'pnpm --dir ../.. --filter @phobo/web exec vite --host 127.0.0.1',
+      command: 'pnpm --dir ../.. --filter @phobo/web preview -- --host 127.0.0.1 --port 5173',
       url: baseURL,
       reuseExistingServer: !process.env.CI,
-      timeout: 60_000,
+      timeout: 120_000,
     },
   ],
   projects: [

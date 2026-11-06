@@ -38,7 +38,7 @@ export interface FixtureState {
   pages: Array<{
     id: string;
     providerPageId: string;
-    capabilities: Prisma.JsonValue;
+    capabilities: Prisma.JsonObject;
     capabilityCheckedAt: string | null;
   }>;
   notification: SavedNotification | null;
@@ -114,7 +114,9 @@ export async function setupDatabaseFixtures(): Promise<void> {
     update: { role: 'viewer', acceptedAt: new Date(), disabledAt: null },
     create: { organizationId: organization.id, userId: viewer.id, role: 'viewer', acceptedAt: new Date() },
   });
-  await db.pageGrant.deleteMany({ where: { organizationId: organization.id, membershipId: viewerMembership.id } });
+  await db.pageGrant.deleteMany({
+    where: { organizationId: organization.id, membershipId: viewerMembership.id },
+  });
 
   for (const page of pages) {
     const current = isRecord(page.capabilities) ? page.capabilities : {};
@@ -135,7 +137,9 @@ export async function setupDatabaseFixtures(): Promise<void> {
     viewerMembershipId: viewerMembership.id,
     pageIds: pages.map((page) => page.id),
     pages: pages.map((page) => ({
-      ...page,
+      id: page.id,
+      providerPageId: page.providerPageId,
+      capabilities: isRecord(page.capabilities) ? page.capabilities : {},
       capabilityCheckedAt: page.capabilityCheckedAt?.toISOString() ?? null,
     })),
     notification: notification
@@ -146,6 +150,7 @@ export async function setupDatabaseFixtures(): Promise<void> {
       : null,
   };
   await writeFile(DB_STATE_PATH, JSON.stringify(state, null, 2), 'utf8');
+  await disconnectDatabase();
 }
 
 export async function readFixtureState(): Promise<FixtureState> {
@@ -160,51 +165,56 @@ export async function teardownDatabaseFixtures(): Promise<void> {
     // A failed setup may not have written state; prefix cleanup is still safe to run.
   }
 
-  await cleanupPrefixedData();
-  if (!state) return;
+  try {
+    await cleanupPrefixedData();
+    await assertPrefixedDataClean();
+    if (!state) return;
 
-  const db = await systemDb('web-e2e-restore');
-  for (const page of state.pages) {
-    await db.facebookPage.update({
-      where: { id: page.id },
-      data: {
-        capabilities: page.capabilities,
-        capabilityCheckedAt: page.capabilityCheckedAt ? new Date(page.capabilityCheckedAt) : null,
-      },
-    });
-  }
+    const db = await systemDb('web-e2e-restore');
+    for (const page of state.pages) {
+      await db.facebookPage.update({
+        where: { id: page.id },
+        data: {
+          capabilities: page.capabilities,
+          capabilityCheckedAt: page.capabilityCheckedAt ? new Date(page.capabilityCheckedAt) : null,
+        },
+      });
+    }
 
-  const currentNotification = await db.notificationChannel.findUnique({
-    where: { organizationId_kind: { organizationId: state.organizationId, kind: 'telegram' } },
-  });
-  if (state.notification) {
-    await db.notificationChannel.upsert({
+    const currentNotification = await db.notificationChannel.findUnique({
       where: { organizationId_kind: { organizationId: state.organizationId, kind: 'telegram' } },
-      update: {
-        configEnc: state.notification.configEnc,
-        chatIdMasked: state.notification.chatIdMasked,
-        dailyReportHour: state.notification.dailyReportHour,
-        dailyReportLastSentDate: state.notification.dailyReportLastSentDate
-          ? new Date(state.notification.dailyReportLastSentDate)
-          : null,
-        events: state.notification.events,
-        enabled: state.notification.enabled,
-      },
-      create: {
-        organizationId: state.organizationId,
-        kind: 'telegram',
-        configEnc: state.notification.configEnc,
-        chatIdMasked: state.notification.chatIdMasked,
-        dailyReportHour: state.notification.dailyReportHour,
-        dailyReportLastSentDate: state.notification.dailyReportLastSentDate
-          ? new Date(state.notification.dailyReportLastSentDate)
-          : null,
-        events: state.notification.events,
-        enabled: state.notification.enabled,
-      },
     });
-  } else if (currentNotification) {
-    await db.notificationChannel.delete({ where: { id: currentNotification.id } });
+    if (state.notification) {
+      await db.notificationChannel.upsert({
+        where: { organizationId_kind: { organizationId: state.organizationId, kind: 'telegram' } },
+        update: {
+          configEnc: state.notification.configEnc,
+          chatIdMasked: state.notification.chatIdMasked,
+          dailyReportHour: state.notification.dailyReportHour,
+          dailyReportLastSentDate: state.notification.dailyReportLastSentDate
+            ? new Date(state.notification.dailyReportLastSentDate)
+            : null,
+          events: state.notification.events,
+          enabled: state.notification.enabled,
+        },
+        create: {
+          organizationId: state.organizationId,
+          kind: 'telegram',
+          configEnc: state.notification.configEnc,
+          chatIdMasked: state.notification.chatIdMasked,
+          dailyReportHour: state.notification.dailyReportHour,
+          dailyReportLastSentDate: state.notification.dailyReportLastSentDate
+            ? new Date(state.notification.dailyReportLastSentDate)
+            : null,
+          events: state.notification.events,
+          enabled: state.notification.enabled,
+        },
+      });
+    } else if (currentNotification) {
+      await db.notificationChannel.delete({ where: { id: currentNotification.id } });
+    }
+  } finally {
+    await disconnectDatabase();
   }
 }
 
@@ -262,7 +272,13 @@ async function cleanupPrefixedData(): Promise<void> {
     const aggregateIds = [...contentIds, ...campaignIds, ...mediaIds, ...publicationIds];
     if (aggregateIds.length) {
       await tx.jobOutbox.deleteMany({ where: { aggregateId: { in: aggregateIds } } });
-      await tx.domainEvent.deleteMany({ where: { aggregateId: { in: aggregateIds } } });
+      const events = await tx.domainEvent.findMany({
+        where: { aggregateId: { in: aggregateIds } },
+        select: { id: true },
+      });
+      const eventIds = events.map((event) => event.id);
+      if (eventIds.length) await tx.notificationLog.deleteMany({ where: { eventId: { in: eventIds } } });
+      await tx.domainEvent.deleteMany({ where: { id: { in: eventIds } } });
     }
     if (publicationIds.length) await tx.publication.deleteMany({ where: { id: { in: publicationIds } } });
     if (campaignIds.length) await tx.campaign.deleteMany({ where: { id: { in: campaignIds } } });
@@ -272,6 +288,35 @@ async function cleanupPrefixedData(): Promise<void> {
     if (brandIds.length) await tx.brand.deleteMany({ where: { id: { in: brandIds } } });
     if (userIds.length) await tx.user.deleteMany({ where: { id: { in: userIds } } });
   });
+}
+
+async function assertPrefixedDataClean(): Promise<void> {
+  const db = await systemDb('web-e2e-cleanup-verify');
+  const [content, campaign, publication, media, user, invitation, brand] = await Promise.all([
+    db.contentItem.count({ where: { title: { startsWith: PREFIX } } }),
+    db.campaign.count({ where: { name: { startsWith: PREFIX } } }),
+    db.publication.count({
+      where: {
+        OR: [
+          { contentItem: { title: { startsWith: PREFIX } } },
+          { campaign: { name: { startsWith: PREFIX } } },
+        ],
+      },
+    }),
+    db.mediaAsset.count({ where: { originalName: { startsWith: PREFIX } } }),
+    db.user.count({ where: { email: { in: [OWNER_EMAIL, VIEWER_EMAIL] } } }),
+    db.invitation.count({ where: { email: INVITE_EMAIL } }),
+    db.brand.count({ where: { name: { startsWith: PREFIX } } }),
+  ]);
+  const counts = { content, campaign, publication, media, user, invitation, brand };
+  if (Object.values(counts).some((count) => count !== 0)) {
+    throw new Error(`QA-01 teardown còn dữ liệu test: ${JSON.stringify(counts)}`);
+  }
+}
+
+async function disconnectDatabase(): Promise<void> {
+  const { disconnectPrisma } = await databaseModule();
+  await disconnectPrisma();
 }
 
 function isRecord(value: Prisma.JsonValue): value is Prisma.JsonObject {
