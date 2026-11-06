@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import '@fastify/multipart';
 import { z } from 'zod';
 import { CurrentTenant } from '../auth/auth.decorators.js';
-import { Authenticated, Can } from '../rbac/rbac.decorators.js';
+import { Can } from '../rbac/rbac.decorators.js';
 import { MediaService } from './media.service.js';
 
 const kindSchema = z.enum(['image', 'video']);
@@ -39,7 +39,7 @@ export class MediaController {
     }
   }
 
-  @Can('media.upload')
+  @Can('media.view')
   @Get()
   list(
     @CurrentTenant() ctx: TenantContext,
@@ -58,7 +58,7 @@ export class MediaController {
     });
   }
 
-  @Authenticated()
+  @Can('media.view')
   @Get(':id')
   get(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
     return this.media.get(ctx, requireId(id));
@@ -70,7 +70,7 @@ export class MediaController {
     return this.media.delete(ctx, requireId(id));
   }
 
-  @Authenticated()
+  @Can('media.view')
   @Get(':id/file')
   async file(
     @CurrentTenant() ctx: TenantContext,
@@ -81,7 +81,7 @@ export class MediaController {
     await this.send(ctx, requireId(id), false, req, reply);
   }
 
-  @Authenticated()
+  @Can('media.view')
   @Get(':id/thumbnail')
   async thumbnail(
     @CurrentTenant() ctx: TenantContext,

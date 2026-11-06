@@ -69,13 +69,13 @@ export class OrgController {
     return this.org.updateOrganization(ctx, actor, parse(orgPatchSchema, raw), requestMeta(req));
   }
 
-  @Can('org.manage')
+  @Can('brand.view')
   @Get('org/brands')
   listBrands(@CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
     return this.org.listBrands(ctx, actor);
   }
 
-  @Can('org.manage')
+  @Can('brand.view')
   @Get('org/brands/:id')
   getBrand(
     @Param('id') id: string,
@@ -119,7 +119,7 @@ export class OrgController {
     return this.org.deleteBrand(ctx, actor, id, requestMeta(req));
   }
 
-  @Can('org.manage')
+  @Can('member.view')
   @Get('org/members')
   listMembers(
     @Query('cursor') cursor: string | undefined,
