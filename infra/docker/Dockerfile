@@ -40,18 +40,21 @@ ENV NODE_ENV=production \
 LABEL org.opencontainers.image.revision=${PHOBO_VERSION}
 WORKDIR /app
 
-COPY package.json /tmp/phobo-root-package.json
+COPY --from=build-base /usr/local/lib/node_modules/pnpm/ /usr/local/lib/node_modules/pnpm/
 RUN apk add --no-cache openssl tini \
-  && npm install --global "$(node -p "require('/tmp/phobo-root-package.json').packageManager")" prisma@6.19.3 \
-  && npm cache clean --force \
-  && rm -f /tmp/phobo-root-package.json \
+  && ln -s /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm \
   && addgroup -S -g 10001 phobo \
   && adduser -S -D -H -u 10001 -G phobo phobo
 
 COPY --from=build --chown=phobo:phobo /out/api/ ./
 COPY --from=build --chown=phobo:phobo /workspace/packages/database/prisma/ ./prisma/
 
-RUN node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --schema /app/prisma/schema.prisma','db:seed':'node node_modules/@phobo/database/dist/seed.js'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
+RUN prisma_cli="$(find /app/node_modules/.pnpm -type f -path '*/node_modules/prisma/build/index.js' -print -quit)" \
+  && test -n "$prisma_cli" \
+  && chmod +x "$prisma_cli" \
+  && ln -s "$prisma_cli" /usr/local/bin/prisma \
+  && prisma --version >/dev/null \
+  && node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --schema /app/prisma/schema.prisma','db:seed':'node node_modules/@phobo/database/dist/seed.js'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
   && chown phobo:phobo package.json
 
 USER phobo
