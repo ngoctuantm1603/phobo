@@ -149,6 +149,9 @@ jobs:
       - name: Shellcheck backup and deploy scripts
         shell: bash
         run: shellcheck infra/backup/*.sh infra/phobo.sh
+      - name: Backup script self-test
+        shell: bash
+        run: bash infra/backup/test.sh
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
