@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { Role } from '@phobo/permissions';
+import { Roles, type Role } from '@phobo/permissions';
 import { useAuth, type AuthMe } from '../../lib/auth';
 import { canNavigate } from '../../lib/access';
 import { AppShell } from './AppShell';
@@ -45,12 +45,14 @@ describe('sidebar theo vai trò', () => {
     expect(screen.getByRole('link', { name: 'Media' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Quản trị' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Thông báo' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Trợ giúp' })).toBeTruthy();
   });
 
   it('Operator thấy Lịch đăng nhưng không thấy Chiến dịch', () => {
     show('operator');
     expect(screen.getByRole('link', { name: 'Lịch đăng' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Chiến dịch' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Trợ giúp' })).toBeTruthy();
   });
 
   it('Owner thấy đầy đủ Quản trị, Nhật ký, Kết nối Meta', () => {
@@ -59,6 +61,14 @@ describe('sidebar theo vai trò', () => {
     expect(screen.getByRole('link', { name: 'Nhật ký' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Kết nối Meta' })).toBeTruthy();
     expect(screen.getByText('Tổ chức TDH')).toBeTruthy();
+  });
+
+  it('Trợ giúp hiện với đủ 6 vai trò', () => {
+    for (const role of Roles) {
+      cleanup();
+      show(role);
+      expect(screen.getByRole('link', { name: 'Trợ giúp' })).toBeTruthy();
+    }
   });
 
   it('menu nhỏ gọn có thể mở và đóng trên màn hình hẹp', () => {

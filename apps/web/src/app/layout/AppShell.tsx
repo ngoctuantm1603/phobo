@@ -18,6 +18,7 @@ const links: Array<{ to: string; label: string; action?: Action }> = [
   { to: '/meta/connections', label: 'Kết nối Meta', action: 'meta.connect' },
   { to: '/admin', label: 'Quản trị', action: 'admin.health' },
   { to: '/audit', label: 'Nhật ký', action: 'audit.view' },
+  { to: '/help', label: 'Trợ giúp' },
 ];
 
 export function AppShell() {

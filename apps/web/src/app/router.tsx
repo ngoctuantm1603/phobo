@@ -28,6 +28,7 @@ const Meta = lazy(() => import('../features/meta/MetaConnectionsScreen'));
 const Admin = lazy(() => import('../features/admin/AdminScreen'));
 const Audit = lazy(() => import('../features/audit/AuditScreen'));
 const Insights = lazy(() => import('../features/insights/InsightsScreen'));
+const Help = lazy(() => import('../features/help/HelpScreen'));
 
 function Deferred({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p className="p-8 text-slate-500">Đang tải màn hình…</p>}>{children}</Suspense>;
@@ -230,6 +231,14 @@ export const router = createBrowserRouter([
                 ),
               },
             ],
+          },
+          {
+            path: '/help',
+            element: (
+              <Deferred>
+                <Help />
+              </Deferred>
+            ),
           },
           {
             element: <Protected action="notification.manage" />,
