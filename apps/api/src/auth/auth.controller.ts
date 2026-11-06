@@ -36,12 +36,14 @@ export class AuthController {
   ) {
     const input = parse(loginSchema, raw);
     const result = await this.auth.login(input, requestMeta(req));
-    if ('mfaPending' in result) {
+    const mfaPending = 'mfaPending' in result ? result.mfaPending : undefined;
+    if (mfaPending) {
       if (req.cookies?.[SESSION_COOKIE]) clearAuthCookies(reply);
-      setMfaCookie(reply, result.mfaPending.token, result.mfaPending.expiresAt);
+      setMfaCookie(reply, mfaPending.token, mfaPending.expiresAt);
       reply.code(202);
       return result.body;
     }
+    if (!result.cookies) throw new Error('AuthService login success thiếu cookies');
     setAuthCookies(reply, result.cookies);
     if (req.cookies?.[MFA_COOKIE]) clearMfaCookie(reply);
     return result.body;

@@ -8,7 +8,9 @@ import { MfaEnforcementGuard } from './mfa-enforcement.guard.js';
 const mocks = vi.hoisted(() => ({ enforce: true }));
 vi.mock('../config.js', () => ({ getConfig: () => ({ MFA_ENFORCE: mocks.enforce }) }));
 
-function context(actor: { role: 'owner' | 'admin' | 'manager'; mfaEnabled: boolean } | undefined): ExecutionContext {
+function context(
+  actor: { role: 'owner' | 'admin' | 'manager'; mfaEnabled: boolean } | undefined,
+): ExecutionContext {
   const handler = () => undefined;
   const klass = class TestController {};
   return {
@@ -41,7 +43,9 @@ describe('MfaEnforcementGuard', () => {
     const reflector = {
       getAllAndOverride: vi.fn((key: string) => key === MFA_EXEMPT_ROUTE),
     } as unknown as Reflector;
-    expect(new MfaEnforcementGuard(reflector).canActivate(context({ role: 'admin', mfaEnabled: false }))).toBe(true);
+    expect(
+      new MfaEnforcementGuard(reflector).canActivate(context({ role: 'admin', mfaEnabled: false })),
+    ).toBe(true);
 
     const publicReflector = {
       getAllAndOverride: vi.fn((key: string) => key === PUBLIC_ROUTE),
@@ -51,8 +55,8 @@ describe('MfaEnforcementGuard', () => {
 
   it('cho phép tắt enforcement chỉ khi config test đã parse false', () => {
     mocks.enforce = false;
-    expect(new MfaEnforcementGuard(new Reflector()).canActivate(context({ role: 'owner', mfaEnabled: false }))).toBe(
-      true,
-    );
+    expect(
+      new MfaEnforcementGuard(new Reflector()).canActivate(context({ role: 'owner', mfaEnabled: false })),
+    ).toBe(true);
   });
 });

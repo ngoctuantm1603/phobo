@@ -264,7 +264,13 @@ export class AuthService {
     const cookies = await withSystemTx(sys, async (tx) => {
       const sessions = new SessionSystemRepository(sys, tx);
       await sessions.revoke(currentSessionId);
-      const nextCookies = await this.createSession(sessions, actor.userId, target.organizationId, meta);
+      const nextCookies = await this.createSession(
+        sessions,
+        actor.userId,
+        target.organizationId,
+        meta,
+        actor.mfaEnabled,
+      );
       await this.audit.record(
         ctx,
         'auth.switch_org',
@@ -286,6 +292,7 @@ export class AuthService {
     userId: string,
     organizationId: string,
     meta: RequestMeta,
+    mfaVerified = false,
   ): Promise<AuthCookies> {
     const cfg = getConfig();
     const sessionToken = generateSessionToken();
@@ -298,6 +305,7 @@ export class AuthService {
       ip: meta.ip,
       userAgent: meta.userAgent,
       expiresAt,
+      mfaVerifiedAt: mfaVerified ? new Date() : null,
     });
     return { sessionToken, csrfToken, expiresAt };
   }

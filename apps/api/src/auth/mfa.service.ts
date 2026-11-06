@@ -104,9 +104,15 @@ export class MfaService {
         if (!(await users.enableMfaWithStep(user.id, user.mfaSecretEnc, step))) throw new InvalidMfaCode();
 
         const sessions = new SessionSystemRepository(sys, tx);
-        await sessions.markMfaVerified(currentSessionId);
+        if ((await sessions.markMfaVerified(currentSessionId)) !== 1) throw unauthenticated();
         const revoked = await sessions.revokeAllForUser(user.id, currentSessionId);
-        await this.audit.record(ctx, 'auth.mfa_enabled', { actorUserId: user.id, targetId: user.id }, meta, tx);
+        await this.audit.record(
+          ctx,
+          'auth.mfa_enabled',
+          { actorUserId: user.id, targetId: user.id },
+          meta,
+          tx,
+        );
         if (revoked > 0) {
           await this.audit.record(
             ctx,
@@ -143,7 +149,8 @@ export class MfaService {
 
         const users = new UserRepository(lookupCtx, tx);
         const user = await users.findById(challenge.userId);
-        if (!user || user.status !== 'active' || !user.mfaEnabled || !user.mfaSecretEnc) throw challengeExpired();
+        if (!user || user.status !== 'active' || !user.mfaEnabled || !user.mfaSecretEnc)
+          throw challengeExpired();
         const memberships = await users.listMembershipsForUser(user.id);
         const selected = memberships.find(
           (membership) =>
@@ -224,7 +231,13 @@ export class MfaService {
         const step = verifyTotpCode(secret, code);
         if (step === null || !(await users.consumeMfaStep(user.id, step))) throw new InvalidMfaCode();
         if (!(await users.disableMfa(user.id))) throw new InvalidMfaCode();
-        await this.audit.record(ctx, 'auth.mfa_disabled', { actorUserId: user.id, targetId: user.id }, meta, tx);
+        await this.audit.record(
+          ctx,
+          'auth.mfa_disabled',
+          { actorUserId: user.id, targetId: user.id },
+          meta,
+          tx,
+        );
         return { mfa_enabled: false };
       });
       await this.rateLimit.clear(mfaKey(actor.userId), meta.ip);
@@ -312,7 +325,11 @@ function mfaAlreadyEnabled(): AppError {
 }
 
 function challengeExpired(): AppError {
-  return new AppError(ErrorCodes.MFA_CHALLENGE_EXPIRED, 'Phiên xác thực MFA đã hết hạn hoặc đã được dùng', 401);
+  return new AppError(
+    ErrorCodes.MFA_CHALLENGE_EXPIRED,
+    'Phiên xác thực MFA đã hết hạn hoặc đã được dùng',
+    401,
+  );
 }
 
 function mfaRateLimited(): AppError {

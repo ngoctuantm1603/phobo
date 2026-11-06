@@ -43,6 +43,8 @@ describe('parseEnv', () => {
       AUTH_RATE_LIMIT_WINDOW_MIN: 60,
     });
     expect(() => parseEnv(apiEnvSchema, { ...base, MFA_ENFORCE: 'false' })).toThrow(/MFA_ENFORCE=false/);
-    expect(parseEnv(apiEnvSchema, { ...base, NODE_ENV: 'test', MFA_ENFORCE: 'false' }).MFA_ENFORCE).toBe(false);
+    expect(parseEnv(apiEnvSchema, { ...base, NODE_ENV: 'test', MFA_ENFORCE: 'false' }).MFA_ENFORCE).toBe(
+      false,
+    );
   });
 });
