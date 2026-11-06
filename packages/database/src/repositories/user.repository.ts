@@ -47,6 +47,59 @@ export class UserRepository extends SystemRepository {
     return this.db.user.update({ where: { id }, data: { lastLoginAt: at } });
   }
 
+  async startMfaSetup(id: string, mfaSecretEnc: string): Promise<boolean> {
+    const result = await this.db.user.updateMany({
+      where: { id, mfaEnabled: false },
+      data: { mfaSecretEnc, mfaEnabled: false, mfaLastUsedStep: null },
+    });
+    return result.count === 1;
+  }
+
+  async enableMfaWithStep(id: string, mfaSecretEnc: string, step: bigint): Promise<boolean> {
+    const result = await this.db.user.updateMany({
+      where: {
+        id,
+        mfaEnabled: false,
+        mfaSecretEnc,
+        OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: step } }],
+      },
+      data: { mfaEnabled: true, mfaLastUsedStep: step },
+    });
+    return result.count === 1;
+  }
+
+  async consumeMfaStep(id: string, step: bigint): Promise<boolean> {
+    const result = await this.db.user.updateMany({
+      where: {
+        id,
+        mfaEnabled: true,
+        OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: step } }],
+      },
+      data: { mfaLastUsedStep: step },
+    });
+    return result.count === 1;
+  }
+
+  async disableMfa(id: string): Promise<boolean> {
+    const result = await this.db.user.updateMany({
+      where: { id, mfaEnabled: true },
+      data: { mfaEnabled: false, mfaSecretEnc: null, mfaLastUsedStep: null },
+    });
+    return result.count === 1;
+  }
+
+  async hasActivePrivilegedMembership(id: string): Promise<boolean> {
+    const count = await this.db.membership.count({
+      where: {
+        userId: id,
+        acceptedAt: { not: null },
+        disabledAt: null,
+        role: { in: ['owner', 'admin'] },
+      },
+    });
+    return count > 0;
+  }
+
   /** Đọc chéo tenant có chủ đích (chọn org khi login / switch-org). Chỉ System. */
   async listMembershipsForUser(userId: string): Promise<UserMembershipSummary[]> {
     const rows = await this.db.membership.findMany({

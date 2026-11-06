@@ -1,10 +1,14 @@
 import { REDACTED, redactString } from './redact.js';
 
 export const AUDIT_ACTIONS = {
-  'auth.login': { targetType: 'session', keys: ['userId', 'organizationId'] },
+  'auth.login': { targetType: 'session', keys: ['userId', 'organizationId', 'mfa'] },
   'auth.login_failed': { targetType: 'user', keys: ['userId', 'email', 'email_masked', 'reason'] },
   'auth.logout': { targetType: 'session', keys: [] },
-  'auth.session.revoke': { targetType: 'session', keys: ['self'] },
+  'auth.session.revoke': { targetType: 'session', keys: ['self', 'reason'] },
+  'auth.mfa_setup_started': { targetType: 'user', keys: [] },
+  'auth.mfa_enabled': { targetType: 'user', keys: [] },
+  'auth.mfa_disabled': { targetType: 'user', keys: [] },
+  'auth.mfa_failed': { targetType: 'user', keys: ['reason'] },
   'auth.switch_org': { targetType: 'organization', keys: ['fromOrganizationId', 'toOrganizationId'] },
   'org.update': { targetType: 'organization', keys: ['changedKeys'] },
   'brand.create': { targetType: 'brand', keys: ['slug'] },
@@ -123,7 +127,8 @@ export function addAuditRequestId(payload: AuditJsonObject, requestId?: string):
   return requestId ? { ...payload, _rid: redactString(requestId) } : payload;
 }
 
-const SENSITIVE_KEY = /(token|cookie|passw|secret|authorization|session|api_?key|license|signature|nonce)/i;
+const SENSITIVE_KEY =
+  /(token|cookie|passw|secret|authorization|session|api_?key|license|signature|nonce|code|otpauth_uri)/i;
 const MAX_AUDIT_DEPTH = 10;
 
 function sanitizeAuditValue(value: unknown, key = '', depth = 0): AuditJsonValue | undefined {

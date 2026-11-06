@@ -34,24 +34,40 @@ export const baseEnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 
-export const apiEnvSchema = baseEnvSchema.extend({
-  API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
-  MEDIA_PATH: z.string().trim().min(1).default('/var/phobo/media'),
-  META_APP_ID: z.string().trim().min(1).optional(),
-  META_APP_SECRET: z.string().trim().min(1).optional(),
-  META_REDIRECT_URI: z.string().url().default('http://localhost:3000/api/v1/meta/connect/callback'),
-  META_SCOPES: z
-    .string()
-    .default(
-      'pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,pages_manage_engagement,pages_read_user_content',
-    ),
-  META_OAUTH_STATE_TTL_SEC: z.coerce.number().int().min(60).max(3600).default(600),
-  COOKIE_SECURE: z
-    .enum(['true', 'false'])
-    .optional()
-    .transform((value) => (value === undefined ? undefined : value === 'true')),
-});
+export const apiEnvSchema = baseEnvSchema
+  .extend({
+    API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+    AUTH_RATE_LIMIT_MAX_FAILURES: z.coerce.number().int().min(3).max(100).default(5),
+    AUTH_RATE_LIMIT_WINDOW_MIN: z.coerce.number().int().min(1).max(1440).default(15),
+    MFA_ENFORCE: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((value) => value === 'true'),
+    MEDIA_PATH: z.string().trim().min(1).default('/var/phobo/media'),
+    META_APP_ID: z.string().trim().min(1).optional(),
+    META_APP_SECRET: z.string().trim().min(1).optional(),
+    META_REDIRECT_URI: z.string().url().default('http://localhost:3000/api/v1/meta/connect/callback'),
+    META_SCOPES: z
+      .string()
+      .default(
+        'pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,pages_manage_engagement,pages_read_user_content',
+      ),
+    META_OAUTH_STATE_TTL_SEC: z.coerce.number().int().min(60).max(3600).default(600),
+    COOKIE_SECURE: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((value) => (value === undefined ? undefined : value === 'true')),
+  })
+  .superRefine((env, ctx) => {
+    if (!env.MFA_ENFORCE && env.NODE_ENV !== 'test') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['MFA_ENFORCE'],
+        message: 'MFA_ENFORCE=false chỉ được phép khi NODE_ENV=test',
+      });
+    }
+  });
 
 export const workerEnvSchema = baseEnvSchema.extend({
   MEDIA_PATH: z.string().trim().min(1).default('/var/phobo/media'),

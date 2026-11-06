@@ -9,6 +9,7 @@ export interface CreateSessionInput {
   expiresAt: Date;
   ip?: string | null;
   userAgent?: string | null;
+  mfaVerifiedAt?: Date | null;
 }
 
 /** Session được tạo/tra cứu trước khi có tenant (login) → System. Không bao giờ nhận token thô, chỉ hash. */

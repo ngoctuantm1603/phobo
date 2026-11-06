@@ -19,4 +19,12 @@ describe('redact', () => {
   it('không đụng giá trị thường', () => {
     expect(redact({ pageId: '123', count: 4 })).toEqual({ pageId: '123', count: 4 });
   });
+
+  it('che toàn bộ dữ liệu MFA nhạy cảm', () => {
+    expect(redact({ secret_base32: 'ABC', otpauth_uri: 'otpauth://x', code: '123456' })).toEqual({
+      secret_base32: REDACTED,
+      otpauth_uri: REDACTED,
+      code: REDACTED,
+    });
+  });
 });

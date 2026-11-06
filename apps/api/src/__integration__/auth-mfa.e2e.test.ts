@@ -98,11 +98,12 @@ describe('AUTH-02 MFA owner enrollment and login', () => {
     const body = setup.json<{ secret_base32: string; otpauth_uri: string }>();
     expect(body.secret_base32).toMatch(/^[A-Z2-7]{32,}$/);
     expect(body.otpauth_uri).toContain('otpauth://totp/');
+    const consumedCode = totp(body.secret_base32);
     const verify = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/mfa/verify',
       headers: { cookie: authCookie, 'x-csrf-token': csrf },
-      payload: { code: totp(body.secret_base32) },
+      payload: { code: consumedCode },
     });
     expect(verify.statusCode).toBe(200);
     const updated = await sys.user.findUniqueOrThrow({ where: { id: userId } });
@@ -126,7 +127,7 @@ describe('AUTH-02 MFA owner enrollment and login', () => {
     // The setup code was consumed in its time step, so wait-free replay must fail.
     const replay = await app.inject({
       method: 'POST', url: '/api/v1/auth/mfa/challenge',
-      headers: { cookie: pendingCookie }, payload: { code: totp(body.secret_base32) },
+      headers: { cookie: pendingCookie }, payload: { code: consumedCode },
     });
     expect(replay.statusCode).toBe(401);
     expect(replay.json<{ error: { code: string } }>().error.code).toBe('MFA_CODE_INVALID');

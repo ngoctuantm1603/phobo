@@ -12,3 +12,4 @@ export * from './content.js';
 export * from './fingerprint.js';
 export * from './publication-state.js';
 export * from './campaign-planner.js';
+export * from './totp.js';

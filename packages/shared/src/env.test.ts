@@ -26,5 +26,23 @@ describe('parseEnv', () => {
     });
     expect(env.API_PORT).toBe(3000);
     expect(env.NODE_ENV).toBe('development');
+    expect(env.AUTH_RATE_LIMIT_MAX_FAILURES).toBe(5);
+    expect(env.AUTH_RATE_LIMIT_WINDOW_MIN).toBe(15);
+    expect(env.MFA_ENFORCE).toBe(true);
+  });
+  it('parse ngưỡng auth cấu hình và chặn tắt MFA ngoài test', () => {
+    const base = {
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      PHOBO_MASTER_KEYS: `k1:${key32}`,
+      SESSION_SECRET: 'x'.repeat(40),
+      AUTH_RATE_LIMIT_MAX_FAILURES: '3',
+      AUTH_RATE_LIMIT_WINDOW_MIN: '60',
+    };
+    expect(parseEnv(apiEnvSchema, base)).toMatchObject({
+      AUTH_RATE_LIMIT_MAX_FAILURES: 3,
+      AUTH_RATE_LIMIT_WINDOW_MIN: 60,
+    });
+    expect(() => parseEnv(apiEnvSchema, { ...base, MFA_ENFORCE: 'false' })).toThrow(/MFA_ENFORCE=false/);
+    expect(parseEnv(apiEnvSchema, { ...base, NODE_ENV: 'test', MFA_ENFORCE: 'false' }).MFA_ENFORCE).toBe(false);
   });
 });

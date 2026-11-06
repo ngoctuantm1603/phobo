@@ -21,6 +21,8 @@ export { MembershipRepository } from './membership.repository.js';
 export type { CreateMembershipInput, MembershipWithUser } from './membership.repository.js';
 export { SessionRepository, SessionSystemRepository } from './session.repository.js';
 export type { CreateSessionInput } from './session.repository.js';
+export { MfaChallengeSystemRepository } from './mfa-challenge.repository.js';
+export type { CreateMfaChallengeInput } from './mfa-challenge.repository.js';
 export { InvitationRepository, InvitationSystemRepository } from './invitation.repository.js';
 export type { CreateInvitationInput } from './invitation.repository.js';
 export { AuditLogRepository, AuditLogSystemRepository } from './audit-log.repository.js';

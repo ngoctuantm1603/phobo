@@ -234,6 +234,7 @@ model Organization {
 
   memberships          Membership[]
   sessions             Session[]
+  mfaChallenges        MfaChallenge[]
   invitations          Invitation[]
   auditLogs            AuditLog[]
   jobOutbox            JobOutbox[]
@@ -420,12 +421,14 @@ model User {
   status       UserStatus @default(active)
   mfaSecretEnc String?    @map("mfa_secret_enc")
   mfaEnabled   Boolean    @default(false) @map("mfa_enabled")
+  mfaLastUsedStep BigInt? @map("mfa_last_used_step")
   lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz
   createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
   memberships                Membership[]
   sessions                   Session[]
+  mfaChallenges              MfaChallenge[]
   mediaAssets                MediaAsset[]         @relation("MediaUploadedBy")
   contentItemsCreated        ContentItem[]        @relation("ContentItemCreatedBy")
   contentVersionsCreated     ContentVersion[]     @relation("ContentVersionCreatedBy")
@@ -488,12 +491,32 @@ model Session {
   lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
   expiresAt      DateTime  @map("expires_at") @db.Timestamptz
   revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
+  mfaVerifiedAt  DateTime? @map("mfa_verified_at") @db.Timestamptz
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
   @@map("sessions")
+}
+
+model MfaChallenge {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash")
+  ip             String?
+  userAgent      String?   @map("user_agent")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz
+  consumedAt     DateTime? @map("consumed_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([id, organizationId])
+  @@index([userId, expiresAt])
+  @@map("mfa_challenges")
 }
 
 model Invitation {
