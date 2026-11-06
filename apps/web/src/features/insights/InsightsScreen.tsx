@@ -221,7 +221,11 @@ export default function InsightsScreen() {
           (page) => (!groupId || page.groupIds.includes(groupId)) && (!brandId || page.brandId === brandId),
         )
         .map((page) => page.id);
-      const syncPageIds = pageIds.length ? pageIds : groupId || brandId ? filteredIds : pages.map((page) => page.id);
+      const syncPageIds = pageIds.length
+        ? pageIds
+        : groupId || brandId
+          ? filteredIds
+          : pages.map((page) => page.id);
       if (!pageIds.length && (groupId || brandId) && syncPageIds.length === 0) {
         setError('Bộ lọc nhóm/brand hiện không có Page nào để sync.');
         return;
@@ -580,12 +584,14 @@ export default function InsightsScreen() {
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b text-left">
-                  {([
-                    ['name', 'Page'],
-                    ['current', 'Kỳ này'],
-                    ['previous', 'Kỳ trước'],
-                    ['changePercent', 'Thay đổi'],
-                  ] as const).map(([key, label]) => (
+                  {(
+                    [
+                      ['name', 'Page'],
+                      ['current', 'Kỳ này'],
+                      ['previous', 'Kỳ trước'],
+                      ['changePercent', 'Thay đổi'],
+                    ] as const
+                  ).map(([key, label]) => (
                     <th className="p-2" key={key}>
                       <button className="underline" type="button" onClick={() => toggleCompareSort(key)}>
                         {label}
