@@ -107,7 +107,12 @@ export function AuditScreen() {
                   </td>
                   <td className="p-3">{row.targetType + (row.targetId ? ':' + row.targetId : '')}</td>
                   <td className="p-3 font-mono text-xs">
-                    <pre>{JSON.stringify(row.payload, null, 2)}</pre>
+                    <details>
+                      <summary className="cursor-pointer font-sans text-xs underline">Xem JSON</summary>
+                      <pre className="mt-2 max-w-xl overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-2">
+                        {JSON.stringify(row.payload, null, 2)}
+                      </pre>
+                    </details>
                   </td>
                 </tr>
               ))}

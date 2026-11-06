@@ -51,6 +51,8 @@ interface CompareRow {
   changePercent: number | null;
 }
 
+type CompareSortKey = 'name' | 'current' | 'previous' | 'changePercent';
+
 interface SyncRunView {
   id: string;
   pageId: string;
@@ -90,6 +92,11 @@ export default function InsightsScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [compareSort, setCompareSort] = useState<{ key: CompareSortKey; direction: 'asc' | 'desc' }>({
+    key: 'current',
+    direction: 'desc',
+  });
+  const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
 
   useEffect(() => {
     void loadPickers();
@@ -105,6 +112,10 @@ export default function InsightsScreen() {
   }, [syncPageId]);
 
   const trendLines = useMemo(() => makeTrendLines(insightPages, metrics), [insightPages, metrics]);
+  const sortedComparison = useMemo(
+    () => sortComparisonRows(comparison, compareSort.key, compareSort.direction),
+    [comparison, compareSort],
+  );
 
   async function loadPickers() {
     const [pagesResponse, groupsResponse, brandsResponse] = await Promise.all([
@@ -210,17 +221,26 @@ export default function InsightsScreen() {
           (page) => (!groupId || page.groupIds.includes(groupId)) && (!brandId || page.brandId === brandId),
         )
         .map((page) => page.id);
-      const syncPageIds = pageIds.length ? pageIds : groupId || brandId ? filteredIds : [];
+      const syncPageIds = pageIds.length
+        ? pageIds
+        : groupId || brandId
+          ? filteredIds
+          : pages.map((page) => page.id);
       if (!pageIds.length && (groupId || brandId) && syncPageIds.length === 0) {
         setError('Bộ lọc nhóm/brand hiện không có Page nào để sync.');
         return;
       }
+      if (syncPageIds.length > 50) {
+        setError('Mỗi lần Sync tối đa 50 Page. Hãy chọn hoặc lọc bớt Page.');
+        return;
+      }
+      setSyncProgress({ done: 0, total: syncPageIds.length });
       const response = await apiFetch('/api/v1/insights/sync', {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
         body: JSON.stringify({
-          ...(syncPageIds.length ? { page_ids: syncPageIds } : {}),
+          page_ids: syncPageIds,
           since: from,
           until: to,
         }),
@@ -236,6 +256,7 @@ export default function InsightsScreen() {
         return;
       }
       const runIds = extractStringArray(body, ['runIds', 'run_ids']);
+      setSyncProgress({ done: runIds.length, total: syncPageIds.length });
       setNotice(runIds.length ? `Đã yêu cầu sync ${runIds.length} run.` : 'Đã yêu cầu sync insights.');
       if (syncPageId) await loadSyncRuns(syncPageId);
     } catch (caught) {
@@ -310,6 +331,18 @@ export default function InsightsScreen() {
     );
   }
 
+  function applyPreset(days: 7 | 30 | 90) {
+    setFrom(dateInputDaysAgo(days - 1));
+    setTo(dateInputDaysAgo(0));
+  }
+
+  function toggleCompareSort(key: CompareSortKey) {
+    setCompareSort((current) => ({
+      key,
+      direction: current.key === key && current.direction === 'desc' ? 'asc' : 'desc',
+    }));
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
       <div className="mx-auto max-w-7xl">
@@ -338,6 +371,18 @@ export default function InsightsScreen() {
 
         <section className="mt-6 rounded-xl border bg-white p-5">
           <form className="space-y-4" onSubmit={loadDashboard}>
+            <div className="flex flex-wrap gap-2" aria-label="Khoảng ngày nhanh">
+              {[7, 30, 90].map((days) => (
+                <button
+                  key={days}
+                  className="rounded border px-3 py-1 text-sm"
+                  type="button"
+                  onClick={() => applyPreset(days as 7 | 30 | 90)}
+                >
+                  {days} ngày
+                </button>
+              ))}
+            </div>
             <div className="grid gap-3 md:grid-cols-5">
               <label className="text-sm">
                 Từ ngày
@@ -461,6 +506,16 @@ export default function InsightsScreen() {
                 {exporting ? 'Đang export...' : 'Export XLSX'}
               </button>
             </div>
+            {syncProgress && (
+              <div className="text-xs text-slate-600" role="status">
+                Sync: {syncProgress.done}/{syncProgress.total} Page đã được xếp hàng.
+                <progress
+                  className="ml-2 align-middle"
+                  max={Math.max(syncProgress.total, 1)}
+                  value={syncProgress.done}
+                />
+              </div>
+            )}
           </form>
         </section>
 
@@ -529,14 +584,25 @@ export default function InsightsScreen() {
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b text-left">
-                  <th className="p-2">Page</th>
-                  <th className="p-2">Kỳ này</th>
-                  <th className="p-2">Kỳ trước</th>
-                  <th className="p-2">Thay đổi</th>
+                  {(
+                    [
+                      ['name', 'Page'],
+                      ['current', 'Kỳ này'],
+                      ['previous', 'Kỳ trước'],
+                      ['changePercent', 'Thay đổi'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <th className="p-2" key={key}>
+                      <button className="underline" type="button" onClick={() => toggleCompareSort(key)}>
+                        {label}
+                        {compareSort.key === key ? (compareSort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
+                      </button>
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {comparison.map((row) => (
+                {sortedComparison.map((row) => (
                   <tr className="border-b" key={row.pageId}>
                     <td className="p-2">{row.name}</td>
                     <td className="p-2">{formatMetric(row.current)}</td>
@@ -914,6 +980,23 @@ function formatMetric(value: number | null): string {
 
 function compactNumber(value: number): string {
   return new Intl.NumberFormat('vi-VN', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+}
+
+export function sortComparisonRows(
+  rows: CompareRow[],
+  key: CompareSortKey,
+  direction: 'asc' | 'desc',
+): CompareRow[] {
+  const factor = direction === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (key === 'name') return a.name.localeCompare(b.name, 'vi') * factor;
+    const left = a[key];
+    const right = b[key];
+    if (left === null && right === null) return a.name.localeCompare(b.name, 'vi');
+    if (left === null) return 1;
+    if (right === null) return -1;
+    return (left - right) * factor || a.name.localeCompare(b.name, 'vi');
+  });
 }
 
 function dateInputDaysAgo(days: number): string {
