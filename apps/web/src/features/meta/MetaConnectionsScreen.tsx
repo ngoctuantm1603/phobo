@@ -1,6 +1,9 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState } from 'react';
 import { readCookie } from '../admin/AdminScreen';
+import { formatDateTime } from '../../lib/format';
+import { ConfirmDialog } from '../../components/ui';
+import { showToast } from '../../components/Toast';
 
 export interface MetaConnectionRow {
   id: string;
@@ -44,6 +47,7 @@ export function MetaConnectionsScreen() {
   const [startingOauth, setStartingOauth] = useState(false);
   const [loadingPages, setLoadingPages] = useState(false);
   const [busyConnectionId, setBusyConnectionId] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<MetaConnectionRow | null>(null);
 
   useEffect(() => {
     void loadConnections();
@@ -160,16 +164,22 @@ export function MetaConnectionsScreen() {
       );
       const body = (await response.json()) as { error?: { message?: string } };
       if (!response.ok) {
-        setError(body.error?.message ?? 'Không nhập được Page đã chọn.');
+        const failure = body.error?.message ?? 'Không nhập được Page đã chọn.';
+        setError(failure);
+        showToast(failure, 'error');
         return;
       }
       const count = selectedPageIds.length;
       setImportProgress(`${count}/${count} Page đã nhập`);
-      setMessage(`Đã nhập ${count} Page.`);
+      const success = `Đã nhập ${count} Page.`;
+      setMessage(success);
+      showToast(success, 'success');
       setSelectedPageIds([]);
       await loadAvailablePages(activeConnectionId);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Không nhập được Page đã chọn.');
+      const failure = caught instanceof Error ? caught.message : 'Không nhập được Page đã chọn.';
+      setError(failure);
+      showToast(failure, 'error');
     } finally {
       setBusyConnectionId(null);
     }
@@ -192,20 +202,25 @@ export function MetaConnectionsScreen() {
       );
       const body = (await response.json()) as { error?: { message?: string } };
       if (!response.ok) {
-        setError(body.error?.message ?? 'Không làm mới được quyền của Page.');
+        const failure = body.error?.message ?? 'Không làm mới được quyền của Page.';
+        setError(failure);
+        showToast(failure, 'error');
         return;
       }
-      setMessage('Đã làm mới quyền của các Page trong kết nối.');
+      const success = 'Đã làm mới quyền của các Page trong kết nối.';
+      setMessage(success);
+      showToast(success, 'success');
       await loadConnections();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Không làm mới được quyền của Page.');
+      const failure = caught instanceof Error ? caught.message : 'Không làm mới được quyền của Page.';
+      setError(failure);
+      showToast(failure, 'error');
     } finally {
       setBusyConnectionId(null);
     }
   }
 
   async function revokeConnection(connection: MetaConnectionRow) {
-    if (!window.confirm('Thu hồi kết nối Meta này? Các Page đã nhập vẫn được giữ trong hệ thống.')) return;
     const csrf = requireCsrf(setError);
     if (!csrf) return;
     setBusyConnectionId(connection.id);
@@ -219,7 +234,9 @@ export function MetaConnectionsScreen() {
       });
       const body = (await response.json()) as { error?: { message?: string } };
       if (!response.ok) {
-        setError(body.error?.message ?? 'Không thu hồi được kết nối Meta.');
+        const failure = body.error?.message ?? 'Không thu hồi được kết nối Meta.';
+        setError(failure);
+        showToast(failure, 'error');
         return;
       }
       if (activeConnectionId === connection.id) {
@@ -228,10 +245,14 @@ export function MetaConnectionsScreen() {
         setAvailableCursor(null);
         setSelectedPageIds([]);
       }
-      setMessage('Đã thu hồi kết nối Meta. Dữ liệu Page đã nhập vẫn được giữ lại.');
+      const success = 'Đã thu hồi kết nối Meta. Dữ liệu Page đã nhập vẫn được giữ lại.';
+      setMessage(success);
+      showToast(success, 'success');
       await loadConnections();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Không thu hồi được kết nối Meta.');
+      const failure = caught instanceof Error ? caught.message : 'Không thu hồi được kết nối Meta.';
+      setError(failure);
+      showToast(failure, 'error');
     } finally {
       setBusyConnectionId(null);
     }
@@ -300,11 +321,9 @@ export function MetaConnectionsScreen() {
                       <p className="mt-2 break-all text-xs text-slate-500">ID: {connection.id}</p>
                       <p className="mt-1 text-xs text-slate-500">
                         {expiresAt
-                          ? `Token hết hạn: ${new Date(expiresAt).toLocaleString('vi-VN')}`
+                          ? `Token hết hạn: ${formatDateTime(expiresAt)}`
                           : 'Token không có ngày hết hạn'}
-                        {lastCheckedAt
-                          ? ` · kiểm tra: ${new Date(lastCheckedAt).toLocaleString('vi-VN')}`
-                          : ''}
+                        {lastCheckedAt ? ` · kiểm tra: ${formatDateTime(lastCheckedAt)}` : ''}
                       </p>
                       {scopes.length > 0 && (
                         <p className="mt-2 text-xs text-slate-500">Scopes: {scopes.join(', ')}</p>
@@ -332,7 +351,7 @@ export function MetaConnectionsScreen() {
                         className="rounded border px-3 py-2 text-sm text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                         type="button"
                         disabled={connection.status === 'revoked' || busy}
-                        onClick={() => void revokeConnection(connection)}
+                        onClick={() => setRevokeTarget(connection)}
                       >
                         Thu hồi
                       </button>
@@ -479,6 +498,17 @@ export function MetaConnectionsScreen() {
             )}
           </section>
         )}
+        <ConfirmDialog
+          open={Boolean(revokeTarget)}
+          title="Thu hồi kết nối Meta?"
+          message="Các Page đã nhập vẫn được giữ trong hệ thống, nhưng kết nối này sẽ không còn được sử dụng."
+          onCancel={() => setRevokeTarget(null)}
+          onConfirm={() => {
+            const target = revokeTarget;
+            setRevokeTarget(null);
+            if (target) void revokeConnection(target);
+          }}
+        />
       </div>
     </main>
   );

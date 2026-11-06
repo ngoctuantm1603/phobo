@@ -1,7 +1,9 @@
 import type { Action } from '@phobo/permissions';
+import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
+import { showToast } from '../../components/Toast';
 
 const links: Array<{ to: string; label: string; action?: Action }> = [
   { to: '/', label: 'Tổng quan' },
@@ -21,17 +23,14 @@ const links: Array<{ to: string; label: string; action?: Action }> = [
 export function AppShell() {
   const { me, can, refresh } = useAuth();
   const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
   async function switchOrg(id: string) {
     try {
       await api('/auth/switch-org', { method: 'POST', body: JSON.stringify({ organizationId: id }) });
       await refresh();
       navigate('/');
     } catch (error) {
-      window.dispatchEvent(
-        new CustomEvent('phobo:toast', {
-          detail: error instanceof Error ? error.message : 'Không đổi được tổ chức',
-        }),
-      );
+      showToast(error instanceof Error ? error.message : 'Không đổi được tổ chức', 'error');
     }
   }
   async function logout() {
@@ -44,12 +43,29 @@ export function AppShell() {
   }
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
-      <aside className="border-b bg-brand-900 p-5 text-white lg:min-h-screen lg:w-64 lg:shrink-0 lg:border-b-0">
-        <Link to="/" className="text-xl font-semibold tracking-tight">
-          PhoBo
-        </Link>
-        <p className="mb-5 text-xs text-slate-300">Bảng điều khiển TDH</p>
-        <nav aria-label="Điều hướng chính" className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1">
+      <aside className="border-b bg-brand-900 p-4 text-white lg:min-h-screen lg:w-64 lg:shrink-0 lg:border-b-0 lg:p-5">
+        <div className="flex items-center justify-between gap-4 lg:block">
+          <div>
+            <Link to="/" className="text-xl font-semibold tracking-tight">
+              PhoBo
+            </Link>
+            <p className="text-xs text-slate-300 lg:mb-5">Bảng điều khiển TDH</p>
+          </div>
+          <button
+            type="button"
+            className="rounded border border-slate-600 px-3 py-2 text-sm lg:hidden"
+            aria-expanded={menuOpen}
+            aria-controls="main-navigation"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? 'Đóng menu' : 'Menu'}
+          </button>
+        </div>
+        <nav
+          id="main-navigation"
+          aria-label="Điều hướng chính"
+          className={`${menuOpen ? 'grid' : 'hidden'} mt-4 grid-cols-2 gap-1 sm:grid-cols-3 lg:mt-0 lg:grid lg:grid-cols-1`}
+        >
           {links
             .filter((link) => !link.action || can(link.action))
             .map((link) => (
@@ -60,6 +76,7 @@ export function AppShell() {
                 className={({ isActive }) =>
                   `rounded-lg px-3 py-2 text-sm transition-colors ${isActive ? 'bg-slate-700 font-semibold' : 'text-slate-200 hover:bg-slate-800'}`
                 }
+                onClick={() => setMenuOpen(false)}
               >
                 {link.label}
               </NavLink>
