@@ -1,4 +1,4 @@
-import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { getConfig } from '../config.js';
 
@@ -10,7 +10,7 @@ interface Entry {
 }
 
 @Injectable()
-export class LoginRateLimitService implements OnModuleDestroy {
+export class LoginRateLimitService implements OnModuleInit, OnModuleDestroy {
   private readonly memory = new Map<string, Entry>();
   private redis: Redis | null = null;
   private redisFailedUntil = 0;
@@ -46,6 +46,12 @@ export class LoginRateLimitService implements OnModuleDestroy {
 
   private markRedisFailure(): void {
     this.redisFailedUntil = Date.now() + REDIS_FAILURE_COOLDOWN_MS;
+  }
+
+  async onModuleInit(): Promise<void> {
+    // Connect before accepting login requests so a healthy Redis never splits
+    // rate-limit counters between local memory and Redis during startup.
+    await this.readyRedis();
   }
 
   onModuleDestroy(): void {

@@ -65,6 +65,15 @@ describe('LoginRateLimitService Redis failure cooldown', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it('khởi tạo Redis trước khi xử lý request để tránh chia counter giữa memory/Redis', async () => {
+    mocks.connect.mockResolvedValueOnce();
+    const service = new LoginRateLimitService();
+    await service.onModuleInit();
+    expect(mocks.connect).toHaveBeenCalledTimes(1);
+    expect(mocks.constructorOptions[0]).toMatchObject({ lazyConnect: true });
+    service.onModuleDestroy();
+  });
+
   it('connectTimeout=1000 và không reconnect liên tục trong cooldown', async () => {
     const service = new LoginRateLimitService();
     await expect(service.isBlocked('a@test.local', '127.0.0.1')).resolves.toBe(false);
