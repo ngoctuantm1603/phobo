@@ -1,5 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
+
+const rootEnv = fileURLToPath(new URL('../../../.env', import.meta.url));
+if (existsSync(rootEnv)) loadEnvFile(rootEnv);
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:5173';
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));

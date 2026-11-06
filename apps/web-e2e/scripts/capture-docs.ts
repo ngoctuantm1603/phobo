@@ -1,10 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { OWNER_EMAIL, OWNER_PASSWORD } from '../fixtures/constants.js';
 import { enterTotp, login } from '../fixtures/ui.js';
 
-const OUT = resolve(process.cwd(), '../../docs/img');
+const OUT = fileURLToPath(new URL('../../../docs/img/', import.meta.url));
 const LIMIT = 200 * 1024;
 
 test('DOCS-01: chụp màn hình hướng dẫn vận hành', async ({ page }) => {
@@ -26,10 +27,10 @@ test('DOCS-01: chụp màn hình hướng dẫn vận hành', async ({ page }) =
   const screens: Array<[string, string, RegExp | string]> = [
     ['/auth/sessions', '03-sessions.png', 'Phiên đăng nhập'],
     ['/org', '04-org.png', 'Thành viên & Brand'],
-    ['/meta/connections', '05-meta.png', /Meta/i],
+    ['/meta/connections', '05-meta.png', 'Kết nối Meta'],
     ['/pages', '06-pages.png', 'Pages'],
     ['/content/new', '07-content-new.png', 'Tạo nội dung'],
-    ['/media', '08-media.png', /Media/i],
+    ['/media', '08-media.png', 'Kho media'],
     ['/campaigns/new', '09-campaign.png', 'Tạo chiến dịch'],
     ['/publications', '10-publications.png', 'Lịch đăng bài'],
     ['/insights', '11-insights.png', 'Insights'],

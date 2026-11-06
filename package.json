@@ -23,7 +23,7 @@
     "dev:web": "pnpm --filter @phobo/web dev",
     "e2e": "pnpm build && pnpm --filter @phobo/web-e2e e2e",
     "e2e:ui": "pnpm build && pnpm --filter @phobo/web-e2e e2e:ui",
-    "docs:capture": "pnpm build && pnpm --filter @phobo/web-e2e exec node --env-file-if-exists=../../.env node_modules/@playwright/test/cli.js test --config=scripts/capture-docs.config.ts"
+    "docs:capture": "pnpm build && pnpm --dir apps/web-e2e exec node node_modules/@playwright/test/cli.js test --config=scripts/capture-docs.config.ts"
   },
   "pnpm": {
     "overrides": {
