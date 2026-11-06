@@ -4,6 +4,8 @@ import { NotificationChannelRepository, NotificationLogRepository } from '@phobo
 import {
   AppError,
   ErrorCodes,
+  TelegramError,
+  detectTelegramChats,
   sendTelegramMessage,
   type NotificationEventType,
   type TenantContext,
@@ -23,6 +25,11 @@ interface PutTelegramInput {
   chatId: string;
   events: NotificationEventType[];
   enabled: boolean;
+  daily_report_hour?: number | null;
+}
+
+interface DetectTelegramInput {
+  botToken?: string;
 }
 
 @Injectable()
@@ -56,6 +63,7 @@ export class NotificationsService {
       chatIdMasked: maskChatId(input.chatId),
       events: input.events,
       enabled: input.enabled,
+      dailyReportHour: input.daily_report_hour,
     });
     const changedKeys = changed(existing, current, input);
     await this.audit.record(
@@ -68,6 +76,7 @@ export class NotificationsService {
           enabled: row.enabled,
           changedKeys,
           events: row.events,
+          dailyReportHour: row.dailyReportHour,
         },
       },
       req,
@@ -103,7 +112,64 @@ export class NotificationsService {
     return { ok: true };
   }
 
-  async listLog(ctx: TenantContext, query: { cursor?: string; limit?: number }) {
+  async detectTelegramChat(ctx: TenantContext, input: DetectTelegramInput, req: FastifyRequest) {
+    const row = await new NotificationChannelRepository(ctx).get('telegram');
+    let botToken = input.botToken;
+    if (!botToken && row) {
+      try {
+        const plain = await this.secrets.reveal(ctx, row.configEnc, {
+          resourceType: 'notification_channels',
+          resourceId: row.id,
+          aadField: 'config',
+          capability: 'notify',
+        });
+        botToken = parseConfig(plain).botToken;
+      } catch {
+        throw new AppError(
+          ErrorCodes.NOTIFICATION_UNAVAILABLE,
+          'Không đọc được cấu hình Telegram đã lưu',
+          502,
+        );
+      }
+    }
+    if (!botToken) {
+      throw new AppError(ErrorCodes.VALIDATION, 'Cần botToken hoặc kênh Telegram đã lưu', 400);
+    }
+
+    let chats;
+    try {
+      chats = await detectTelegramChats(botToken, { timeoutMs: 8_000 });
+    } catch (error) {
+      if (error instanceof TelegramError && error.kind === 'AUTH') {
+        throw new AppError(ErrorCodes.TELEGRAM_TOKEN_INVALID, 'Bot token Telegram không hợp lệ', 422);
+      }
+      throw new AppError(ErrorCodes.NOTIFICATION_UNAVAILABLE, 'Không lấy được chat từ Telegram', 502);
+    }
+
+    await this.audit.record(
+      ctx,
+      'notification.detect_chat',
+      {
+        targetId: row?.id ?? null,
+        payload: {
+          ...(row ? { channelId: row.id } : {}),
+          chatCount: chats.length,
+        },
+      },
+      req,
+    );
+    return { chats };
+  }
+
+  async listLog(
+    ctx: TenantContext,
+    query: {
+      cursor?: string;
+      limit?: number;
+      eventType?: NotificationEventType;
+      status?: 'sent' | 'error' | 'pending';
+    },
+  ) {
     if (
       query.limit !== undefined &&
       (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 200)
@@ -119,10 +185,34 @@ export class NotificationsService {
         dedupKey: row.dedupKey,
         sentAt: row.sentAt,
         error: row.error,
+        status: row.sentAt ? 'sent' : row.error ? 'error' : 'pending',
+        ...('eventType' in row && typeof row.eventType === 'string' ? { event_type: row.eventType } : {}),
         createdAt: row.createdAt,
       })),
       next_cursor: page.nextCursor,
     };
+  }
+
+  async retryLog(ctx: TenantContext, id: string, req: FastifyRequest) {
+    const repo = new NotificationLogRepository(ctx);
+    const retried = await repo.retryFailedDelivery(id, new Date());
+    if (!retried) {
+      throw new AppError(ErrorCodes.NOT_FOUND, 'Không tìm thấy notification lỗi để gửi lại', 404);
+    }
+    const row = typeof retried === 'object' && retried !== null ? retried : null;
+    await this.audit.record(
+      ctx,
+      'notification.retry',
+      {
+        targetId: id,
+        payload: {
+          logId: id,
+          ...(row && 'eventId' in row && typeof row.eventId === 'string' ? { eventId: row.eventId } : {}),
+        },
+      },
+      req,
+    );
+    return { ok: true };
   }
 
   invalidInput(error: ZodError): never {
@@ -145,6 +235,7 @@ export class NotificationsService {
     chatIdMasked?: string | null;
     events: string[];
     enabled: boolean;
+    dailyReportHour?: number | null;
     createdAt: Date;
     updatedAt: Date;
   }) {
@@ -154,6 +245,7 @@ export class NotificationsService {
       chatIdMasked: row.chatIdMasked ?? null,
       events: row.events,
       enabled: row.enabled,
+      daily_report_hour: row.dailyReportHour ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
@@ -172,15 +264,18 @@ function maskChatId(chatId: string): string {
 }
 
 function changed(
-  existing: { events: string[]; enabled: boolean } | null,
+  existing: { events: string[]; enabled: boolean; dailyReportHour?: number | null } | null,
   current: TelegramConfig | null,
   input: PutTelegramInput,
 ): string[] {
-  if (!existing) return ['bot_token', 'chat_id', 'events', 'enabled'];
+  if (!existing) return ['bot_token', 'chat_id', 'events', 'enabled', 'daily_report_hour'];
   const keys: string[] = [];
   if (input.botToken) keys.push('bot_token');
   if (current?.chatId !== input.chatId) keys.push('chat_id');
   if (JSON.stringify(existing.events) !== JSON.stringify(input.events)) keys.push('events');
   if (existing.enabled !== input.enabled) keys.push('enabled');
+  if (input.daily_report_hour !== undefined && existing.dailyReportHour !== input.daily_report_hour) {
+    keys.push('daily_report_hour');
+  }
   return keys;
 }

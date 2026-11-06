@@ -78,9 +78,14 @@ export const AUDIT_ACTIONS = {
   },
   'notification.channel.update': {
     targetType: 'notification_channel',
-    keys: ['channelId', 'enabled', 'changedKeys', 'events'],
+    keys: ['channelId', 'enabled', 'changedKeys', 'events', 'dailyReportHour'],
   },
   'notification.test': { targetType: 'notification_channel', keys: ['channelId'] },
+  'notification.detect_chat': {
+    targetType: 'notification_channel',
+    keys: ['channelId', 'chatCount'],
+  },
+  'notification.retry': { targetType: 'notification_log', keys: ['logId', 'eventId'] },
   'insights.sync_requested': {
     targetType: 'insight_sync',
     keys: ['pageIds', 'since', 'until'],

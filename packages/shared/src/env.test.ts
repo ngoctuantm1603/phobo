@@ -29,6 +29,9 @@ describe('parseEnv', () => {
     expect(env.AUTH_RATE_LIMIT_MAX_FAILURES).toBe(5);
     expect(env.AUTH_RATE_LIMIT_WINDOW_MIN).toBe(15);
     expect(env.MFA_ENFORCE).toBe(true);
+    expect(env.ALERT_JOB_FAILURES_PER_HOUR).toBe(10);
+    expect(env.ALERT_OUTBOX_BACKLOG_COUNT).toBe(50);
+    expect(env.ALERT_OUTBOX_BACKLOG_MIN).toBe(10);
   });
   it('parse ngưỡng auth cấu hình và chặn tắt MFA ngoài test', () => {
     const base = {
@@ -46,5 +49,20 @@ describe('parseEnv', () => {
     expect(parseEnv(apiEnvSchema, { ...base, NODE_ENV: 'test', MFA_ENFORCE: 'false' }).MFA_ENFORCE).toBe(
       false,
     );
+  });
+  it('parse ngưỡng cảnh báo vận hành', () => {
+    const env = parseEnv(apiEnvSchema, {
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      PHOBO_MASTER_KEYS: `k1:${key32}`,
+      SESSION_SECRET: 'x'.repeat(40),
+      ALERT_JOB_FAILURES_PER_HOUR: '12',
+      ALERT_OUTBOX_BACKLOG_COUNT: '60',
+      ALERT_OUTBOX_BACKLOG_MIN: '15',
+    });
+    expect(env).toMatchObject({
+      ALERT_JOB_FAILURES_PER_HOUR: 12,
+      ALERT_OUTBOX_BACKLOG_COUNT: 60,
+      ALERT_OUTBOX_BACKLOG_MIN: 15,
+    });
   });
 });

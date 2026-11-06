@@ -69,12 +69,13 @@ describe('NOTIF-01 notifications API', () => {
         chatId: '-100123456789',
         events: ['worker.heartbeat_missed', 'connection.needs_reconnect'],
         enabled: true,
+        daily_report_hour: 8,
       },
     });
     expect(put.statusCode).toBe(200);
     const channelId = put.json<{ data: { id: string; chatIdMasked: string } }>().data.id;
     expect(put.json()).toMatchObject({
-      data: { id: channelId, chatIdMasked: '***6789', enabled: true },
+      data: { id: channelId, chatIdMasked: '***6789', enabled: true, daily_report_hour: 8 },
     });
     expect(JSON.stringify(put.json())).not.toContain('VERY_SECRET');
 
@@ -83,6 +84,7 @@ describe('NOTIF-01 notifications API', () => {
     expect(row.configEnc).toMatch(/^enc:v1:/);
     expect(row.configEnc).not.toContain('VERY_SECRET');
     expect(row.chatIdMasked).toBe('***6789');
+    expect(row.dailyReportHour).toBe(8);
 
     const get = await app.inject({
       method: 'GET',
@@ -90,7 +92,9 @@ describe('NOTIF-01 notifications API', () => {
       headers: { cookie: auth.cookies },
     });
     expect(get.statusCode).toBe(200);
-    expect(get.json()).toMatchObject({ data: { id: channelId, chatIdMasked: '***6789' } });
+    expect(get.json()).toMatchObject({
+      data: { id: channelId, chatIdMasked: '***6789', daily_report_hour: 8 },
+    });
     expect(JSON.stringify(get.json())).not.toContain('botToken');
 
     const audit = await sys.auditLog.findFirstOrThrow({
@@ -160,6 +164,167 @@ describe('NOTIF-01 notifications API', () => {
     expect(response.statusCode).toBe(502);
     expect(response.json()).toMatchObject({ error: { code: 'NOTIFICATION_UNAVAILABLE' } });
     expect(response.body).not.toContain('VERY_SECRET_TELEGRAM_TOKEN');
+  });
+
+  it('detect-chat trả tối đa chat hợp lệ; token sai map TELEGRAM_TOKEN_INVALID 422', async () => {
+    const auth = await login(adminEmail, 'notif-a-' + stamp);
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            result: [
+              {
+                update_id: 1,
+                message: { text: 'không lưu', chat: { id: -10099887766, type: 'group', title: 'Ops A' } },
+              },
+              { update_id: 2, message: { chat: { id: 123456, type: 'private', first_name: 'Lan' } } },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const detected = await app.inject({
+      method: 'POST',
+      url: '/api/v1/notifications/channels/telegram/detect-chat',
+      headers: authHeaders(auth),
+      payload: { botToken: '123456:DETECT_SECRET_TOKEN' },
+    });
+    expect(detected.statusCode).toBe(201);
+    expect(detected.json()).toEqual({
+      chats: [
+        { id: '-10099887766', type: 'group', title_or_name: 'Ops A' },
+        { id: '123456', type: 'private', title_or_name: 'Lan' },
+      ],
+    });
+    expect(detected.body).not.toContain('không lưu');
+    expect(
+      await sys.auditLog.count({ where: { organizationId: orgA, action: 'notification.detect_chat' } }),
+    ).toBeGreaterThanOrEqual(1);
+    const detectAudit = await sys.auditLog.findFirstOrThrow({
+      where: { organizationId: orgA, action: 'notification.detect_chat' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(JSON.stringify(detectAudit.payload)).not.toContain('DETECT_SECRET_TOKEN');
+    expect(JSON.stringify(detectAudit.payload)).not.toContain('-10099887766');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 401 })),
+    );
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/notifications/channels/telegram/detect-chat',
+      headers: authHeaders(auth),
+      payload: { botToken: '123456:BAD_TOKEN' },
+    });
+    expect(invalid.statusCode).toBe(422);
+    expect(invalid.json()).toMatchObject({ error: { code: 'TELEGRAM_TOKEN_INVALID' } });
+  });
+
+  it('log filter theo event/status và retry delivery lỗi chỉ Owner/Admin cùng tenant', async () => {
+    const channel = await sys.notificationChannel.findFirstOrThrow({ where: { organizationId: orgA } });
+    const [failureEvent, sentEvent] = await Promise.all([
+      sys.domainEvent.create({
+        data: {
+          organizationId: orgA,
+          type: 'jobs.failure_rate',
+          aggregateType: 'job_outbox',
+          aggregateId: 'notif-e2e-failure-' + stamp,
+          payload: { kind: 'publish', failed: 12, window: '2026-11-06-05' },
+        },
+      }),
+      sys.domainEvent.create({
+        data: {
+          organizationId: orgA,
+          type: 'outbox.backlog',
+          aggregateType: 'job_outbox',
+          aggregateId: 'notif-e2e-backlog-' + stamp,
+          payload: { pending: 60, oldest_minutes: 15, top_kind: 'publish' },
+        },
+      }),
+    ]);
+    await sys.domainEventDelivery.create({
+      data: {
+        eventId: failureEvent.id,
+        organizationId: orgA,
+        consumer: 'notify',
+        status: 'failed',
+        attempts: 5,
+        lastError: 'telegram_retryable',
+      },
+    });
+    const [errorLog] = await Promise.all([
+      sys.notificationLog.create({
+        data: {
+          organizationId: orgA,
+          channelId: channel.id,
+          eventId: failureEvent.id,
+          dedupKey: 'notif-e2e-error-' + stamp,
+          error: 'telegram_retryable',
+        },
+      }),
+      sys.notificationLog.create({
+        data: {
+          organizationId: orgA,
+          channelId: channel.id,
+          eventId: sentEvent.id,
+          dedupKey: 'notif-e2e-sent-' + stamp,
+          sentAt: new Date(),
+        },
+      }),
+    ]);
+
+    const admin = await login(adminEmail, 'notif-a-' + stamp);
+    const filtered = await app.inject({
+      method: 'GET',
+      url: '/api/v1/notifications/log?event_type=jobs.failure_rate&status=error',
+      headers: { cookie: admin.cookies },
+    });
+    expect(filtered.statusCode).toBe(200);
+    expect(filtered.json()).toMatchObject({
+      data: [
+        expect.objectContaining({
+          id: errorLog.id,
+          event_type: 'jobs.failure_rate',
+          status: 'error',
+        }),
+      ],
+    });
+
+    const viewer = await login(viewerEmail, 'notif-a-' + stamp);
+    const denied = await app.inject({
+      method: 'POST',
+      url: '/api/v1/notifications/log/' + errorLog.id + '/retry',
+      headers: authHeaders(viewer),
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const other = await login(otherEmail, 'notif-b-' + stamp);
+    const isolated = await app.inject({
+      method: 'POST',
+      url: '/api/v1/notifications/log/' + errorLog.id + '/retry',
+      headers: authHeaders(other),
+    });
+    expect(isolated.statusCode).toBe(404);
+
+    const retried = await app.inject({
+      method: 'POST',
+      url: '/api/v1/notifications/log/' + errorLog.id + '/retry',
+      headers: authHeaders(admin),
+    });
+    expect(retried.statusCode).toBe(201);
+    expect(retried.json()).toEqual({ ok: true });
+    const delivery = await sys.domainEventDelivery.findUniqueOrThrow({
+      where: { eventId_consumer: { eventId: failureEvent.id, consumer: 'notify' } },
+    });
+    expect(delivery).toMatchObject({ status: 'pending', attempts: 0, lastError: null });
+    expect(
+      await sys.auditLog.count({
+        where: { organizationId: orgA, action: 'notification.retry', targetId: errorLog.id },
+      }),
+    ).toBe(1);
   });
 
   it('RBAC viewer bị 403, org khác không đọc được channel org A, events lạ bị 400', async () => {
