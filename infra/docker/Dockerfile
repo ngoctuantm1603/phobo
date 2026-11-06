@@ -30,6 +30,14 @@ RUN pnpm db:generate \
   && pnpm build \
   && pnpm --filter @phobo/api deploy --legacy --prod /out/api \
   && pnpm --filter @phobo/worker deploy --legacy --prod /out/worker \
+  && generated_client="$(find /workspace/node_modules/.pnpm -type d -path '*/node_modules/.prisma/client' -print -quit)" \
+  && test -n "$generated_client" \
+  && for out in /out/api /out/worker; do \
+       prisma_pkg="$(find "$out/node_modules/.pnpm" -maxdepth 1 -type d -name '@prisma+client@*' -print -quit)"; \
+       test -n "$prisma_pkg"; \
+       mkdir -p "$prisma_pkg/node_modules/.prisma"; \
+       cp -a "$generated_client" "$prisma_pkg/node_modules/.prisma/"; \
+     done \
   && find /out/api /out/worker -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
   && find /workspace/apps/web/dist -type f -name '*.map' -delete
 
