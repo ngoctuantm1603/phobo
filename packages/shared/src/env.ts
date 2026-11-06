@@ -44,6 +44,9 @@ export const apiEnvSchema = baseEnvSchema
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
     AUTH_RATE_LIMIT_MAX_FAILURES: z.coerce.number().int().min(3).max(100).default(5),
     AUTH_RATE_LIMIT_WINDOW_MIN: z.coerce.number().int().min(1).max(1440).default(15),
+    API_RATE_LIMIT_WRITE_PER_MIN: z.coerce.number().int().min(0).default(120),
+    API_RATE_LIMIT_UPLOAD_PER_MIN: z.coerce.number().int().min(0).default(30),
+    API_RATE_LIMIT_HEAVY_PER_MIN: z.coerce.number().int().min(0).default(10),
     MFA_ENFORCE: z
       .enum(['true', 'false'])
       .default('true')

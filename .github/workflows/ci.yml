@@ -8,6 +8,9 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     services:
       postgres:
         image: postgres:16-alpine
@@ -33,6 +36,8 @@ jobs:
       NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       # Phiên bản pnpm lấy từ package.json#packageManager (không khai báo trùng ở đây).
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -52,8 +57,33 @@ jobs:
       - name: Integration tests (tenant isolation, health)
         run: pnpm test:integration
       - run: pnpm build
-      - name: Dependency audit (report only in V1)
-        run: pnpm audit --audit-level=high || true
+      - name: Dependency audit (high/critical; expiring exceptions)
+        shell: bash
+        run: |
+          set -euo pipefail
+          allow_file="$(mktemp)"
+          trap 'rm -f "$allow_file"' EXIT
+          python3 - >"$allow_file" <<'PY'
+          import datetime
+          import json
+
+          with open('.pnpm-audit-allow.json', encoding='utf-8') as handle:
+              exceptions = json.load(handle)['exceptions']
+          today = datetime.date.today()
+          for entry in exceptions:
+              if not entry['reason'].strip() or datetime.date.fromisoformat(entry['expires']) < today:
+                  raise SystemExit(f"Expired/undocumented audit exception: {entry['cve']}")
+              print(entry['cve'])
+          PY
+          mapfile -t allowed <"$allow_file"
+          args=()
+          for cve in "${allowed[@]}"; do args+=(--ignore "$cve"); done
+          pnpm audit --audit-level=high "${args[@]}"
+      - name: Secret scan (gitleaks detect only)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
 
   deploy-kit:
     needs: ci
@@ -223,7 +253,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$MEDIA_PATH"
-          printf 'OPS-02 restore-test media fixture\n' >"$MEDIA_PATH/ci-media.txt"
+          mkdir -p "$MEDIA_PATH/nested"
+          printf 'HARDEN-01 sample alpha\n' >"$MEDIA_PATH/ci-media-1.txt"
+          printf 'HARDEN-01 sample beta data\n' >"$MEDIA_PATH/ci-media-2.txt"
+          printf 'HARDEN-01 sample gamma\n' >"$MEDIA_PATH/nested/ci-media-3.txt"
           bash infra/backup/backup.sh
           bash infra/backup/restore-test.sh
       - name: Restore test rejects tampered manifest

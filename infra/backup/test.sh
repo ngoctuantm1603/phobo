@@ -13,6 +13,8 @@ media="$tmp/media"
 backups="$tmp/backups"
 mkdir -p "$fake_bin" "$media" "$backups"
 printf 'stable-media\n' >"$media/stable.txt"
+printf 'second media fixture\n' >"$media/second.txt"
+printf 'third media fixture\n' >"$media/third.txt"
 
 cat >"$fake_bin/pg_dump" <<'EOF'
 #!/usr/bin/env bash
@@ -67,7 +69,7 @@ case "$action" in
   exec)
     args="$*"
     case "$args" in
-      *pg_isready*) ;;
+      *pg_isready*) printf '1\n' ;;
       *pg_restore*) ;;
       *organizations*) printf '3\n' ;;
       *users*) printf '5\n' ;;
@@ -163,11 +165,21 @@ assert set(manifest) == {"created_at", "git_sha", "db", "media"}
 assert set(manifest["db"]["tables"]) == {
     "organizations", "users", "facebook_pages", "publications", "audit_logs"
 }
-assert manifest["media"]["files"] == 1
+assert manifest["media"]["files"] == 3
 assert manifest["media"]["bytes"] > 0
+assert len(manifest["media"]["sha256_samples"]) == 3
 PY
 
 "$SCRIPT_DIR/restore-test.sh"
+
+# A media change with identical byte count must still fail the sample hash check.
+sample_snapshot="$(dirname "$second_media")"
+printf 'Stable-media\n' >"$sample_snapshot/stable.txt"
+if "$SCRIPT_DIR/restore-test.sh"; then
+  printf 'restore-test accepted media with a changed hash\n' >&2
+  exit 1
+fi
+printf 'stable-media\n' >"$sample_snapshot/stable.txt"
 
 tampered="$tmp/tampered-manifest.json"
 cp "$backups/manifest.json" "$tampered"

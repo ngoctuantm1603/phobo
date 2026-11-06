@@ -1,0 +1,5 @@
+title = "PhoBo repository secret detection"
+minVersion = "8.18.0"
+
+[extend]
+useDefault = true

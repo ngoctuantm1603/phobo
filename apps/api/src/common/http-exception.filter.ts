@@ -10,10 +10,24 @@ const STATUS_TO_CODE: Record<number, string> = {
   404: ErrorCodes.NOT_FOUND,
   409: ErrorCodes.CONFLICT,
   429: ErrorCodes.RATE_LIMITED,
+  413: 'PAYLOAD_TOO_LARGE',
 };
 
 /** Mọi lỗi ra ngoài đều theo envelope { error: { code, message } } (API-BOUNDARIES-v0.2 §1). */
 export function toEnvelope(exception: unknown): { status: number; body: ReturnType<typeof toErrorEnvelope> } {
+  if (
+    exception &&
+    typeof exception === 'object' &&
+    'statusCode' in exception &&
+    exception.statusCode === 413
+  ) {
+    return {
+      status: 413,
+      body: {
+        error: { code: 'PAYLOAD_TOO_LARGE', message: 'Nội dung yêu cầu vượt quá giới hạn dung lượng' },
+      },
+    };
+  }
   if (exception instanceof MetaApiError && exception.message === 'META_NOT_CONFIGURED') {
     return {
       status: 503,

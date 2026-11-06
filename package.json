@@ -26,7 +26,7 @@
   },
   "pnpm": {
     "overrides": {
-      "fastify": "5.11.3"
+      "fastify": "5.12.8"
     },
     "onlyBuiltDependencies": [
       "@node-rs/argon2",
@@ -35,7 +35,15 @@
       "prisma",
       "esbuild",
       "sharp"
-    ]
+    ],
+    "auditConfig": {
+      "ignoreCves": [
+        "CVE-2026-40345",
+        "CVE-2026-104848",
+        "CVE-2026-104849",
+        "CVE-2023-54404"
+      ]
+    }
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

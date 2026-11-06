@@ -42,6 +42,7 @@ export interface AuditRequestMeta {
 
 type AuditDb = TenantDb | SystemDb;
 type AuditRequest = FastifyRequest | AuditRequestMeta;
+const MAX_AUDIT_EXPORT_ROWS = 50_000;
 
 @Injectable()
 export class AuditService {
@@ -131,6 +132,62 @@ export class AuditService {
     };
   }
 
+  async exportCsv(
+    ctx: TenantContext,
+    role: Role,
+    query: Omit<AuditListQuery, 'cursor' | 'limit'>,
+    req?: AuditRequest,
+  ): Promise<string> {
+    if (!can({ role }, 'audit.view')) {
+      throw new AppError(ErrorCodes.FORBIDDEN, 'Không có quyền xuất audit log', 403);
+    }
+
+    const lines = [
+      'id,created_at,action,actor_type,actor_user_id,actor_email,actor_name,target_type,target_id,payload,ip',
+    ];
+    let cursor: string | undefined;
+    let rows = 0;
+    do {
+      const page = await this.list(ctx, role, { ...query, cursor, limit: 200 });
+      for (const row of page.data) {
+        rows++;
+        if (rows > MAX_AUDIT_EXPORT_ROWS) {
+          throw new AppError(ErrorCodes.VALIDATION, 'Xuất audit vượt giới hạn 50.000 dòng', 413, {
+            maxRows: MAX_AUDIT_EXPORT_ROWS,
+          });
+        }
+        lines.push(
+          [
+            row.id,
+            row.createdAt.toISOString(),
+            row.action,
+            row.actorType,
+            row.actorUserId,
+            row.actor?.email,
+            row.actor?.displayName,
+            row.targetType,
+            row.targetId,
+            JSON.stringify(row.payload),
+            row.ip,
+          ]
+            .map(csvCell)
+            .join(','),
+        );
+      }
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+
+    await this.record(
+      ctx,
+      'audit.export',
+      {
+        payload: { rows, from: query.from?.toISOString(), to: query.to?.toISOString() },
+      },
+      req,
+    );
+    return '\uFEFF' + lines.join('\r\n') + '\r\n';
+  }
+
   private warnDropped(action: AuditAction, key: string): void {
     if (process.env.NODE_ENV === 'production') return;
     const token = `${action}:${key}`;
@@ -138,6 +195,14 @@ export class AuditService {
     this.warnedDroppedKeys.add(token);
     this.logger.warn(`Audit payload dropped non-whitelisted key: ${token}`);
   }
+}
+
+/** Quote CSV and neutralize formulas before spreadsheet import. */
+export function csvCell(value: unknown): string {
+  const text = value == null ? '' : String(value);
+  const first = text.trimStart().charAt(0);
+  const safe = first && '=+-@'.includes(first) ? "'" + text : text;
+  return '"' + safe.replace(/"/g, '""') + '"';
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

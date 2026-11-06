@@ -1,4 +1,5 @@
-import { Controller, Get, Inject, Query } from '@nestjs/common';
+import { Controller, Get, Inject, Query, Req, Res } from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AuditActions, type AuditAction, type TenantContext } from '@phobo/shared';
 import { AppError, ErrorCodes } from '@phobo/shared';
 import { z } from 'zod';
@@ -32,6 +33,36 @@ const querySchema = z
 @Controller('audit')
 export class AuditController {
   constructor(@Inject(AuditService) private readonly audit: AuditService) {}
+
+  @Can('audit.view')
+  @Get('export.csv')
+  async exportCsv(
+    @Query() raw: Record<string, unknown>,
+    @CurrentTenant() ctx: TenantContext,
+    @CurrentActor() actor: RequestActor,
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ) {
+    const { cursor: _cursor, limit: _limit, ...query } = parseQuery(raw);
+    const csv = await this.audit.exportCsv(
+      ctx,
+      actor.role,
+      {
+        actorUserId: query.actor_user_id,
+        targetType: query.target_type,
+        targetId: query.target_id,
+        action: query.action,
+        from: query.from ? new Date(query.from) : undefined,
+        to: query.to ? new Date(query.to) : undefined,
+      },
+      req,
+    );
+    reply.header('content-type', 'text/csv; charset=utf-8');
+    reply.header('content-disposition', 'attachment; filename="audit.csv"');
+    reply.header('cache-control', 'no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    return reply.send(csv);
+  }
 
   @Can('audit.view')
   @Get()

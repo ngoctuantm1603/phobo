@@ -8,7 +8,77 @@ import {
   systemContext,
   tenantContext,
 } from '@phobo/shared';
-import { AuditService } from './audit.service.js';
+import { AuditService, csvCell } from './audit.service.js';
+
+describe('audit CSV export', () => {
+  const ctx = tenantContext('019a0000-0000-7000-8000-000000000001', '019a0000-0000-7000-8000-000000000002');
+  const makeRow = (id: string, name = '=HYPERLINK("https://bad.example")') => ({
+    id,
+    createdAt: new Date('2026-11-05T10:00:00.000Z'),
+    action: 'brand.create',
+    actorType: 'user',
+    actorUserId: ctx.userId,
+    actor: { email: 'actor@test.local', displayName: name },
+    targetType: 'brand',
+    targetId: 'b-1',
+    payload: { slug: '=1+2', password: undefined },
+    ip: null,
+  });
+
+  it('escapes spreadsheet formulas, quotes, newlines and tabs', () => {
+    expect(csvCell('=1+2')).toBe('"\'=1+2"');
+    expect(csvCell(' \t@SUM(1)')).toBe('"\' \t@SUM(1)"');
+    expect(csvCell('-12')).toBe('"\'-12"');
+    expect(csvCell('hello"\nworld')).toBe('"hello""\nworld"');
+  });
+
+  it('viewer cannot export', async () => {
+    await expect(new AuditService().exportCsv(ctx, 'viewer', {})).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('uses list filtering/redaction and records rows/from/to after successful export', async () => {
+    const audit = new AuditService();
+    const list = vi
+      .spyOn(audit, 'list')
+      .mockResolvedValue({ data: [makeRow('id1')] as never, next_cursor: null });
+    const record = vi.spyOn(audit, 'record').mockResolvedValue({});
+    const from = new Date('2026-11-01T00:00:00.000Z');
+    const to = new Date('2026-11-06T00:00:00.000Z');
+    const csv = await audit.exportCsv(ctx, 'owner', { action: 'brand.create', from, to });
+    expect(csv).toContain("'=");
+    expect(csv).not.toContain('password');
+    expect(list).toHaveBeenCalledWith(ctx, 'owner', {
+      action: 'brand.create',
+      from,
+      to,
+      cursor: undefined,
+      limit: 200,
+    });
+    expect(record).toHaveBeenCalledWith(
+      ctx,
+      'audit.export',
+      { payload: { rows: 1, from: from.toISOString(), to: to.toISOString() } },
+      undefined,
+    );
+  });
+
+  it('rejects more than 50,000 rows with 413 without logging a successful export', async () => {
+    const audit = new AuditService();
+    const fullPage = Array.from({ length: 200 }, (_, i) => makeRow('row-' + i));
+    let pageNumber = 0;
+    const list = vi.spyOn(audit, 'list').mockImplementation(async () => {
+      pageNumber++;
+      return {
+        data: (pageNumber <= 250 ? fullPage : [makeRow('extra')]) as never,
+        next_cursor: pageNumber <= 250 ? 'next-' + pageNumber : null,
+      };
+    });
+    const record = vi.spyOn(audit, 'record').mockResolvedValue({});
+    await expect(audit.exportCsv(ctx, 'admin', {})).rejects.toMatchObject({ status: 413 });
+    expect(list).toHaveBeenCalledTimes(251);
+    expect(record).not.toHaveBeenCalled();
+  });
+});
 
 describe('audit payload policy', () => {
   it('allow-list bỏ password/access_token và giữ userId', () => {

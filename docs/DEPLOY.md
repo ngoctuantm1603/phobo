@@ -116,7 +116,7 @@ pnpm --filter @phobo/database rotate-secrets --dry-run
 - Disk: theo dõi volume `media_data`, PostgreSQL và Docker image/cache.
 - Log: dùng `./infra/phobo.sh logs`; không bật log chứa token/body nhạy cảm.
 - Backup: chạy `infra/backup/backup.sh` hàng ngày, giữ mặc định 14 ngày; kiểm tra `backups/last-ok` và `manifest.json`.
-- Restore drill: chạy `infra/backup/restore-test.sh` hàng ngày. Test chỉ đạt khi SHA-256 dump, số file/byte media và count của `organizations`, `users`, `facebook_pages`, `publications`, `audit_logs` khớp manifest.
+- Restore drill: chạy `infra/backup/restore-test.sh` hàng ngày. Test chỉ đạt khi SHA-256 dump, số file/byte media, SHA-256 tối đa 3 file mẫu media sau khôi phục và count của `organizations`, `users`, `facebook_pages`, `publications`, `audit_logs` khớp manifest.
 - Có thể cài cron mẫu `infra/backup/crontab.example` sau khi go-live; Telegram alert chỉ bật nếu token/chat id được cấp qua env.
 
 ## 8. Checklist trước go-live
@@ -127,8 +127,11 @@ pnpm --filter @phobo/database rotate-secrets --dry-run
 - [ ] PostgreSQL/Redis không có public host port; với Caddy ngoài compose thì API/Web chỉ bind `127.0.0.1`.
 - [ ] `META_REDIRECT_URI` đúng domain production và Meta App đã cấu hình cùng URI.
 - [ ] Owner đã đổi mật khẩu seed và bật MFA.
+- [ ] Cấu hình `API_RATE_LIMIT_WRITE_PER_MIN`, `API_RATE_LIMIT_UPLOAD_PER_MIN`, `API_RATE_LIMIT_HEAVY_PER_MIN` phù hợp tải thật (không đặt 0 trên production); thử giới hạn 429/`Retry-After`.
+- [ ] Dùng `curl -I https://<domain>/api/v1/admin/health` kiểm tra `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` và HSTS khi HTTPS.
 - [ ] `docker compose ... config` hợp lệ; image API/worker/web build thành công.
 - [ ] Health API/Web ổn định, worker heartbeat có, outbox không backlog bất thường.
 - [ ] Backup đầu tiên thành công, `manifest.json` hợp lệ và `restore-test.sh` **pass**.
+- [ ] Restore-test đã đối chiếu số file, tổng byte và SHA-256 của 3 media mẫu sau khi khôi phục; nếu chưa đủ 3 media thật, tạo 3 fixture trên môi trường kiểm thử trước khi go-live.
 - [ ] Đã thử test âm restore-test bằng manifest count sai và xác nhận script **fail**.
 - [ ] Có tag/commit rollback được ghi lại trước khi mở traffic.

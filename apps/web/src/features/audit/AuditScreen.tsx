@@ -21,6 +21,7 @@ export function AuditScreen() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     void loadAudit();
@@ -29,15 +30,47 @@ export function AuditScreen() {
   async function loadAudit(e?: FormEvent) {
     e?.preventDefault();
     setError(null);
+    const query = filters();
+    const response = await apiFetch('/api/v1/audit?' + query.toString(), { credentials: 'include' });
+    const body = (await response.json()) as { data?: AuditRow[]; error?: { message?: string } };
+    if (!response.ok) return setError(body.error?.message ?? 'Không tải được audit log');
+    setRows(body.data ?? []);
+  }
+
+  function filters(): URLSearchParams {
     const query = new URLSearchParams();
     if (action) query.set('action', action);
     if (actorUserId) query.set('actor_user_id', actorUserId);
     if (from) query.set('from', new Date(from).toISOString());
     if (to) query.set('to', new Date(to).toISOString());
-    const response = await apiFetch('/api/v1/audit?' + query.toString(), { credentials: 'include' });
-    const body = (await response.json()) as { data?: AuditRow[]; error?: { message?: string } };
-    if (!response.ok) return setError(body.error?.message ?? 'Không tải được audit log');
-    setRows(body.data ?? []);
+    return query;
+  }
+
+  async function exportCsv() {
+    setError(null);
+    setExporting(true);
+    try {
+      const response = await apiFetch('/api/v1/audit/export.csv?' + filters().toString());
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
+        throw new Error(body.error?.message ?? 'Không xuất được audit log');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      try {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'audit.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không xuất được audit log');
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
@@ -77,9 +110,19 @@ export function AuditScreen() {
             value={to}
             onChange={(e) => setTo(e.target.value)}
           />
-          <button className="border rounded px-3 py-2 md:col-span-4" type="submit">
-            Lọc
-          </button>
+          <div className="md:col-span-4 flex flex-wrap gap-2">
+            <button className="border rounded px-3 py-2" type="submit">
+              Lọc
+            </button>
+            <button
+              className="border rounded px-3 py-2"
+              type="button"
+              onClick={() => void exportCsv()}
+              disabled={exporting}
+            >
+              {exporting ? 'Đang xuất CSV…' : 'Xuất CSV theo bộ lọc'}
+            </button>
+          </div>
         </form>
         {error && <p className="mt-4 text-red-600">{error}</p>}
         <div className="mt-6 overflow-auto rounded-lg border bg-white">

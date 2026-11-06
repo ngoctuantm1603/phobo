@@ -176,6 +176,83 @@ describe('AUTH-01 e2e', () => {
     expect(me.statusCode).toBe(401);
   });
 
+  it('đổi mật khẩu giữ session hiện tại, thu hồi session khác và ghi audit', async () => {
+    const sessionA = await loginAs(email, password);
+    const sessionB = await loginAs(email, password);
+    const nextPassword = 'Auth-01-Changed-Password!';
+    try {
+      const changed = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/password/change',
+        headers: { cookie: sessionA.cookies, 'x-csrf-token': sessionA.csrf },
+        payload: { currentPassword: password, nextPassword },
+      });
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json<{ password_changed: boolean; revoked_sessions: number }>()).toMatchObject({
+        password_changed: true,
+        revoked_sessions: expect.any(Number),
+      });
+
+      const current = await app.inject({
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { cookie: sessionA.cookies },
+      });
+      expect(current.statusCode).toBe(200);
+      const other = await app.inject({
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { cookie: sessionB.cookies },
+      });
+      expect(other.statusCode).toBe(401);
+
+      const audit = await sys.auditLog.findFirst({
+        where: {
+          organizationId: orgA,
+          actorUserId: userId,
+          action: 'auth.sessions_revoked_on_credential_change',
+          targetId: userId,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(audit?.payload).toMatchObject({ reason: 'password_changed' });
+    } finally {
+      await sys.user.update({
+        where: { id: userId },
+        data: { passwordHash: await hashPassword(password) },
+      });
+    }
+  });
+
+  it('121st write bị 429 + Retry-After, GET cùng session vẫn 200', async () => {
+    const auth = await loginAs(email, password);
+    for (let i = 0; i < 120; i += 1) {
+      const write = await app.inject({
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers: { cookie: auth.cookies, 'x-csrf-token': auth.csrf },
+        payload: { name: `Auth A ${i % 2}` },
+      });
+      expect(write.statusCode, `write ${i + 1}`).toBe(200);
+    }
+    const blocked = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/org',
+      headers: { cookie: auth.cookies, 'x-csrf-token': auth.csrf },
+      payload: { name: 'Auth A blocked' },
+    });
+    expect(blocked.statusCode).toBe(429);
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    expect(blocked.json<{ error: { code: string } }>().error.code).toBe('RATE_LIMITED');
+
+    const read = await app.inject({
+      method: 'GET',
+      url: '/api/v1/org',
+      headers: { cookie: auth.cookies },
+    });
+    expect(read.statusCode).toBe(200);
+  }, 60_000);
+
   it('viewer DELETE session của user khác trả 403', async () => {
     const viewer = await sys.user.create({
       data: {
