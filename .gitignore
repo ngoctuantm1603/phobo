@@ -6,7 +6,10 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.prod.example
+.env.prod
 infra/data/
+/backups/
 /var/
 .DS_Store
 Thumbs.db

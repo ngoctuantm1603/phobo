@@ -16,10 +16,9 @@ export function resolveRequestId(candidate: string | string[] | undefined): stri
   return typeof candidate === 'string' && UUID_REQUEST_ID.test(candidate) ? candidate : randomUUID();
 }
 
-/** Tạo app (dùng cho main.ts lẫn integration test). */
-export async function createApp(): Promise<NestFastifyApplication> {
-  const cfg = getConfig();
-  const adapter = new FastifyAdapter({
+export function createFastifyAdapter(source?: NodeJS.ProcessEnv): FastifyAdapter {
+  const cfg = getConfig(source);
+  return new FastifyAdapter({
     logger: loggerOptions({
       service: 'api',
       version: APP_VERSION,
@@ -27,8 +26,13 @@ export async function createApp(): Promise<NestFastifyApplication> {
       pretty: cfg.NODE_ENV === 'development',
     }),
     genReqId: (req: IncomingMessage) => resolveRequestId(req.headers['x-request-id']),
-    trustProxy: true,
+    trustProxy: cfg.TRUST_PROXY,
   });
+}
+
+/** Tạo app (dùng cho main.ts lẫn integration test). */
+export async function createApp(): Promise<NestFastifyApplication> {
+  const adapter = createFastifyAdapter();
   adapter.getInstance().addHook('onRequest', (req, reply, done) => {
     void reply.header('x-request-id', req.id);
     done();

@@ -37,6 +37,10 @@ export const baseEnvSchema = z.object({
 export const apiEnvSchema = baseEnvSchema
   .extend({
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    TRUST_PROXY: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
     AUTH_RATE_LIMIT_MAX_FAILURES: z.coerce.number().int().min(3).max(100).default(5),
     AUTH_RATE_LIMIT_WINDOW_MIN: z.coerce.number().int().min(1).max(1440).default(15),

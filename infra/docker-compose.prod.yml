@@ -1,0 +1,148 @@
+name: phobo
+
+x-api-build: &api-build
+  context: ..
+  dockerfile: infra/docker/Dockerfile
+  target: api
+  args:
+    PHOBO_VERSION: ${PHOBO_VERSION:-dev}
+
+x-app-env: &app-env
+  env_file:
+    - ${PHOBO_ENV_FILE:-../.env.prod}
+  environment:
+    PHOBO_VERSION: ${PHOBO_VERSION:-dev}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    shm_size: 256mb
+    mem_limit: 1g
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-phobo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-phobo}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  migrate:
+    image: phobo-api:${PHOBO_VERSION:-dev}
+    build: *api-build
+    <<: *app-env
+    restart: 'no'
+    command: ['pnpm', 'db:migrate']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: phobo-api:${PHOBO_VERSION:-dev}
+    build: *api-build
+    <<: *app-env
+    restart: unless-stopped
+    mem_limit: 1g
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    volumes:
+      - media_data:/var/phobo/media
+    ports:
+      - 127.0.0.1:${PHOBO_API_HOST_PORT:-3000}:3000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    image: phobo-worker:${PHOBO_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile
+      target: worker
+      args:
+        PHOBO_VERSION: ${PHOBO_VERSION:-dev}
+    <<: *app-env
+    restart: unless-stopped
+    mem_limit: 2g
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    volumes:
+      - media_data:/var/phobo/media
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    image: phobo-web:${PHOBO_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile
+      target: web
+      args:
+        PHOBO_VERSION: ${PHOBO_VERSION:-dev}
+    restart: unless-stopped
+    mem_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    ports:
+      - 127.0.0.1:${PHOBO_WEB_HOST_PORT:-8080}:8080
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ['caddy']
+    restart: unless-stopped
+    mem_limit: 256m
+    read_only: true
+    environment:
+      PHOBO_DOMAIN: ${PHOBO_DOMAIN:?PHOBO_DOMAIN must be set in .env.prod}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+      - /config:size=32m,mode=1777
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+volumes:
+  pg_data:
+  redis_data:
+  media_data:
+  caddy_data:
