@@ -44,6 +44,7 @@ RUN pnpm db:generate \
      \) -delete \
   && find /out/api/dist /out/worker/dist -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
   && find /out/api/node_modules/@phobo /out/worker/node_modules/@phobo -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
+  && find /out/api/node_modules /out/worker/node_modules -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete \
   && find /workspace/apps/web/dist -type f -name '*.map' -delete
 
 FROM node:24-alpine AS api
