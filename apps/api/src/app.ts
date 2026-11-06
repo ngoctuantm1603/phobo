@@ -43,8 +43,10 @@ export async function createApp(): Promise<NestFastifyApplication> {
     void reply.header('x-request-id', req.id);
     done();
   });
-  adapter.getInstance().addHook('onSend', (_req, reply, _payload, done) => {
-    applyApiSecurityHeaders(reply, cfg.COOKIE_SECURE ?? cfg.NODE_ENV === 'production');
+  adapter.getInstance().addHook('onSend', (req, reply, _payload, done) => {
+    const contentType = String(reply.getHeader('content-type') ?? '');
+    const noStoreJson = Boolean(req.cookies?.phobo_sid) && contentType.includes('application/json');
+    applyApiSecurityHeaders(reply, cfg.COOKIE_SECURE ?? cfg.NODE_ENV === 'production', noStoreJson);
     done();
   });
   adapter.getInstance().addHook('onClose', (_instance, done) => {
