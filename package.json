@@ -21,8 +21,8 @@
     "dev:api": "pnpm --filter @phobo/api dev",
     "dev:worker": "pnpm --filter @phobo/worker dev",
     "dev:web": "pnpm --filter @phobo/web dev",
-    "e2e": "pnpm build && pnpm --filter @phobo/web-e2e test",
-    "e2e:ui": "pnpm build && pnpm --filter @phobo/web-e2e test:ui"
+    "e2e": "pnpm build && pnpm --filter @phobo/web-e2e e2e",
+    "e2e:ui": "pnpm build && pnpm --filter @phobo/web-e2e e2e:ui"
   },
   "pnpm": {
     "overrides": {

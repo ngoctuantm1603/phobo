@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --env-file-if-exists=../../.env node_modules/@playwright/test/cli.js test",
-    "test:ui": "node --env-file-if-exists=../../.env node_modules/@playwright/test/cli.js test --ui",
+    "test": "vitest run tests/db-guard.test.ts",
+    "e2e": "node --env-file-if-exists=../../.env node_modules/@playwright/test/cli.js test",
+    "e2e:ui": "node --env-file-if-exists=../../.env node_modules/@playwright/test/cli.js test --ui",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -16,6 +17,7 @@
   "devDependencies": {
     "@playwright/test": "^1.56.1",
     "@types/node": "^24.0.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
   }
 }

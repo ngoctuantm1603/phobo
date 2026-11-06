@@ -64,7 +64,32 @@ async function appendOnlyBypass(): Promise<AppendOnlyBypass> {
   return tooling.withAppendOnlyBypass;
 }
 
+export function assertSafeE2eDatabaseEnvironment(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.E2E_ALLOW_REMOTE_DB === '1') return;
+  if (env.NODE_ENV === 'production') {
+    throw new Error(
+      'QA-01 từ chối thao tác fixture DB khi NODE_ENV=production. Chỉ đặt E2E_ALLOW_REMOTE_DB=1 khi đã xác minh DB test cô lập.',
+    );
+  }
+  const databaseUrl = env.DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error('QA-01 cần DATABASE_URL và chỉ cho phép DB test cục bộ/mạng CI an toàn.');
+  }
+  let hostname: string;
+  try {
+    hostname = new URL(databaseUrl).hostname.toLowerCase().replace(/^\[|\]$/gu, '');
+  } catch {
+    throw new Error('QA-01 từ chối DATABASE_URL không hợp lệ.');
+  }
+  if (!new Set(['localhost', '127.0.0.1', '::1', 'postgres']).has(hostname)) {
+    throw new Error(
+      `QA-01 từ chối fixture DB host "${hostname}". Chỉ cho phép localhost, 127.0.0.1, ::1 hoặc postgres; override có chủ đích bằng E2E_ALLOW_REMOTE_DB=1.`,
+    );
+  }
+}
+
 export async function setupDatabaseFixtures(): Promise<void> {
+  assertSafeE2eDatabaseEnvironment();
   await mkdir(STATE_DIR, { recursive: true });
   await cleanupPrefixedData();
 
@@ -156,6 +181,7 @@ export async function readFixtureState(): Promise<FixtureState> {
 }
 
 export async function teardownDatabaseFixtures(): Promise<void> {
+  assertSafeE2eDatabaseEnvironment();
   let state: FixtureState | null = null;
   try {
     state = await readFixtureState();

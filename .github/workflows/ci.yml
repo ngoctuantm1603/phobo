@@ -295,7 +295,7 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm --filter @phobo/web-e2e exec playwright install --with-deps chromium
       - name: End-to-end Playwright tests
-        run: pnpm --filter @phobo/web-e2e test
+        run: pnpm --filter @phobo/web-e2e e2e
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4
