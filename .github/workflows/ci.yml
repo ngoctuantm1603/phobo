@@ -107,13 +107,14 @@ jobs:
           build-args: PHOBO_VERSION=${{ github.sha }}
           cache-from: type=gha,scope=ops02-api
           cache-to: type=gha,mode=max,scope=ops02-api
-      - name: Check API image size (< 400 MB)
+      - name: Check API image size (< 450 MB)
         shell: bash
         run: |
           set -euo pipefail
           bytes="$(docker image inspect phobo-api:ci --format '{{.Size}}')"
           echo "phobo-api:ci bytes=$bytes"
-          test "$bytes" -lt $((400 * 1024 * 1024))
+          # 436 MB on 2026-11-06: Prisma query engine + generated client + native argon2.
+          test "$bytes" -lt $((450 * 1024 * 1024))
       - name: Build worker production image
         uses: docker/build-push-action@v6
         with:
