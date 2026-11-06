@@ -1,5 +1,5 @@
 import { generateCsrfToken, generateSessionToken, hashSessionToken } from '@phobo/auth';
-import { SessionSystemRepository } from '@phobo/database';
+import type { SessionSystemRepository } from '@phobo/database';
 import { getConfig } from '../config.js';
 
 export interface AuthCookies {
