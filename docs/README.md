@@ -22,6 +22,24 @@ pnpm dev:web        # http://localhost:5173
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build
 ```
 
+## Kiểm thử đầu-cuối (QA-01)
+
+Playwright kiểm tra 6 luồng trên trình duyệt thật: đăng nhập/MFA và phân quyền, nội dung và media, chiến dịch, lịch đăng, tổ chức/Page, thông báo và quản trị. Bộ test dùng tài khoản fixture riêng và dữ liệu có prefix `E2E-`; không kết nối Meta thật.
+
+Trước khi chạy, cần PostgreSQL 16, Redis 7, file `.env` ở thư mục gốc với `DATABASE_URL`, `REDIS_URL`, `PHOBO_MASTER_KEYS`, `SESSION_SECRET`, `SEED_OWNER_PASSWORD` hợp lệ. Sau khi cài dependencies và chuẩn bị DB, chạy:
+
+```bash
+pnpm install
+pnpm --filter @phobo/web-e2e exec playwright install chromium
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed
+pnpm build
+pnpm e2e
+```
+
+Dùng `pnpm e2e:ui` để mở giao diện Playwright. Playwright dùng một worker để giữ thứ tự thao tác DB; khi lỗi, trace/screenshot/video được giữ trong `apps/web-e2e/test-results` và báo cáo HTML trong `apps/web-e2e/playwright-report`. Job `e2e` của GitHub Actions chạy sau `ci`, tự khởi tạo PostgreSQL/Redis, migrate/seed và tải báo cáo khi test lỗi.
+
 ## Ứng dụng web nội bộ — WEB-01
 
 - Chạy `pnpm dev:web`, mở `http://localhost:5173`. Router ở `apps/web/src/app/router.tsx`, layout và sidebar ở `app/layout/AppShell.tsx`; route chính tải theo `React.lazy`.
