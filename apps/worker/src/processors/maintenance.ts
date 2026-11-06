@@ -2,6 +2,7 @@ import {
   DomainEventSystemRepository,
   JobOutboxSystemRepository,
   MediaAssetSystemRepository,
+  MfaChallengeSystemRepository,
 } from '@phobo/database';
 import { systemContext } from '@phobo/shared';
 import type { ProcessorContext } from './registry.js';
@@ -15,6 +16,9 @@ export async function runMaintenance(
   const events = await new DomainEventSystemRepository(sys).cleanupRetention(now);
   const repo = new JobOutboxSystemRepository(sys);
   const outbox = await repo.deleteClaimedOlderThan(new Date(now.getTime() - 7 * 24 * 60 * 60_000));
+  const mfaChallenges = await new MfaChallengeSystemRepository(sys).deleteExpiredBefore(
+    new Date(now.getTime() - 24 * 60 * 60_000),
+  );
 
   const orphanBefore = new Date(now.getTime() - 7 * 24 * 60 * 60_000);
   const mediaRepo = new MediaAssetSystemRepository(sys);
@@ -31,6 +35,7 @@ export async function runMaintenance(
       deliveries: events.deliveries,
       events: events.events,
       outbox,
+      mfaChallenges,
       media,
     },
     'maintenance completed',
