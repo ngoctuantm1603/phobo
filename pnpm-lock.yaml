@@ -179,6 +179,31 @@ importers:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@24.19.2)(jiti@2.7.0)(jsdom@31.0.0)(lightningcss@1.33.0)(tsx@4.23.15)
 
+  apps/web-e2e:
+    dependencies:
+      '@phobo/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@phobo/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@phobo/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+    devDependencies:
+      '@playwright/test':
+        specifier: ^1.56.1
+        version: 1.65.0
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@24.19.2)(jiti@2.7.0)(jsdom@31.0.0)(lightningcss@1.33.0)(tsx@4.23.15)
+
   apps/worker:
     dependencies:
       '@phobo/database':
@@ -1671,6 +1696,14 @@ packages:
       {
         integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==,
       }
+
+  '@playwright/test@1.65.0':
+    resolution:
+      {
+        integrity: sha512-iGURLGuKDLakSEl7Pgfv8h7f+XLT+V861Wfhz0zlEl5nyFuKUopdkFBPKqTllTUp06aOwPuH8iuUEb3yp3MpbQ==,
+      }
+    engines: { node: '>=20' }
+    hasBin: true
 
   '@prisma/client@6.19.3':
     resolution:
@@ -4747,6 +4780,22 @@ packages:
         integrity: sha512-07Fys7iVx0X6TcviMOgogM1Lk33ZyqOezMnU79S+kffWqwolG/5W9V8EgQSeYCIfFTYVgssRbnH630Oa2+soBA==,
       }
 
+  playwright-core@1.65.0:
+    resolution:
+      {
+        integrity: sha512-vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA==,
+      }
+    engines: { node: '>=20' }
+    hasBin: true
+
+  playwright@1.65.0:
+    resolution:
+      {
+        integrity: sha512-F3AMWcR44qMBt4kq+6Kb6mX7bjGXshktKFOPULd7reED6ZJWevjbNRqysP7q+AATE9kdPEZBibex1BYsvpVoeA==,
+      }
+    engines: { node: '>=20' }
+    hasBin: true
+
   pngjs@5.0.0:
     resolution:
       {
@@ -6580,6 +6629,10 @@ snapshots:
       '@node-rs/argon2-win32-x64-msvc': 2.2.2
 
   '@pinojs/redact@0.4.0': {}
+
+  '@playwright/test@1.65.0':
+    dependencies:
+      playwright: 1.65.0
 
   '@prisma/client@6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)':
     optionalDependencies:
@@ -8479,6 +8532,12 @@ snapshots:
       confbox: 0.3.2
       exsolve: 1.2.0
       pathe: 2.0.3
+
+  playwright-core@1.65.0: {}
+
+  playwright@1.65.0:
+    dependencies:
+      playwright-core: 1.65.0
 
   pngjs@5.0.0: {}
 

@@ -15,3 +15,5 @@ infra/data/
 Thumbs.db
 *.tsbuildinfo
 packages/database/src/generated/
+playwright-report/
+test-results/
