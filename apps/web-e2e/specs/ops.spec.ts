@@ -24,7 +24,7 @@ test('notification secret masking, admin health and MFA audit event', async ({ p
   await test.step('audit contains the MFA enabled action', async () => {
     await page.goto('/audit');
     await page.getByPlaceholder('Action').fill('auth.mfa_enabled');
-    await page.getByRole('button', { name: 'Lọc' }).click();
+    await page.getByRole('button', { name: 'Lọc', exact: true }).click();
     await expect(page.getByRole('cell', { name: 'auth.mfa_enabled' }).first()).toBeVisible();
   });
 });
