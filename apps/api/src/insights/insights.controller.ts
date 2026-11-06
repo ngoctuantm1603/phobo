@@ -11,6 +11,8 @@ import {
   type Granularity,
   type InsightMetric,
   type InsightPageFilters,
+  type InsightPageQuery,
+  type InsightSummaryQuery,
 } from './insights.service.js';
 
 const uuid = z.string().uuid();
@@ -52,6 +54,23 @@ export class InsightsController {
   ) {
     const query = parseCompareQuery(raw);
     return this.insights.compare(ctx, actor, query);
+  }
+
+  @Can('insights.view', { collection: true })
+  @Get('summary')
+  summary(
+    @Query() raw: Record<string, unknown>,
+    @CurrentTenant() ctx: TenantContext,
+    @CurrentActor() actor: RequestActor,
+  ) {
+    const query: InsightSummaryQuery = {
+      by: parse(z.enum(['brand', 'group']), raw.by),
+      from: parse(dateOnly, raw.from),
+      to: parse(dateOnly, raw.to),
+      metric: parse(metricSchema, raw.metric),
+      compare: raw.compare === undefined ? undefined : parse(z.literal('previous_period'), raw.compare),
+    };
+    return this.insights.summary(ctx, actor, query);
   }
 
   @Can('insights.export', { collection: true })
@@ -99,12 +118,7 @@ export class InsightsController {
   }
 }
 
-function parsePageQuery(raw: Record<string, unknown>): InsightPageFilters & {
-  metrics: InsightMetric[];
-  from: string;
-  to: string;
-  granularity: Granularity;
-} {
+function parsePageQuery(raw: Record<string, unknown>): InsightPageQuery {
   const pageIds = parseUuidList(raw.page_ids, 'page_ids');
   const metrics = parseMetrics(raw['metric[]'] ?? raw.metric);
   return {
@@ -116,6 +130,7 @@ function parsePageQuery(raw: Record<string, unknown>): InsightPageFilters & {
     from: parse(dateOnly, raw.from),
     to: parse(dateOnly, raw.to),
     granularity: raw.granularity ? parse(granularitySchema, raw.granularity) : 'day',
+    compare: raw.compare === undefined ? undefined : parse(z.literal('previous_period'), raw.compare),
   };
 }
 
@@ -129,6 +144,7 @@ function parseCompareQuery(raw: Record<string, unknown>) {
     from: parse(dateOnly, raw.from),
     to: parse(dateOnly, raw.to),
     vs,
+    compare: raw.compare === undefined ? undefined : parse(z.literal('previous_period'), raw.compare),
   };
 }
 
