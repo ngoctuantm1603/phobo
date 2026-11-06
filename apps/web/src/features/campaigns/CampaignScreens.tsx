@@ -1,5 +1,5 @@
 import { apiFetch } from '../../lib/api';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type DragEvent, type FormEvent } from 'react';
 import type { ContentTypeName, ContentListRow } from '../content/ContentScreens';
 import { toLocalDatetime } from '../publications/PublicationsScreen';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
@@ -91,9 +91,11 @@ export interface CampaignProgressView {
   lastPublishedAt: string | null;
 }
 
-export function CampaignListScreen() {
+export function CampaignListScreen({ creationOnly = false }: { creationOnly?: boolean } = {}) {
   const [rows, setRows] = useState<CampaignRow[]>([]);
+  const [brands, setBrands] = useState<Array<{ id: string; name: string }>>([]);
   const [name, setName] = useState('');
+  const [brandId, setBrandId] = useState('');
   const [timezone, setTimezone] = useState('Asia/Ho_Chi_Minh');
   const [mode, setMode] = useState<CampaignScheduleMode>('fixed_slots');
   const [slots, setSlots] = useState('09:00,14:00');
@@ -106,8 +108,16 @@ export function CampaignListScreen() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void loadCampaigns();
-  }, []);
+    if (creationOnly) void loadBrands();
+    else void loadCampaigns();
+  }, [creationOnly]);
+
+  async function loadBrands() {
+    const response = await apiFetch('/api/v1/org/brands', { credentials: 'include' });
+    if (!response.ok) return;
+    const body = (await response.json()) as { data?: Array<{ id: string; name: string }> };
+    setBrands(body.data ?? []);
+  }
 
   async function loadCampaigns() {
     setError(null);
@@ -155,6 +165,7 @@ export function CampaignListScreen() {
         headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
         body: JSON.stringify({
           name: name.trim(),
+          ...(brandId ? { brand_id: brandId } : {}),
           starts_at: startIso,
           ends_at: endIso,
           settings,
@@ -170,7 +181,7 @@ export function CampaignListScreen() {
       }
       setMessage('Đã tạo campaign draft.');
       await loadCampaigns();
-      window.location.href = '/campaigns/' + encodeURIComponent(body.data.id);
+      window.location.href = '/campaigns/' + encodeURIComponent(body.data.id) + '?step=2';
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Không tạo được campaign.');
     } finally {
@@ -183,12 +194,17 @@ export function CampaignListScreen() {
       <div className="mx-auto max-w-7xl">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold">Campaigns</h1>
+            <h1 className="text-2xl font-semibold">{creationOnly ? 'Tạo chiến dịch' : 'Campaigns'}</h1>
             <p className="mt-1 text-sm text-slate-600">
               Tạo chiến dịch, chọn Page/nội dung và sinh lịch đăng.
             </p>
           </div>
           <div className="flex gap-4 text-sm">
+            {!creationOnly && (
+              <a className="underline" href="/campaigns/new">
+                Tạo chiến dịch
+              </a>
+            )}
             <a className="underline" href="/publications">
               Lịch đăng
             </a>
@@ -203,151 +219,174 @@ export function CampaignListScreen() {
         )}
         {message && <p className="mt-4 rounded border border-green-200 bg-green-50 p-3 text-sm">{message}</p>}
 
-        <section className="mt-6 rounded-xl border bg-white p-5">
-          <h2 className="font-medium">Tạo campaign</h2>
-          <form className="mt-4 space-y-4" onSubmit={createCampaign}>
-            <div className="grid gap-3 md:grid-cols-3">
-              <label className="text-sm md:col-span-2">
-                Tên campaign
-                <input
-                  className="mt-1 w-full rounded border p-2"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Black Friday 2026"
-                  required
-                />
-              </label>
-              <label className="text-sm">
-                Timezone
-                <input
-                  className="mt-1 w-full rounded border p-2"
-                  value={timezone}
-                  onChange={(event) => setTimezone(event.target.value)}
-                />
-              </label>
-            </div>
-            <div className="grid gap-3 md:grid-cols-4">
-              <label className="text-sm">
-                Bắt đầu
-                <input
-                  className="mt-1 w-full rounded border p-2"
-                  type="datetime-local"
-                  value={startAt}
-                  onChange={(event) => setStartAt(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="text-sm">
-                Kết thúc
-                <input
-                  className="mt-1 w-full rounded border p-2"
-                  type="datetime-local"
-                  value={endAt}
-                  onChange={(event) => setEndAt(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="text-sm">
-                Kiểu lịch
-                <select
-                  className="mt-1 w-full rounded border p-2"
-                  value={mode}
-                  onChange={(event) => setMode(event.target.value as CampaignScheduleMode)}
-                >
-                  <option value="fixed_slots">fixed_slots</option>
-                  <option value="interval">interval</option>
-                </select>
-              </label>
-              <label className="text-sm">
-                Phân phối
-                <select
-                  className="mt-1 w-full rounded border p-2"
-                  value={distribution}
-                  onChange={(event) => setDistribution(event.target.value as CampaignDistribution)}
-                >
-                  <option value="round_robin">round_robin</option>
-                  <option value="all_contents_each_page">all_contents_each_page</option>
-                </select>
-              </label>
-            </div>
-            {mode === 'fixed_slots' ? (
-              <label className="block text-sm">
-                Slots, phân cách bằng dấu phẩy
-                <input
-                  className="mt-1 w-full rounded border p-2"
-                  value={slots}
-                  onChange={(event) => setSlots(event.target.value)}
-                  placeholder="09:00,14:00"
-                />
-              </label>
-            ) : (
-              <label className="block text-sm">
-                Khoảng cách (phút)
-                <input
-                  className="mt-1 w-full rounded border p-2"
-                  min={15}
-                  type="number"
-                  value={intervalMinutes}
-                  onChange={(event) => setIntervalMinutes(event.target.value)}
-                />
-              </label>
-            )}
-            <button className="rounded border px-4 py-2" disabled={busy || !name.trim()} type="submit">
-              {busy ? 'Đang tạo...' : 'Tạo và mở wizard'}
-            </button>
-          </form>
-        </section>
-
-        <section className="mt-6 overflow-auto rounded-xl border bg-white p-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-medium">Danh sách campaign</h2>
-            <button
-              className="rounded border px-3 py-1 text-sm"
-              type="button"
-              onClick={() => void loadCampaigns()}
-            >
-              Tải lại
-            </button>
-          </div>
-          <table className="mt-3 min-w-full text-sm">
-            <thead>
-              <tr className="border-b text-left">
-                <th className="p-3">Tên</th>
-                <th className="p-3">Trạng thái</th>
-                <th className="p-3">Bắt đầu</th>
-                <th className="p-3">Kết thúc</th>
-                <th className="p-3">Cập nhật</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr className="border-b" key={row.id}>
-                  <td className="p-3">
-                    <a className="font-medium underline" href={'/campaigns/' + encodeURIComponent(row.id)}>
-                      {row.name}
-                    </a>
-                  </td>
-                  <td className="p-3">{row.status}</td>
-                  <td className="p-3 whitespace-nowrap">{new Date(row.startsAt).toLocaleString()}</td>
-                  <td className="p-3 whitespace-nowrap">
-                    {row.endsAt ? new Date(row.endsAt).toLocaleString() : '—'}
-                  </td>
-                  <td className="p-3 whitespace-nowrap">{new Date(row.updatedAt).toLocaleString()}</td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td className="p-4 text-slate-500" colSpan={5}>
-                    Chưa có campaign.
-                  </td>
-                </tr>
+        {creationOnly && (
+          <section className="mt-6 rounded-xl border bg-white p-5">
+            <h2 className="font-medium">Tạo campaign</h2>
+            <form className="mt-4 space-y-4" onSubmit={createCampaign}>
+              <div className="grid gap-3 md:grid-cols-4">
+                <label className="text-sm md:col-span-2">
+                  Tên campaign
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Black Friday 2026"
+                    required
+                  />
+                </label>
+                <label className="text-sm">
+                  Brand
+                  <select
+                    className="mt-1 w-full rounded border p-2"
+                    value={brandId}
+                    onChange={(event) => setBrandId(event.target.value)}
+                  >
+                    <option value="">Không chọn</option>
+                    {brands.map((brand) => (
+                      <option key={brand.id} value={brand.id}>
+                        {brand.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm">
+                  Timezone
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    value={timezone}
+                    onChange={(event) => setTimezone(event.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="grid gap-3 md:grid-cols-4">
+                <label className="text-sm">
+                  Bắt đầu
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    type="datetime-local"
+                    value={startAt}
+                    onChange={(event) => setStartAt(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="text-sm">
+                  Kết thúc
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    type="datetime-local"
+                    value={endAt}
+                    onChange={(event) => setEndAt(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="text-sm">
+                  Kiểu lịch
+                  <select
+                    className="mt-1 w-full rounded border p-2"
+                    value={mode}
+                    onChange={(event) => setMode(event.target.value as CampaignScheduleMode)}
+                  >
+                    <option value="fixed_slots">fixed_slots</option>
+                    <option value="interval">interval</option>
+                  </select>
+                </label>
+                <label className="text-sm">
+                  Phân phối
+                  <select
+                    className="mt-1 w-full rounded border p-2"
+                    value={distribution}
+                    onChange={(event) => setDistribution(event.target.value as CampaignDistribution)}
+                  >
+                    <option value="round_robin">round_robin</option>
+                    <option value="all_contents_each_page">all_contents_each_page</option>
+                  </select>
+                </label>
+              </div>
+              {mode === 'fixed_slots' ? (
+                <label className="block text-sm">
+                  Slots, phân cách bằng dấu phẩy
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    value={slots}
+                    onChange={(event) => setSlots(event.target.value)}
+                    placeholder="09:00,14:00"
+                  />
+                </label>
+              ) : (
+                <label className="block text-sm">
+                  Khoảng cách (phút)
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    min={15}
+                    type="number"
+                    value={intervalMinutes}
+                    onChange={(event) => setIntervalMinutes(event.target.value)}
+                  />
+                </label>
               )}
-            </tbody>
-          </table>
-        </section>
+              <button className="rounded border px-4 py-2" disabled={busy || !name.trim()} type="submit">
+                {busy ? 'Đang tạo...' : 'Tạo và mở wizard'}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {!creationOnly && (
+          <section className="mt-6 overflow-auto rounded-xl border bg-white p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-medium">Danh sách campaign</h2>
+              <button
+                className="rounded border px-3 py-1 text-sm"
+                type="button"
+                onClick={() => void loadCampaigns()}
+              >
+                Tải lại
+              </button>
+            </div>
+            <table className="mt-3 min-w-full text-sm">
+              <thead>
+                <tr className="border-b text-left">
+                  <th className="p-3">Tên</th>
+                  <th className="p-3">Trạng thái</th>
+                  <th className="p-3">Bắt đầu</th>
+                  <th className="p-3">Kết thúc</th>
+                  <th className="p-3">Cập nhật</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr className="border-b" key={row.id}>
+                    <td className="p-3">
+                      <a className="font-medium underline" href={'/campaigns/' + encodeURIComponent(row.id)}>
+                        {row.name}
+                      </a>
+                    </td>
+                    <td className="p-3">{row.status}</td>
+                    <td className="p-3 whitespace-nowrap">{new Date(row.startsAt).toLocaleString()}</td>
+                    <td className="p-3 whitespace-nowrap">
+                      {row.endsAt ? new Date(row.endsAt).toLocaleString() : '—'}
+                    </td>
+                    <td className="p-3 whitespace-nowrap">{new Date(row.updatedAt).toLocaleString()}</td>
+                  </tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr>
+                    <td className="p-4 text-slate-500" colSpan={5}>
+                      Chưa có campaign.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </section>
+        )}
       </div>
     </main>
   );
+}
+
+export function CampaignCreateScreen() {
+  return <CampaignListScreen creationOnly />;
 }
 
 export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
@@ -377,6 +416,10 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(() =>
+    campaignWizardStepFromSearch(window.location.search),
+  );
+  const [draggedContentId, setDraggedContentId] = useState<string | null>(null);
 
   useEffect(() => {
     void Promise.all([loadCampaign(), loadPickers(), loadProgress()]);
@@ -507,6 +550,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       setPreview(null);
       setGenerationKey(null);
       await loadCampaign();
+      setWizardStep(3);
     }
   }
 
@@ -520,6 +564,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       setPreview(null);
       setGenerationKey(null);
       await loadCampaign();
+      setWizardStep(4);
     }
   }
 
@@ -561,6 +606,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
         setPreview(null);
         setGenerationKey(null);
         await loadCampaign();
+        setWizardStep(2);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Cấu hình lịch không hợp lệ.');
@@ -709,10 +755,12 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           )}
         </section>
 
-        <section className="mt-6 rounded-xl border bg-white p-5">
+        <CampaignWizardNav step={wizardStep} onStepChange={setWizardStep} />
+
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 2 ? '' : 'hidden'}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 1</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 2</div>
               <h2 className="font-medium">Chọn Page</h2>
             </div>
             <button
@@ -750,14 +798,15 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             />
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            Đang lưu {pageIds.length} Page trực tiếp; nhóm/nhãn được API resolve thành Page cụ thể.
+            Đã chọn {pageIds.length} Page trực tiếp · {groupIds.length} nhóm · {tagIds.length} nhãn. Nhóm/nhãn
+            được API resolve thành Page cụ thể khi lưu.
           </p>
         </section>
 
-        <section className="mt-6 rounded-xl border bg-white p-5">
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 3 ? '' : 'hidden'}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 2</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 3</div>
               <h2 className="font-medium">Chọn nội dung đã approved</h2>
             </div>
             <button
@@ -775,10 +824,18 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             onChange={setContentIds}
             disabled={!editable}
           />
+          <CampaignContentOrder
+            contents={contents}
+            selected={contentIds}
+            disabled={!editable}
+            draggedId={draggedContentId}
+            onDragStart={setDraggedContentId}
+            onChange={setContentIds}
+          />
         </section>
 
-        <section className="mt-6 rounded-xl border bg-white p-5">
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 3</div>
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 1 ? '' : 'hidden'}`}>
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 1</div>
           <h2 className="font-medium">Lịch và phân phối</h2>
           <form className="mt-4 space-y-4" onSubmit={saveSettings}>
             <div className="grid gap-3 md:grid-cols-3">
@@ -926,7 +983,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           </form>
         </section>
 
-        <section className="mt-6 rounded-xl border bg-white p-5">
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 4 ? '' : 'hidden'}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 4</div>
@@ -956,49 +1013,15 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                   <CampaignWarnings title="Bị loại khỏi plan" rows={preview.excluded} tone="error" />
                 </div>
               )}
-              <div className="mt-4 overflow-auto rounded border">
-                <table className="min-w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left">
-                      <th className="p-2">Thời gian</th>
-                      <th className="p-2">Page</th>
-                      <th className="p-2">Nội dung</th>
-                      <th className="p-2">Version</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.plan.map((item) => (
-                      <tr
-                        className="border-b"
-                        key={`${item.pageId}:${item.contentItemId}:${item.scheduledAtUtc}`}
-                      >
-                        <td className="p-2 whitespace-nowrap">
-                          {new Date(item.scheduledAtUtc).toLocaleString()}
-                        </td>
-                        <td className="p-2">{item.pageName}</td>
-                        <td className="p-2">{item.contentTitle}</td>
-                        <td className="p-2 font-mono text-xs">{item.versionId.slice(0, 8)}</td>
-                      </tr>
-                    ))}
-                    {preview.plan.length === 0 && (
-                      <tr>
-                        <td className="p-3 text-slate-500" colSpan={4}>
-                          Không có item hợp lệ để generate.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <CampaignPreviewTable plan={preview.plan} warnings={preview.warnings} />
               <div className="mt-3 break-all text-xs text-slate-500">plan_hash: {preview.plan_hash}</div>
             </>
           )}
         </section>
 
-        <section className="mt-6 rounded-xl border bg-white p-5">
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 4 ? '' : 'hidden'}`}>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 5</div>
               <h2 className="font-medium">Generate</h2>
               <p className="mt-1 text-xs text-slate-500">
                 Dùng Idempotency-Key cố định cho preview hiện tại; retry không tạo generation trùng.
@@ -1070,11 +1093,22 @@ export function CampaignCheckboxList({
   onChange: (value: string[]) => void;
   disabled?: boolean;
 }) {
+  const [query, setQuery] = useState('');
+  const filteredRows = query.trim()
+    ? rows.filter((row) => row.label.toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')))
+    : rows;
   return (
     <div className="mt-4">
       <div className="text-sm font-medium">{title}</div>
+      <input
+        className="mt-2 w-full rounded border p-2 text-sm"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder={`Tìm ${title.toLocaleLowerCase('vi')}`}
+        aria-label={`Tìm ${title}`}
+      />
       <div className="mt-2 max-h-64 space-y-1 overflow-auto rounded border p-2">
-        {rows.map((row) => (
+        {filteredRows.map((row) => (
           <label className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50" key={row.id}>
             <input
               type="checkbox"
@@ -1085,10 +1119,137 @@ export function CampaignCheckboxList({
             <span className="min-w-0 truncate">{row.label}</span>
           </label>
         ))}
-        {rows.length === 0 && <p className="p-2 text-sm text-slate-500">Không có dữ liệu.</p>}
+        {filteredRows.length === 0 && <p className="p-2 text-sm text-slate-500">Không có dữ liệu phù hợp.</p>}
       </div>
     </div>
   );
+}
+
+export function CampaignWizardNav({
+  step,
+  onStepChange,
+}: {
+  step: 1 | 2 | 3 | 4;
+  onStepChange: (step: 1 | 2 | 3 | 4) => void;
+}) {
+  const labels = ['Thiết lập', 'Targets', 'Nội dung', 'Preview'] as const;
+  return (
+    <nav
+      aria-label="Các bước tạo chiến dịch"
+      className="mt-6 grid gap-2 rounded-xl border bg-white p-3 sm:grid-cols-4"
+    >
+      {labels.map((label, index) => {
+        const value = (index + 1) as 1 | 2 | 3 | 4;
+        return (
+          <button
+            key={label}
+            type="button"
+            aria-current={value === step ? 'step' : undefined}
+            className={`rounded border px-3 py-2 text-sm ${value === step ? 'bg-slate-900 text-white' : 'bg-white'}`}
+            onClick={() => onStepChange(value)}
+          >
+            {value}. {label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function CampaignContentOrder({
+  contents,
+  selected,
+  disabled,
+  draggedId,
+  onDragStart,
+  onChange,
+}: {
+  contents: ContentListRow[];
+  selected: string[];
+  disabled?: boolean;
+  draggedId: string | null;
+  onDragStart: (id: string | null) => void;
+  onChange: (ids: string[]) => void;
+}) {
+  const byId = new Map(contents.map((content) => [content.id, content]));
+  return (
+    <div className="mt-4">
+      <div className="text-sm font-medium">Thứ tự nội dung</div>
+      <p className="mt-1 text-xs text-slate-500">
+        Kéo thả hoặc dùng nút lên/xuống. Thứ tự này được gửi nguyên vẹn cho API.
+      </p>
+      <div className="mt-2 space-y-2">
+        {selected.map((id, index) => {
+          const content = byId.get(id);
+          return (
+            <div
+              key={id}
+              draggable={!disabled}
+              onDragStart={() => onDragStart(id)}
+              onDragEnd={() => onDragStart(null)}
+              onDragOver={(event: DragEvent<HTMLDivElement>) => event.preventDefault()}
+              onDrop={() => {
+                if (disabled || !draggedId || draggedId === id) return;
+                onChange(moveCampaignContent(selected, draggedId, id));
+                onDragStart(null);
+              }}
+              className="flex items-center gap-2 rounded border bg-slate-50 p-2 text-sm"
+            >
+              <span className="w-6 text-slate-500">{index + 1}</span>
+              <span className="min-w-0 flex-1 truncate">{content?.title ?? id}</span>
+              <button
+                type="button"
+                className="rounded border bg-white px-2 py-1"
+                disabled={disabled || index === 0}
+                onClick={() => onChange(moveCampaignContent(selected, id, selected[index - 1]!))}
+                aria-label={`Đưa ${content?.title ?? id} lên`}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                className="rounded border bg-white px-2 py-1"
+                disabled={disabled || index === selected.length - 1}
+                onClick={() => onChange(moveCampaignContent(selected, id, selected[index + 1]!))}
+                aria-label={`Đưa ${content?.title ?? id} xuống`}
+              >
+                ↓
+              </button>
+            </div>
+          );
+        })}
+        {selected.length === 0 && <p className="text-sm text-slate-500">Chưa chọn nội dung.</p>}
+      </div>
+    </div>
+  );
+}
+
+export function moveCampaignContent(current: string[], draggedId: string, targetId: string): string[] {
+  const from = current.indexOf(draggedId);
+  const to = current.indexOf(targetId);
+  if (from < 0 || to < 0 || from === to) return current;
+  const next = [...current];
+  next.splice(from, 1);
+  next.splice(to, 0, draggedId);
+  return next;
+}
+
+export function campaignPreviewRowHasConflict(
+  item: CampaignPreviewRow,
+  warnings: CampaignWarning[],
+): boolean {
+  return warnings.some(
+    (warning) =>
+      warning.code === 'DUPLICATE_WINDOW' &&
+      (!warning.pageId || warning.pageId === item.pageId) &&
+      (!warning.contentId || warning.contentId === item.contentItemId) &&
+      (!warning.scheduledAt || warning.scheduledAt === item.scheduledAtUtc),
+  );
+}
+
+export function campaignWizardStepFromSearch(search: string): 1 | 2 | 3 | 4 {
+  const raw = Number(new URLSearchParams(search).get('step'));
+  return raw === 2 || raw === 3 || raw === 4 ? raw : 1;
 }
 
 export function CampaignMetric({ label, value }: { label: string; value: number }) {
@@ -1096,6 +1257,53 @@ export function CampaignMetric({ label, value }: { label: string; value: number 
     <div className="rounded border p-3 text-sm">
       <div className="text-xs text-slate-500">{label}</div>
       <div className="mt-1 text-xl font-semibold">{value}</div>
+    </div>
+  );
+}
+
+export function CampaignPreviewTable({
+  plan,
+  warnings,
+}: {
+  plan: CampaignPreviewRow[];
+  warnings: CampaignWarning[];
+}) {
+  return (
+    <div className="mt-4 overflow-auto rounded border">
+      <table className="min-w-full text-sm">
+        <thead>
+          <tr className="border-b text-left">
+            <th className="p-2">Thời gian</th>
+            <th className="p-2">Page</th>
+            <th className="p-2">Nội dung</th>
+            <th className="p-2">Version</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plan.map((item) => {
+            const conflict = campaignPreviewRowHasConflict(item, warnings);
+            return (
+              <tr
+                className={`border-b ${conflict ? 'bg-red-50 text-red-900' : ''}`}
+                data-conflict={conflict ? 'true' : undefined}
+                key={`${item.pageId}:${item.contentItemId}:${item.scheduledAtUtc}`}
+              >
+                <td className="p-2 whitespace-nowrap">{new Date(item.scheduledAtUtc).toLocaleString()}</td>
+                <td className="p-2">{item.pageName}</td>
+                <td className="p-2">{item.contentTitle}</td>
+                <td className="p-2 font-mono text-xs">{item.versionId.slice(0, 8)}</td>
+              </tr>
+            );
+          })}
+          {plan.length === 0 && (
+            <tr>
+              <td className="p-3 text-slate-500" colSpan={4}>
+                Không có item hợp lệ để generate.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }

@@ -19,6 +19,7 @@ const ContentList = lazy(() => import('../features/content/ContentListScreen'));
 const ContentDetail = lazy(() => import('../features/content/ContentDetailScreen'));
 const Media = lazy(() => import('../features/media/MediaScreen'));
 const CampaignList = lazy(() => import('../features/campaigns/CampaignListScreen'));
+const CampaignCreate = lazy(() => import('../features/campaigns/CampaignCreateScreen'));
 const CampaignDetail = lazy(() => import('../features/campaigns/CampaignDetailScreen'));
 const Publications = lazy(() => import('../features/publications/PublicationsScreen'));
 const Pages = lazy(() => import('../features/pages/PagesScreen'));
@@ -160,6 +161,14 @@ export const router = createBrowserRouter([
                 element: (
                   <Deferred>
                     <CampaignList />
+                  </Deferred>
+                ),
+              },
+              {
+                path: '/campaigns/new',
+                element: (
+                  <Deferred>
+                    <CampaignCreate />
                   </Deferred>
                 ),
               },

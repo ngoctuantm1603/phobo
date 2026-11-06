@@ -72,6 +72,7 @@ export function AdminScreen() {
     const csrf = readCookie('phobo_csrf') ?? '';
     const enabled = scope === 'global' ? !flag.globalEnabled : !flag.enabled;
     const payload = scope === 'global' ? flag.globalPayload : flag.payload;
+    if (!window.confirm(`${enabled ? 'Bật' : 'Tắt'} ${flag.key} ở scope ${scope}?`)) return;
     const response = await apiFetch('/api/v1/admin/flags', {
       method: 'PUT',
       credentials: 'include',
@@ -103,10 +104,15 @@ export function AdminScreen() {
         {health && (
           <>
             <section className="mt-6 grid gap-3 md:grid-cols-4">
-              <AdminCard title="Status" value={health.status} />
-              <AdminCard title="DB" value={`${health.db.ok ? 'OK' : 'FAIL'} · ${health.db.latencyMs}ms`} />
+              <AdminCard title="Status" value={health.status} tone={health.status === 'ok' ? 'ok' : 'warn'} />
+              <AdminCard
+                title="DB"
+                value={`${health.db.ok ? 'OK' : 'FAIL'} · ${health.db.latencyMs}ms`}
+                tone={health.db.ok ? 'ok' : 'error'}
+              />
               <AdminCard
                 title="Redis"
+                tone={health.redis.ok === false ? 'error' : health.redis.ok === true ? 'ok' : 'neutral'}
                 value={
                   health.redis.ok === null
                     ? 'N/A'
@@ -115,6 +121,7 @@ export function AdminScreen() {
               />
               <AdminCard
                 title="Disk"
+                tone={health.disk.freePct < 10 ? 'error' : health.disk.freePct < 20 ? 'warn' : 'ok'}
                 value={`${health.disk.freePct.toFixed(1)}% · ${formatBytes(health.disk.freeBytes)}`}
               />
               <AdminCard title="Outbox pending" value={String(health.outbox.pending)} />
@@ -240,9 +247,23 @@ export function AdminScreen() {
   );
 }
 
-export function AdminCard({ title, value }: { title: string; value: string }) {
+export function AdminCard({
+  title,
+  value,
+  tone = 'neutral',
+}: {
+  title: string;
+  value: string;
+  tone?: 'neutral' | 'ok' | 'warn' | 'error';
+}) {
+  const toneClass = {
+    neutral: 'border-slate-200',
+    ok: 'border-emerald-300 bg-emerald-50',
+    warn: 'border-amber-300 bg-amber-50',
+    error: 'border-red-300 bg-red-50',
+  }[tone];
   return (
-    <div className="rounded-lg border bg-white p-4">
+    <div className={`rounded-lg border p-4 ${toneClass}`}>
       <div className="text-xs uppercase text-slate-500">{title}</div>
       <div className="mt-1 font-medium">{value}</div>
     </div>
