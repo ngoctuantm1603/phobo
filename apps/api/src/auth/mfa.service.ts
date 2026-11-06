@@ -206,7 +206,6 @@ export class MfaService {
 
   async disable(ctx: TenantContext, actor: RequestActor, code: string, meta: RequestMeta) {
     const sys = systemContext('auth-mfa-disable', meta.requestId);
-    await this.ensureNotBlocked(actor.userId, meta.ip);
     try {
       const result = await withSystemTx(sys, async (tx) => {
         const users = new UserRepository(sys, tx);
@@ -217,6 +216,7 @@ export class MfaService {
             409,
           );
         }
+        await this.ensureNotBlocked(actor.userId, meta.ip);
         const user = await users.findById(actor.userId);
         if (!user || user.status !== 'active' || !user.mfaEnabled || !user.mfaSecretEnc) {
           throw new InvalidMfaCode();
