@@ -17,6 +17,10 @@ const loginSchema = z.object({
 });
 const switchSchema = z.object({ organizationId: z.string().uuid() });
 const mfaCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
+const passwordChangeSchema = z.object({
+  currentPassword: z.string().min(1).max(1024),
+  nextPassword: z.string().min(12).max(1024),
+});
 
 @Controller('auth')
 export class AuthController {
@@ -103,7 +107,7 @@ export class AuthController {
     @Req() req: FastifyRequest,
   ) {
     const input = parse(mfaCodeSchema, raw);
-    return this.mfa.disable(ctx, actor, input.code, requestMeta(req));
+    return this.mfa.disable(ctx, actor, input.code, requireSession(req).id, requestMeta(req));
   }
 
   @HttpCode(200)
@@ -135,6 +139,19 @@ export class AuthController {
   @Get('sessions')
   sessions(@CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
     return this.auth.listSessions(ctx, actor);
+  }
+
+  @Authenticated()
+  @HttpCode(200)
+  @Post('password/change')
+  changePassword(
+    @Body() raw: unknown,
+    @CurrentTenant() ctx: TenantContext,
+    @CurrentActor() actor: RequestActor,
+    @Req() req: FastifyRequest,
+  ) {
+    const input = parse(passwordChangeSchema, raw);
+    return this.auth.changePassword(ctx, actor, requireSession(req).id, input.currentPassword, input.nextPassword, requestMeta(req));
   }
 
   @Authenticated()

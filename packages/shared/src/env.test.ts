@@ -28,11 +28,23 @@ describe('parseEnv', () => {
     expect(env.NODE_ENV).toBe('development');
     expect(env.AUTH_RATE_LIMIT_MAX_FAILURES).toBe(5);
     expect(env.AUTH_RATE_LIMIT_WINDOW_MIN).toBe(15);
+    expect(env.API_RATE_LIMIT_WRITE_PER_MIN).toBe(120);
+    expect(env.API_RATE_LIMIT_UPLOAD_PER_MIN).toBe(30);
+    expect(env.API_RATE_LIMIT_HEAVY_PER_MIN).toBe(10);
     expect(env.MFA_ENFORCE).toBe(true);
     expect(env.ALERT_JOB_FAILURES_PER_HOUR).toBe(10);
     expect(env.ALERT_OUTBOX_BACKLOG_COUNT).toBe(50);
     expect(env.ALERT_OUTBOX_BACKLOG_MIN).toBe(10);
     expect(env.INSIGHTS_DROP_PCT).toBe(30);
+  });
+  it('nhận giá trị 0 để tắt từng nhóm giới hạn ghi, từ chối số âm', () => {
+    const base = {
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      PHOBO_MASTER_KEYS: `k1:${key32}`,
+      SESSION_SECRET: 'x'.repeat(40),
+    };
+    expect(parseEnv(apiEnvSchema, { ...base, API_RATE_LIMIT_WRITE_PER_MIN: '0' }).API_RATE_LIMIT_WRITE_PER_MIN).toBe(0);
+    expect(() => parseEnv(apiEnvSchema, { ...base, API_RATE_LIMIT_HEAVY_PER_MIN: '-1' })).toThrow();
   });
   it('parse ngưỡng auth cấu hình và chặn tắt MFA ngoài test', () => {
     const base = {

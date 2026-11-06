@@ -190,6 +190,34 @@ export class AuthService {
     }));
   }
 
+  async changePassword(
+    ctx: TenantContext,
+    actor: RequestActor,
+    currentSessionId: string,
+    currentPassword: string,
+    nextPassword: string,
+    meta: RequestMeta,
+  ) {
+    const sys = systemContext('auth-password-change', meta.requestId);
+    return withSystemTx(sys, async (tx) => {
+      const users = new UserRepository(sys, tx);
+      const user = await users.findById(actor.userId);
+      if (!user || user.status !== 'active' || !(await verifyPassword(currentPassword, user.passwordHash)).valid) {
+        throw new AppError(ErrorCodes.UNAUTHENTICATED, 'Mật khẩu hiện tại không hợp lệ', 401);
+      }
+      await users.updatePasswordHash(user.id, await hashPassword(nextPassword));
+      const revoked = await new SessionSystemRepository(sys, tx).revokeAllForUser(user.id, currentSessionId);
+      await this.audit.record(
+        ctx,
+        'auth.sessions_revoked_on_credential_change',
+        { actorUserId: user.id, targetId: user.id, payload: { reason: 'password_changed', count: revoked } },
+        meta,
+        tx,
+      );
+      return { password_changed: true, revoked_sessions: revoked };
+    });
+  }
+
   async revokeSession(
     ctx: TenantContext,
     actor: RequestActor,

@@ -5,6 +5,7 @@ export const AUDIT_ACTIONS = {
   'auth.login_failed': { targetType: 'user', keys: ['userId', 'email', 'email_masked', 'reason'] },
   'auth.logout': { targetType: 'session', keys: [] },
   'auth.session.revoke': { targetType: 'session', keys: ['self', 'reason'] },
+  'auth.sessions_revoked_on_credential_change': { targetType: 'user', keys: ['reason', 'count'] },
   'auth.mfa_setup_started': { targetType: 'user', keys: [] },
   'auth.mfa_enabled': { targetType: 'user', keys: [] },
   'auth.mfa_disabled': { targetType: 'user', keys: [] },
@@ -94,6 +95,7 @@ export const AUDIT_ACTIONS = {
     targetType: 'insights_export',
     keys: ['pageIds', 'from', 'to', 'rows'],
   },
+  'audit.export': { targetType: 'audit_export', keys: ['rows', 'from', 'to'] },
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
