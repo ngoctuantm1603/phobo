@@ -33,6 +33,7 @@ const adapter =
     ? createMetaAdapter(env, {
         logger: log.child({ component: 'meta-adapter' }),
         loadMedia: async (storageKey) => ({ data: await storage.get(storageKey) }),
+        openMedia: (storageKey) => storage.openMedia(storageKey),
       })
     : null;
 const secrets = new WorkerSecrets(process.env);
