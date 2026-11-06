@@ -11,7 +11,7 @@ const media = [
 ];
 
 function setup(canUpload = true) {
-  vi.mocked(useAuth).mockReturnValue({ can: () => canUpload } as ReturnType<typeof useAuth>);
+  vi.mocked(useAuth).mockReturnValue({ can: () => canUpload } as unknown as ReturnType<typeof useAuth>);
   vi.stubGlobal(
     'fetch',
     vi
