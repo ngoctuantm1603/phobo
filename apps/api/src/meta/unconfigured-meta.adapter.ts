@@ -27,6 +27,9 @@ export class UnconfiguredMetaAdapter implements MetaAdapter {
   async publish(): Promise<never> {
     return this.unavailable();
   }
+  async getPostPermalink(): Promise<never> {
+    return this.unavailable();
+  }
   async listPublishedPosts(): Promise<never> {
     return this.unavailable();
   }
