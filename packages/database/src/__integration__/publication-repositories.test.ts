@@ -113,6 +113,16 @@ function sha256(value: string): string {
 }
 
 describe('PUBLISH-01 database contracts', () => {
+  it('digest chỉ đếm trạng thái cuối: published sau đó cancelled không còn published', async () => {
+    const publication = await publicationFor(A);
+    const now = new Date();
+    await sys.publication.update({ where: { id: publication.id }, data: { status: 'published' } });
+    const published = await systemRepo().dailyDigestCounts(A, new Date(now.getTime() - 60_000), new Date(now.getTime() + 60_000));
+    expect(published.published).toBeGreaterThanOrEqual(1);
+    await sys.publication.update({ where: { id: publication.id }, data: { status: 'cancelled' } });
+    const remaining = await systemRepo().dailyDigestCounts(A, new Date(now.getTime() - 60_000), new Date(now.getTime() + 60_000));
+    expect(remaining.published).toBe(published.published - 1);
+  });
   it('PublicationRepository qua tenant isolation harness', async () => {
     await expectTenantIsolation(A, B, {
       model: 'Publication',

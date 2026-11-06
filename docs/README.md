@@ -42,7 +42,7 @@ Runbook production, Caddy, backup/restore và rollback: [`docs/DEPLOY.md`](./DEP
 | `content.view` | ✓     | ✓     | ✓       | ✓      | ✓        | ✓      |
 | `media.view`   | ✓     | ✓     | ✓       | ✓      | ✓        | ✓      |
 
-`GET /org/members` che email thành `a***@domain` cho Manager/Editor; Owner/Admin thấy email đầy đủ. Quyền ghi giữ nguyên theo ma trận cũ. Chi tiết xem `02-PRODUCT/API-BOUNDARIES-v0.2.1-REVISION.md` trong repo research.
+`GET /org/members` che email thành `a***@domain` cho Manager/Editor (giữ ký tự đầu, thay phần còn lại trước `@` bằng `***`); Owner/Admin thấy email đầy đủ. Không dựa vào email đã che để đối chiếu tài khoản hoặc liên hệ thành viên. Quyền ghi giữ nguyên theo ma trận cũ. Chi tiết xem `02-PRODUCT/API-BOUNDARIES-v0.2.1-REVISION.md` trong repo research.
 
 ## Convention code (bắt buộc)
 
