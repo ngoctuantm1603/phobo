@@ -9,7 +9,7 @@ Tài liệu này mô tả gói deploy đã chuẩn bị trong repo. Các lệnh 
 - Linux x86_64/arm64 có Docker Engine **24+** và Docker Compose v2.
 - Tối thiểu **2 vCPU, 4 GB RAM**; cần tăng RAM nếu chạy nhiều publication/video đồng thời.
 - Disk phải đủ cho PostgreSQL, Redis AOF, image Docker, media và ít nhất một chu kỳ backup. Theo dõi riêng volume media vì video có thể tăng nhanh.
-- Có `git`, `bash`, `openssl`; nếu chạy backup ở direct mode cần thêm `postgresql-client`, `rsync`, `python3`, `sha256sum`.
+- Có `git`, `bash`, `openssl`; nếu chạy backup ở direct mode cần thêm `postgresql-client`, `rsync`, `python3`, `sha256sum`. Riêng `restore-test.sh` ưu tiên `rsync -a` nhưng tự fallback sang `cp -a` nếu máy không có `rsync`; `backup.sh` direct mode vẫn cần `rsync`.
 - DNS/TLS chỉ cấu hình khi go-live. Dùng `<domain>` và `<VPS_HOST>` trong tài liệu/automation, không hardcode địa chỉ máy thật vào repo.
 
 ## 2. Chuẩn bị `.env.prod`

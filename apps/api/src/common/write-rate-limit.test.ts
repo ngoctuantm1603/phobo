@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
+import { hashSessionToken } from '@phobo/auth';
 import { describe, expect, it } from 'vitest';
-import { classifyWriteRoute, WriteRateLimiter } from './write-rate-limit.js';
+import { classifyWriteRoute, writeRateLimitSubject, WriteRateLimiter } from './write-rate-limit.js';
 
 describe('general write-route limiter', () => {
   it('limits writes, excludes GET and separately throttled auth/invitation endpoints', () => {
@@ -26,6 +27,12 @@ describe('general write-route limiter', () => {
     expect((await limiter.consume('api:write:session:one', 0)).allowed).toBe(true);
     expect((await limiter.consume('api:write:session:two', 120)).allowed).toBe(true);
     limiter.close();
+  });
+
+  it('keys authenticated writes by the session cookie hash without exposing the cookie', () => {
+    const rawSession = 'opaque-session-token';
+    expect(writeRateLimitSubject('127.0.0.1', rawSession)).toBe(`session:${hashSessionToken(rawSession)}`);
+    expect(writeRateLimitSubject('127.0.0.1')).toBe('ip:127.0.0.1');
   });
 
   it.runIf(Boolean(process.env.REDIS_URL))(

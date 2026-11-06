@@ -44,4 +44,37 @@ describe('auth sessions', () => {
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true),
     );
   });
+
+  it('đổi mật khẩu và báo số phiên khác đã thu hồi', async () => {
+    document.cookie = 'phobo_csrf=test';
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return new Response(JSON.stringify({ password_changed: true, revoked_sessions: 2 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AuthSessionsScreen />);
+    fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'old-passphrase' } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'new-passphrase-123' } });
+    fireEvent.change(screen.getByLabelText('Xác nhận mật khẩu mới'), {
+      target: { value: 'new-passphrase-123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
+
+    await waitFor(() => expect(screen.getByText('Đã đổi mật khẩu và thu hồi 2 phiên khác.')).toBeTruthy());
+    const call = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(String(call?.[0])).toContain('/api/v1/auth/password/change');
+    expect(call?.[1]?.body).toBe(
+      JSON.stringify({ currentPassword: 'old-passphrase', nextPassword: 'new-passphrase-123' }),
+    );
+    expect(new Headers(call?.[1]?.headers).get('x-csrf-token')).toBe('test');
+  });
 });

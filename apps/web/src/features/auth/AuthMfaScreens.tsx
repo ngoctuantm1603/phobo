@@ -1,4 +1,4 @@
-import { apiFetch } from '../../lib/api';
+import { api, apiFetch, ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import * as QRCode from 'qrcode';
@@ -29,6 +29,15 @@ interface SessionRow {
   lastSeenAt: string;
   expiresAt: string;
   mfaVerifiedAt?: string | null;
+}
+
+const PASSWORD_CHANGE_PATH = '/auth/' + 'password/change';
+
+async function postPasswordChange(body: Record<string, string>) {
+  return api<{ password_changed: boolean; revoked_sessions: number }>(PASSWORD_CHANGE_PATH, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 export function AuthMfaChallengeScreen() {
@@ -214,6 +223,11 @@ export function AuthSessionsScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<SessionRow | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [nextPassword, setNextPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
 
   useEffect(() => {
     void loadSessions();
@@ -254,6 +268,36 @@ export function AuthSessionsScreen() {
     }
   }
 
+  async function changePassword(e: FormEvent) {
+    e.preventDefault();
+    setPasswordMessage(null);
+    if (nextPassword.length < 12) {
+      setPasswordMessage('Mật khẩu mới phải có ít nhất 12 ký tự.');
+      return;
+    }
+    if (nextPassword !== confirmPassword) {
+      setPasswordMessage('Xác nhận mật khẩu mới chưa khớp.');
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      const result = await postPasswordChange({ currentPassword, nextPassword });
+      const success = `Đã đổi mật khẩu và thu hồi ${result.revoked_sessions} phiên khác.`;
+      setCurrentPassword('');
+      setNextPassword('');
+      setConfirmPassword('');
+      setPasswordMessage(success);
+      showToast(success, 'success');
+      await loadSessions();
+    } catch (error) {
+      const failure = error instanceof ApiError ? error.message : 'Không đổi được mật khẩu.';
+      setPasswordMessage(failure);
+      showToast(failure, 'error');
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
       <div className="mx-auto max-w-5xl">
@@ -269,6 +313,59 @@ export function AuthSessionsScreen() {
           </a>
         </div>
         {message && <p className="mt-4 text-sm text-red-600">{message}</p>}
+        <section className="mt-6 rounded-lg border bg-white p-4" aria-label="Đổi mật khẩu">
+          <h2 className="font-semibold">Đổi mật khẩu</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Mật khẩu mới cần ít nhất 12 ký tự. Sau khi đổi, các phiên đăng nhập khác sẽ bị thu hồi.
+          </p>
+          <form className="mt-4 grid gap-3 sm:grid-cols-3" onSubmit={changePassword}>
+            <label className="text-sm font-medium">
+              Mật khẩu hiện tại
+              <input
+                className="mt-1 w-full rounded border p-2"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                required
+              />
+            </label>
+            <label className="text-sm font-medium">
+              Mật khẩu mới
+              <input
+                className="mt-1 w-full rounded border p-2"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                value={nextPassword}
+                onChange={(event) => setNextPassword(event.target.value)}
+                required
+              />
+            </label>
+            <label className="text-sm font-medium">
+              Xác nhận mật khẩu mới
+              <input
+                className="mt-1 w-full rounded border p-2"
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                required
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
+              <button
+                className="rounded border px-4 py-2 text-sm font-medium"
+                type="submit"
+                disabled={passwordBusy}
+              >
+                {passwordBusy ? 'Đang đổi…' : 'Đổi mật khẩu'}
+              </button>
+              {passwordMessage && <p className="text-sm text-slate-700">{passwordMessage}</p>}
+            </div>
+          </form>
+        </section>
         <div className="mt-6 overflow-x-auto rounded-lg border bg-white">
           <table className="min-w-full text-sm">
             <thead>

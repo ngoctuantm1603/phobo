@@ -1,7 +1,5 @@
 import { Redis } from 'ioredis';
 import { hashSessionToken } from '@phobo/auth';
-import { SessionSystemRepository } from '@phobo/database';
-import { systemContext } from '@phobo/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { getConfig } from '../config.js';
 import { SESSION_COOKIE } from '../auth/auth.constants.js';
@@ -11,6 +9,10 @@ const REDIS_COOLDOWN_MS = 3_000;
 type Counter = { count: number; expiresAt: number };
 
 export type WriteRouteGroup = 'write' | 'upload' | 'heavy';
+
+export function writeRateLimitSubject(ip: string, rawSession?: string): string {
+  return rawSession ? `session:${hashSessionToken(rawSession)}` : `ip:${ip}`;
+}
 
 export function classifyWriteRoute(method: string, url: string): WriteRouteGroup | null {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method.toUpperCase())) return null;
@@ -87,7 +89,7 @@ export class WriteRateLimiter {
   }
 }
 
-/** Fastify preHandler applies before any write controller; session identity cannot be spoofed with a cookie value. */
+/** Fastify preHandler applies before any write controller; hash the opaque cookie so raw tokens never enter Redis keys. */
 export function createWriteRateLimitHook(limiter: WriteRateLimiter) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const group = classifyWriteRoute(request.method, request.url);
@@ -100,14 +102,7 @@ export function createWriteRateLimitHook(limiter: WriteRateLimiter) {
           ? cfg.API_RATE_LIMIT_HEAVY_PER_MIN
           : cfg.API_RATE_LIMIT_WRITE_PER_MIN;
     if (limit === 0) return;
-    let subject = `ip:${request.ip}`;
-    const rawSession = request.cookies?.[SESSION_COOKIE];
-    if (rawSession) {
-      const session = await new SessionSystemRepository(
-        systemContext('write-rate-limit', String(request.id)),
-      ).findActiveByTokenHash(hashSessionToken(rawSession));
-      if (session) subject = `session:${session.id}`;
-    }
+    const subject = writeRateLimitSubject(request.ip, request.cookies?.[SESSION_COOKIE]);
     const key = `api:write:${group}:${subject}`;
     const result = await limiter.consume(key, limit);
     if (!result.allowed) {
