@@ -1,5 +1,6 @@
 import type { NotificationChannel, NotificationKind, Prisma } from '@prisma/client';
 import { SystemRepository, TenantRepository, assertTenantRow } from './base.js';
+import { claimNotificationDailyReport } from '../tooling/notification-alert-queries.js';
 
 export interface UpsertNotificationChannelInput {
   id?: string;
@@ -78,14 +79,6 @@ export class NotificationChannelSystemRepository extends SystemRepository {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate) || !Number.isFinite(Date.parse(localDate))) {
       throw new RangeError('localDate must be YYYY-MM-DD');
     }
-    const rows = await this.db.$queryRaw<Array<{ id: string }>>`
-      UPDATE notification_channels
-      SET daily_report_last_sent_date = CAST(${localDate} AS date), updated_at = NOW()
-      WHERE id = CAST(${channelId} AS uuid)
-        AND organization_id = CAST(${organizationId} AS uuid)
-        AND enabled = TRUE AND daily_report_hour IS NOT NULL
-        AND daily_report_last_sent_date IS DISTINCT FROM CAST(${localDate} AS date)
-      RETURNING id`;
-    return rows.length === 1;
+    return claimNotificationDailyReport(this.db, channelId, organizationId, localDate);
   }
 }

@@ -1,6 +1,7 @@
 import type { JobOutbox, OutboxKind, Prisma } from '@prisma/client';
 import { SystemRepository, TenantRepository } from './base.js';
 import { claimOutboxBatch } from '../tooling/claim.js';
+import { queryJobFailureCounts } from '../tooling/notification-alert-queries.js';
 
 export interface EnqueueInput {
   kind: OutboxKind;
@@ -69,13 +70,7 @@ export class JobOutboxRepository extends TenantRepository {
 export class JobOutboxSystemRepository extends SystemRepository {
   /** Counts recorded worker failures, not outstanding outbox rows (acked jobs are removed). */
   async failureCountsSince(since: Date, organizationId?: string): Promise<JobFailureCount[]> {
-    const rows = await this.db.$queryRaw<Array<{ kind: string; failed: bigint }>>`
-      SELECT COALESCE(NULLIF(payload->>'kind', ''), 'unknown') AS kind, COUNT(*)::bigint AS failed
-      FROM domain_events
-      WHERE type = 'worker.job_failed'
-        AND occurred_at >= ${since}
-        AND (${organizationId ?? null}::uuid IS NULL OR organization_id = ${organizationId ?? null}::uuid)
-      GROUP BY 1 ORDER BY failed DESC, kind ASC`;
+    const rows = await queryJobFailureCounts(this.db, since, organizationId);
     return rows.map((row) => ({ kind: row.kind, failed: Number(row.failed) }));
   }
 

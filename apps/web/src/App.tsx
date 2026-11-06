@@ -356,7 +356,9 @@ function NotificationsScreen() {
   const [events, setEvents] = useState<string[]>([]);
   const [enabled, setEnabled] = useState(true);
   const [dailyReportHour, setDailyReportHour] = useState<number | null>(null);
-  const [detectedChats, setDetectedChats] = useState<Array<{ id: string; type: string; title_or_name: string }>>([]);
+  const [detectedChats, setDetectedChats] = useState<
+    Array<{ id: string; type: string; title_or_name: string }>
+  >([]);
   const [eventFilter, setEventFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [canManage, setCanManage] = useState(false);
@@ -366,7 +368,7 @@ function NotificationsScreen() {
   useEffect(() => {
     void loadNotifications();
     void fetch('/api/v1/auth/me', { credentials: 'include' })
-      .then(async (response) => response.ok ? (await response.json()) as AuthMeResponse : null)
+      .then(async (response) => (response.ok ? ((await response.json()) as AuthMeResponse) : null))
       .then((body) => setCanManage(['owner', 'admin'].includes(body?.role?.toLowerCase() ?? '')))
       .catch(() => setCanManage(false));
   }, []);
@@ -375,11 +377,15 @@ function NotificationsScreen() {
     setMessage(null);
     const [channelResponse, logResponse] = await Promise.all([
       fetch('/api/v1/notifications/channels/telegram', { credentials: 'include' }),
-      fetch('/api/v1/notifications/log?' + new URLSearchParams({
-        limit: '50',
-        ...(eventFilter ? { event_type: eventFilter } : {}),
-        ...(statusFilter ? { status: statusFilter } : {}),
-      }), { credentials: 'include' }),
+      fetch(
+        '/api/v1/notifications/log?' +
+          new URLSearchParams({
+            limit: '50',
+            ...(eventFilter ? { event_type: eventFilter } : {}),
+            ...(statusFilter ? { status: statusFilter } : {}),
+          }),
+        { credentials: 'include' },
+      ),
     ]);
     if (!channelResponse.ok || !logResponse.ok) {
       setMessage(
@@ -472,7 +478,11 @@ function NotificationsScreen() {
       }
       const chats = body.data?.chats ?? body.chats ?? [];
       setDetectedChats(chats);
-      setMessage(chats.length ? 'Chọn cuộc trò chuyện bên dưới.' : 'Chưa tìm thấy tin nhắn. Hãy gửi tin cho bot và thử lại.');
+      setMessage(
+        chats.length
+          ? 'Chọn cuộc trò chuyện bên dưới.'
+          : 'Chưa tìm thấy tin nhắn. Hãy gửi tin cho bot và thử lại.',
+      );
     } catch {
       setMessage('Không kết nối được API Telegram.');
     } finally {
@@ -490,7 +500,9 @@ function NotificationsScreen() {
         headers: { 'x-csrf-token': readCookie('phobo_csrf') ?? '' },
       });
       const body = (await response.json()) as { error?: { message?: string } };
-      setMessage(response.ok ? 'Đã yêu cầu gửi lại thông báo.' : body.error?.message ?? 'Không gửi lại được.');
+      setMessage(
+        response.ok ? 'Đã yêu cầu gửi lại thông báo.' : (body.error?.message ?? 'Không gửi lại được.'),
+      );
       if (response.ok) await loadNotifications();
     } catch {
       setMessage('Không kết nối được API.');
@@ -564,23 +576,48 @@ function NotificationsScreen() {
               </label>
             </div>
             <div className="rounded-lg bg-slate-50 p-3 text-sm">
-              <p>Gửi 1 tin bất kỳ cho bot rồi bấm <strong>Tự động lấy chat id</strong>.</p>
-              <button className="mt-2 rounded border bg-white px-3 py-2" type="button" disabled={busy || (!channel && !botToken.trim())} onClick={() => void detectChats()}>
+              <p>
+                Gửi 1 tin bất kỳ cho bot rồi bấm <strong>Tự động lấy chat id</strong>.
+              </p>
+              <button
+                className="mt-2 rounded border bg-white px-3 py-2"
+                type="button"
+                disabled={busy || (!channel && !botToken.trim())}
+                onClick={() => void detectChats()}
+              >
                 Tự động lấy chat id
               </button>
               {detectedChats.length > 0 && (
-                <label className="mt-3 block">Chọn cuộc trò chuyện
-                  <select className="mt-1 w-full rounded border p-2" value={chatId} onChange={(e) => setChatId(e.target.value)}>
+                <label className="mt-3 block">
+                  Chọn cuộc trò chuyện
+                  <select
+                    className="mt-1 w-full rounded border p-2"
+                    value={chatId}
+                    onChange={(e) => setChatId(e.target.value)}
+                  >
                     <option value="">Chọn Chat ID</option>
-                    {detectedChats.map((chat) => <option key={chat.id} value={String(chat.id)}>{chat.title_or_name} ({chat.type}) — {chat.id}</option>)}
+                    {detectedChats.map((chat) => (
+                      <option key={chat.id} value={String(chat.id)}>
+                        {chat.title_or_name} ({chat.type}) — {chat.id}
+                      </option>
+                    ))}
                   </select>
                 </label>
               )}
             </div>
-            <label className="block text-sm">Giờ gửi báo cáo hằng ngày (theo múi giờ tổ chức)
-              <select className="mt-1 block w-full max-w-xs rounded border p-2" value={dailyReportHour ?? 'off'} onChange={(e) => setDailyReportHour(e.target.value === 'off' ? null : Number(e.target.value))}>
+            <label className="block text-sm">
+              Giờ gửi báo cáo hằng ngày (theo múi giờ tổ chức)
+              <select
+                className="mt-1 block w-full max-w-xs rounded border p-2"
+                value={dailyReportHour ?? 'off'}
+                onChange={(e) => setDailyReportHour(e.target.value === 'off' ? null : Number(e.target.value))}
+              >
                 <option value="off">Tắt báo cáo ngày</option>
-                {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}:00</option>)}
+                {Array.from({ length: 24 }, (_, hour) => (
+                  <option key={hour} value={hour}>
+                    {String(hour).padStart(2, '0')}:00
+                  </option>
+                ))}
               </select>
             </label>
             <div>
@@ -593,7 +630,11 @@ function NotificationsScreen() {
                       checked={events.includes(event)}
                       onChange={() => toggleEvent(event)}
                     />
-                    <span><strong className="block">{title}</strong><span className="block text-xs text-slate-600">{description}</span><span className="font-mono text-xs text-slate-500">{event}</span></span>
+                    <span>
+                      <strong className="block">{title}</strong>
+                      <span className="block text-xs text-slate-600">{description}</span>
+                      <span className="font-mono text-xs text-slate-500">{event}</span>
+                    </span>
                   </label>
                 ))}
               </div>
@@ -620,9 +661,42 @@ function NotificationsScreen() {
             </button>
           </div>
           <div className="mt-3 flex flex-wrap gap-3 text-sm">
-            <label>Loại sự kiện <select className="ml-2 rounded border p-2" value={eventFilter} onChange={(e) => setEventFilter(e.target.value)}><option value="">Tất cả</option>{NOTIFICATION_EVENT_OPTIONS.map(([event, title]) => <option key={event} value={event}>{title}</option>)}</select></label>
-            <label>Trạng thái <select className="ml-2 rounded border p-2" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="">Tất cả</option><option value="sent">Đã gửi</option><option value="error">Lỗi</option><option value="pending">Đang xử lý</option></select></label>
-            <button type="button" className="rounded border px-3 py-2" disabled={busy} onClick={() => void loadNotifications()}>Lọc</button>
+            <label>
+              Loại sự kiện{' '}
+              <select
+                className="ml-2 rounded border p-2"
+                value={eventFilter}
+                onChange={(e) => setEventFilter(e.target.value)}
+              >
+                <option value="">Tất cả</option>
+                {NOTIFICATION_EVENT_OPTIONS.map(([event, title]) => (
+                  <option key={event} value={event}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Trạng thái{' '}
+              <select
+                className="ml-2 rounded border p-2"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="">Tất cả</option>
+                <option value="sent">Đã gửi</option>
+                <option value="error">Lỗi</option>
+                <option value="pending">Đang xử lý</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="rounded border px-3 py-2"
+              disabled={busy}
+              onClick={() => void loadNotifications()}
+            >
+              Lọc
+            </button>
           </div>
           <table className="mt-3 min-w-full text-sm">
             <thead>
@@ -634,16 +708,35 @@ function NotificationsScreen() {
               </tr>
             </thead>
             <tbody>
-              {logs.filter((row) => (!eventFilter || (row.eventType ?? row.event_type ?? row.eventId) === eventFilter) && (!statusFilter || (row.status ?? (row.sentAt ? 'sent' : row.error ? 'error' : 'pending')) === statusFilter)).map((row) => (
-                <tr className="border-b" key={row.id}>
-                  <td className="p-2 whitespace-nowrap">{new Date(row.createdAt).toLocaleString()}</td>
-                  <td className="p-2 font-mono text-xs">{row.eventId}</td>
-                  <td className="p-2">
-                    {row.sentAt ? 'Đã gửi' : row.error ? 'Lỗi: ' + row.error : 'Đang xử lý'}
-                  </td>
-                  <td className="p-2">{canManage && (row.status === 'error' || (!row.status && !!row.error)) && <button type="button" className="rounded border px-2 py-1" disabled={busy} onClick={() => void retryLog(row.id)}>Gửi lại</button>}</td>
-                </tr>
-              ))}
+              {logs
+                .filter(
+                  (row) =>
+                    (!eventFilter || (row.eventType ?? row.event_type ?? row.eventId) === eventFilter) &&
+                    (!statusFilter ||
+                      (row.status ?? (row.sentAt ? 'sent' : row.error ? 'error' : 'pending')) ===
+                        statusFilter),
+                )
+                .map((row) => (
+                  <tr className="border-b" key={row.id}>
+                    <td className="p-2 whitespace-nowrap">{new Date(row.createdAt).toLocaleString()}</td>
+                    <td className="p-2 font-mono text-xs">{row.eventId}</td>
+                    <td className="p-2">
+                      {row.sentAt ? 'Đã gửi' : row.error ? 'Lỗi: ' + row.error : 'Đang xử lý'}
+                    </td>
+                    <td className="p-2">
+                      {canManage && (row.status === 'error' || (!row.status && !!row.error)) && (
+                        <button
+                          type="button"
+                          className="rounded border px-2 py-1"
+                          disabled={busy}
+                          onClick={() => void retryLog(row.id)}
+                        >
+                          Gửi lại
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
               {logs.length === 0 && (
                 <tr>
                   <td className="p-3 text-slate-500" colSpan={4}>
