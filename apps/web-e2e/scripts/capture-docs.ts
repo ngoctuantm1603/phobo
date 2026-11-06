@@ -2,7 +2,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { disconnectPrisma, PageMetricSnapshotSystemRepository } from '@phobo/database';
+import { systemContext } from '@phobo/shared';
 import { OWNER_EMAIL, OWNER_PASSWORD, SEED_PAGE_NAMES } from '../fixtures/constants.js';
+import { readFixtureState } from '../fixtures/db.js';
 import { enterTotp, login } from '../fixtures/ui.js';
 
 const OUT = fileURLToPath(new URL('../../../docs/img/', import.meta.url));
@@ -55,7 +58,57 @@ test('DOCS-01: chụp màn hình hướng dẫn vận hành', async ({ page }) =
     }
     await snap(page, file, sensitiveMasks(page));
   }
+
+  await captureOverviewAttention(page);
+  await page.goto('/help');
+  await expect(page.getByRole('heading', { name: 'Trợ giúp PhoBo' })).toBeVisible();
+  await snap(page, '16-help.png', sensitiveMasks(page));
 });
+
+async function captureOverviewAttention(page: Page) {
+  const fixture = await readFixtureState();
+  const firstPage = fixture.pageIds[0];
+  if (!firstPage) throw new Error('Thiếu seed Page để tạo ảnh Tổng quan Cần chú ý');
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const metrics = new PageMetricSnapshotSystemRepository(systemContext('docs-capture-overview-attention'));
+  const row = await metrics.findOne({
+    facebookPageId: firstPage,
+    metric: 'post_engagements',
+    period: 'day',
+    metricDate: today,
+  });
+  if (!row) throw new Error('Thiếu snapshot hôm nay để tạo ảnh Tổng quan Cần chú ý');
+  try {
+    await metrics.upsertMany([
+      {
+        organizationId: fixture.organizationId,
+        facebookPageId: firstPage,
+        metric: 'post_engagements',
+        period: 'day',
+        metricDate: today,
+        value: 1n,
+      },
+    ]);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Tổng quan' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Cần chú ý' })).toBeVisible();
+    await snap(page, '15-overview-attention.png', sensitiveMasks(page));
+  } finally {
+    await metrics.upsertMany([
+      {
+        organizationId: fixture.organizationId,
+        facebookPageId: firstPage,
+        metric: 'post_engagements',
+        period: 'day',
+        metricDate: today,
+        value: row.value,
+        fetchedAt: row.fetchedAt,
+      },
+    ]);
+    await disconnectPrisma();
+  }
+}
 
 function sensitiveMasks(page: Page): Locator[] {
   return [

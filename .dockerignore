@@ -14,7 +14,8 @@ coverage
 .env.*
 backups
 infra/data
-docs
+docs/img
+docs/screenshots
 var
 **/*.tsbuildinfo
 .DS_Store

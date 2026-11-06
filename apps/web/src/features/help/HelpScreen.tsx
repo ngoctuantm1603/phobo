@@ -1,4 +1,4 @@
-import guideMarkdown from './HUONG-DAN-VAN-HANH.md?raw';
+import guideMarkdown from '../../../../../docs/HUONG-DAN-VAN-HANH.md?raw';
 
 export const FAQS = [
   [
