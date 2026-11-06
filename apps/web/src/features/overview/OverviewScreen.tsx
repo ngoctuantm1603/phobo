@@ -22,6 +22,12 @@ interface MetaConnection {
   id: string;
   status: string;
 }
+interface InsightAttentionPage {
+  pageId: string;
+  name: string;
+  needs_attention?: boolean;
+  anomaly?: { drop?: boolean; followers_decrease?: boolean };
+}
 interface Paged<T> {
   data: T[];
 }
@@ -32,6 +38,7 @@ export default function OverviewScreen() {
   const [publications, setPublications] = useState<Publication[]>([]);
   const [alerts, setAlerts] = useState<Notification[]>([]);
   const [needsReconnect, setNeedsReconnect] = useState(false);
+  const [attentionPages, setAttentionPages] = useState<InsightAttentionPage[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
@@ -45,6 +52,20 @@ export default function OverviewScreen() {
       api<Paged<Page>>('/pages?limit=100').then((response) => {
         if (alive) setPages(response.data ?? []);
       }),
+      ...(can('insights.view')
+        ? [
+            api<{ pages?: InsightAttentionPage[]; data?: { pages?: InsightAttentionPage[] } }>(
+              `/insights/pages?metric[]=post_engagements&from=${new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)}&to=${new Date().toISOString().slice(0, 10)}&granularity=day`,
+            ).then((response) => {
+              if (alive)
+                setAttentionPages(
+                  (response.pages ?? response.data?.pages ?? []).filter(
+                    (item) => item.needs_attention || item.anomaly?.drop || item.anomaly?.followers_decrease,
+                  ),
+                );
+            }),
+          ]
+        : []),
       api<Paged<Publication>>(
         `/publications?from=${encodeURIComponent(start.toISOString())}&to=${encodeURIComponent(end.toISOString())}&limit=100`,
       ).then((response) => {
@@ -123,6 +144,23 @@ export default function OverviewScreen() {
         >
           Có kết nối Meta cần xác thực lại. Mở kết nối Meta để xử lý.
         </Link>
+      )}
+      {attentionPages.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-5" aria-label="Cần chú ý">
+          <h2 className="font-semibold text-amber-900">Cần chú ý · {attentionPages.length} Page giảm mạnh</h2>
+          <ul className="mt-2 space-y-1 text-sm">
+            {attentionPages.slice(0, 5).map((item) => (
+              <li key={item.pageId}>
+                <Link className="underline" to="/insights">
+                  {item.name} · Giảm mạnh
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <Link className="mt-3 inline-block text-sm underline" to="/insights">
+            Xem báo cáo Insights
+          </Link>
+        </section>
       )}
       <section aria-label="Chỉ số hôm nay" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map((metric) => {

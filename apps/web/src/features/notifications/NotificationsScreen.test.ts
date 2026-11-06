@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { OPERATIONAL_ALERT_EVENTS, toggleOperationalEvents } from './NotificationsScreen';
+import {
+  NOTIFICATION_EVENT_OPTIONS,
+  OPERATIONAL_ALERT_EVENTS,
+  toggleOperationalEvents,
+} from './NotificationsScreen';
 
 describe('notification operational presets', () => {
   it('chọn đủ cảnh báo vận hành nhưng giữ lựa chọn khác', () => {
@@ -11,5 +15,13 @@ describe('notification operational presets', () => {
   it('bỏ nhóm vận hành khi toàn bộ đã được chọn', () => {
     const result = toggleOperationalEvents(['digest.daily', ...OPERATIONAL_ALERT_EVENTS]);
     expect(result).toEqual(['digest.daily']);
+  });
+
+  it('có mô tả tiếng Việt cho digest.weekly', () => {
+    expect(NOTIFICATION_EVENT_OPTIONS).toContainEqual([
+      'digest.weekly',
+      'Báo cáo hằng tuần',
+      'Tóm tắt followers, Page tăng/giảm, kết quả đăng bài và kết nối mỗi tuần.',
+    ]);
   });
 });

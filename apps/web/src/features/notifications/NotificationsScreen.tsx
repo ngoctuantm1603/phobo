@@ -21,6 +21,11 @@ export const NOTIFICATION_EVENT_OPTIONS = [
   ['publication.failed', 'Đăng bài thất bại', 'Bài đăng gặp lỗi.'],
   ['publication.needs_review', 'Bài đăng cần kiểm tra', 'Cần người vận hành xác minh kết quả đăng.'],
   ['digest.daily', 'Báo cáo hằng ngày', 'Tổng hợp hoạt động 24 giờ qua.'],
+  [
+    'digest.weekly',
+    'Báo cáo hằng tuần',
+    'Tóm tắt followers, Page tăng/giảm, kết quả đăng bài và kết nối mỗi tuần.',
+  ],
 ] as const;
 
 export const OPERATIONAL_ALERT_EVENTS = [
@@ -179,6 +184,27 @@ export function NotificationsScreen() {
     }
   }
 
+  async function testWeeklyReport() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await apiFetch('/api/v1/notifications/channels/telegram/test-weekly', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'x-csrf-token': readCookie('phobo_csrf') ?? '' },
+      });
+      const body = (await response.json()) as { error?: { message?: string } };
+      const result = response.ok
+        ? 'Đã gửi thử báo cáo tuần.'
+        : (body.error?.message ?? 'Gửi thử báo cáo tuần thất bại.');
+      setMessage(result);
+      showToast(result, response.ok ? 'success' : 'error');
+      if (response.ok) await loadNotifications();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function detectChats() {
     setBusy(true);
     setMessage(null);
@@ -276,14 +302,24 @@ export function NotificationsScreen() {
                   : 'Chưa có kênh Telegram.'}
               </p>
             </div>
-            <button
-              className="rounded border px-3 py-2 text-sm"
-              type="button"
-              disabled={!channel || busy}
-              onClick={() => void testChannel()}
-            >
-              Gửi thử
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                className="rounded border px-3 py-2 text-sm"
+                type="button"
+                disabled={!channel || busy}
+                onClick={() => void testChannel()}
+              >
+                Gửi thử
+              </button>
+              <button
+                className="rounded border px-3 py-2 text-sm"
+                type="button"
+                disabled={!channel || busy}
+                onClick={() => void testWeeklyReport()}
+              >
+                Gửi thử báo cáo tuần
+              </button>
+            </div>
           </div>
           <form className="mt-5 space-y-4" onSubmit={saveChannel}>
             <div className="grid gap-3 md:grid-cols-2">

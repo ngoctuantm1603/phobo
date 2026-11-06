@@ -60,6 +60,7 @@ export const apiEnvSchema = baseEnvSchema
     META_OAUTH_STATE_TTL_SEC: z.coerce.number().int().min(60).max(3600).default(600),
     ALERT_JOB_FAILURES_PER_HOUR: z.coerce.number().int().min(1).max(100_000).default(10),
     ALERT_OUTBOX_BACKLOG_COUNT: z.coerce.number().int().min(1).max(1_000_000).default(50),
+    INSIGHTS_DROP_PCT: z.coerce.number().min(1).max(100).default(30),
     ALERT_OUTBOX_BACKLOG_MIN: z.coerce
       .number()
       .int()

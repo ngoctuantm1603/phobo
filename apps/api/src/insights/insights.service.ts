@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   FacebookPageRepository,
+  BrandRepository,
   IdempotencyKeyRepository,
   InsightSyncRunRepository,
   JobOutboxRepository,
   PageGrantRepository,
+  PageGroupRepository,
   PageMetricSnapshotRepository,
   withTenantTx,
   type FacebookPage,
@@ -15,6 +17,7 @@ import ExcelJS from 'exceljs';
 import type { FastifyRequest } from 'fastify';
 import { AuditService } from '../audit/audit.service.js';
 import type { RequestActor } from '../auth/auth.types.js';
+import { getConfig } from '../config.js';
 
 export const INSIGHT_METRICS = [
   'followers_count',
@@ -37,6 +40,7 @@ export interface InsightPageQuery extends InsightPageFilters {
   from: string;
   to: string;
   granularity: Granularity;
+  compare?: 'previous_period';
 }
 
 export interface InsightCompareQuery extends InsightPageFilters {
@@ -44,6 +48,15 @@ export interface InsightCompareQuery extends InsightPageFilters {
   from: string;
   to: string;
   vs: 'previous_period';
+  compare?: 'previous_period';
+}
+
+export interface InsightSummaryQuery {
+  by: 'brand' | 'group';
+  metric: InsightMetric;
+  from: string;
+  to: string;
+  compare?: 'previous_period';
 }
 
 const FULL_PAGE_ACCESS = new Set(['owner', 'admin']);
@@ -60,9 +73,11 @@ export class InsightsService {
 
   async pages(ctx: TenantContext, actor: RequestActor, query: InsightPageQuery) {
     const range = parseRange(query.from, query.to);
+    if (query.compare) assertMaxRange(range);
     const pages = await this.selectPages(ctx, actor, query, 'view');
     const repo = new PageMetricSnapshotRepository(ctx);
-    const [rows, lifetime] = await Promise.all([
+    const previous = previousPeriod(range);
+    const [rows, lifetime, previousRows, anomalyRows] = await Promise.all([
       repo.series(
         pages.map((page) => page.id),
         query.metrics,
@@ -70,6 +85,20 @@ export class InsightsService {
         range.to,
       ),
       repo.latestLifetime(pages.map((page) => page.id)),
+      query.compare
+        ? repo.series(
+            pages.map((page) => page.id),
+            query.metrics,
+            previous.from,
+            previous.to,
+          )
+        : Promise.resolve([]),
+      repo.series(
+        pages.map((page) => page.id),
+        [...INSIGHT_METRICS],
+        addUtcDays(range.to, -7),
+        range.to,
+      ),
     ]);
     const followers = new Map(
       lifetime
@@ -83,15 +112,30 @@ export class InsightsService {
         followers: followers.get(page.id) ?? null,
         series: buildSeriesForPage(rows, page.id, query.metrics, query.granularity),
         totals: buildTotalsForPage(rows, page.id, query.metrics),
+        ...(query.compare
+          ? {
+              previous: {
+                totals: buildTotalsForPage(previousRows, page.id, query.metrics),
+                series: buildSeriesForPage(previousRows, page.id, query.metrics, query.granularity),
+              },
+              delta_pct: Object.fromEntries(
+                query.metrics.map((metric) => [
+                  metric,
+                  comparePercent(sumRows(rows, page.id, metric), sumRows(previousRows, page.id, metric)),
+                ]),
+              ),
+            }
+          : {}),
+        anomaly: detectPageAnomaly(anomalyRows, page.id, range.to, getConfig().INSIGHTS_DROP_PCT),
+        needs_attention: hasAnomaly(anomalyRows, page.id, range.to, getConfig().INSIGHTS_DROP_PCT),
       })),
     };
   }
 
   async compare(ctx: TenantContext, actor: RequestActor, query: InsightCompareQuery) {
     const current = parseRange(query.from, query.to);
-    const days = inclusiveDays(current.from, current.to);
-    const previousTo = addUtcDays(current.from, -1);
-    const previousFrom = addUtcDays(previousTo, -(days - 1));
+    assertMaxRange(current);
+    const { from: previousFrom, to: previousTo } = previousPeriod(current);
     const pages = await this.selectPages(ctx, actor, query, 'view');
     const ids = pages.map((page) => page.id);
     const repo = new PageMetricSnapshotRepository(ctx);
@@ -114,9 +158,83 @@ export class InsightsService {
             current: currentValue,
             previous: previousValue,
             changePercent: comparePercent(currentValue, previousValue),
+            delta_pct: comparePercent(currentValue, previousValue),
           };
         }),
       },
+    };
+  }
+
+  async summary(ctx: TenantContext, actor: RequestActor, query: InsightSummaryQuery) {
+    const range = parseRange(query.from, query.to);
+    assertMaxRange(range);
+    const previous = previousPeriod(range);
+    const pages = await this.selectPages(ctx, actor, {}, 'view');
+    const repo = new PageMetricSnapshotRepository(ctx);
+    const ids = pages.map((page) => page.id);
+    const [currentRows, previousRows, lifetime, categories] = await Promise.all([
+      repo.series(ids, [query.metric], range.from, range.to),
+      repo.series(ids, [query.metric], previous.from, previous.to),
+      repo.latestLifetime(ids),
+      query.by === 'brand' ? new BrandRepository(ctx).list() : new PageGroupRepository(ctx).list(),
+    ]);
+    const latestFollowers = new Map(
+      lifetime
+        .filter((row) => row.metric === 'followers_count')
+        .map((row) => [row.facebookPageId, metricNumber(row.value)]),
+    );
+    const memberships =
+      query.by === 'group'
+        ? await Promise.all(
+            categories.map((category) => new PageGroupRepository(ctx).memberPageIds(category.id)),
+          )
+        : [];
+    return {
+      data: categories.flatMap((category, index) => {
+        const memberIds =
+          query.by === 'brand'
+            ? new Set(pages.filter((page) => page.brandId === category.id).map((page) => page.id))
+            : new Set(memberships[index] ?? []);
+        const members = pages.filter((page) => memberIds.has(page.id));
+        if (!members.length) return [];
+        const ranked = members.map((page) => ({
+          page_id: page.id,
+          name: page.name,
+          delta_pct: comparePercent(
+            sumRows(currentRows, page.id, query.metric),
+            sumRows(previousRows, page.id, query.metric),
+          ),
+        }));
+        const total = members.reduce(
+          (sum, page) => sum + (sumRows(currentRows, page.id, query.metric) ?? 0),
+          0,
+        );
+        const prior = members.reduce(
+          (sum, page) => sum + (sumRows(previousRows, page.id, query.metric) ?? 0),
+          0,
+        );
+        const comparable = ranked.filter(
+          (row): row is typeof row & { delta_pct: number } => row.delta_pct !== null,
+        );
+        return [
+          {
+            id: category.id,
+            name: category.name,
+            page_count: members.length,
+            total,
+            followers: members.reduce((sum, page) => sum + (latestFollowers.get(page.id) ?? 0), 0),
+            delta_pct: comparePercent(total, prior),
+            top_up: comparable
+              .filter((row) => row.delta_pct > 0)
+              .sort((a, b) => b.delta_pct - a.delta_pct)
+              .slice(0, 3),
+            top_down: comparable
+              .filter((row) => row.delta_pct < 0)
+              .sort((a, b) => a.delta_pct - b.delta_pct)
+              .slice(0, 3),
+          },
+        ];
+      }),
     };
   }
 
@@ -369,6 +487,55 @@ export class InsightsService {
 export function comparePercent(current: number | null, previous: number | null): number | null {
   if (current === null || previous === null || previous === 0) return null;
   return ((current - previous) / Math.abs(previous)) * 100;
+}
+
+export function previousPeriod(range: { from: Date; to: Date }) {
+  const to = addUtcDays(range.from, -1);
+  return { from: addUtcDays(to, 1 - inclusiveDays(range.from, range.to)), to };
+}
+
+function assertMaxRange(range: { from: Date; to: Date }) {
+  if (inclusiveDays(range.from, range.to) > 90) throw validation('Khoảng báo cáo tối đa 90 ngày');
+}
+
+type MetricRows = Awaited<ReturnType<PageMetricSnapshotRepository['series']>>;
+
+export function detectPageAnomaly(rows: MetricRows, pageId: string, to: Date, threshold = 30) {
+  const day = dateKey(to);
+  const drops: Array<{ metric: InsightMetric; drop_pct: number }> = [];
+  for (const metric of INSIGHT_METRICS.filter((item) => item !== 'followers_count')) {
+    const samples = rows.filter((row) => row.facebookPageId === pageId && row.metric === metric);
+    const latest = samples.find((row) => dateKey(row.metricDate) === day);
+    const baseline = samples.filter(
+      (row) => dateKey(row.metricDate) < day && row.metricDate >= addUtcDays(to, -7),
+    );
+    if (!latest || baseline.length !== 7) continue;
+    const average = baseline.reduce((sum, row) => sum + metricNumber(row.value), 0) / 7;
+    if (average <= 0) continue;
+    const drop = ((average - metricNumber(latest.value)) / average) * 100;
+    if (drop >= threshold) drops.push({ metric, drop_pct: drop });
+  }
+  const followers = rows
+    .filter(
+      (row) => row.facebookPageId === pageId && row.metric === 'followers_count' && row.metricDate <= to,
+    )
+    .sort((a, b) => b.metricDate.getTime() - a.metricDate.getTime());
+  const followersDecrease =
+    followers.length >= 2 &&
+    dateKey(followers[0]!.metricDate) === day &&
+    metricNumber(followers[0]!.value) < metricNumber(followers[1]!.value);
+  const strongest = drops.sort((a, b) => b.drop_pct - a.drop_pct)[0];
+  return {
+    drop: drops.length > 0,
+    followers_decrease: followersDecrease,
+    metric: strongest?.metric ?? null,
+    drop_pct: strongest?.drop_pct ?? null,
+  };
+}
+
+function hasAnomaly(rows: MetricRows, pageId: string, to: Date, threshold: number): boolean {
+  const anomaly = detectPageAnomaly(rows, pageId, to, threshold);
+  return anomaly.drop || anomaly.followers_decrease;
 }
 
 function buildSeriesForPage(

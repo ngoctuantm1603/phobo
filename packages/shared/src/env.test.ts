@@ -32,6 +32,7 @@ describe('parseEnv', () => {
     expect(env.ALERT_JOB_FAILURES_PER_HOUR).toBe(10);
     expect(env.ALERT_OUTBOX_BACKLOG_COUNT).toBe(50);
     expect(env.ALERT_OUTBOX_BACKLOG_MIN).toBe(10);
+    expect(env.INSIGHTS_DROP_PCT).toBe(30);
   });
   it('parse ngưỡng auth cấu hình và chặn tắt MFA ngoài test', () => {
     const base = {
@@ -64,5 +65,14 @@ describe('parseEnv', () => {
       ALERT_OUTBOX_BACKLOG_COUNT: 60,
       ALERT_OUTBOX_BACKLOG_MIN: 15,
     });
+  });
+  it('validates the configurable insights drop threshold', () => {
+    const base = {
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      PHOBO_MASTER_KEYS: `k1:${key32}`,
+      SESSION_SECRET: 'x'.repeat(40),
+    };
+    expect(parseEnv(apiEnvSchema, { ...base, INSIGHTS_DROP_PCT: '45' }).INSIGHTS_DROP_PCT).toBe(45);
+    expect(() => parseEnv(apiEnvSchema, { ...base, INSIGHTS_DROP_PCT: '101' })).toThrow();
   });
 });

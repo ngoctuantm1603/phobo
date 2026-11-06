@@ -27,6 +27,7 @@ interface SavedNotification {
 }
 
 export interface FixtureState {
+  insightSnapshotIds?: string[];
   organizationId: string;
   ownerUserId: string;
   ownerMembershipId: string;
@@ -172,6 +173,37 @@ export async function setupDatabaseFixtures(): Promise<void> {
         }
       : null,
   };
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const snapshotRows = pages.flatMap((page, pageIndex) =>
+    Array.from({ length: 28 }, (_, offset) => ({
+      organizationId: organization.id,
+      facebookPageId: page.id,
+      metric: 'post_engagements' as const,
+      period: 'day' as const,
+      metricDate: new Date(today.getTime() - (27 - offset) * 86_400_000),
+      value: BigInt(offset < 14 ? 10 + pageIndex * 5 : 20 + pageIndex * 5),
+    })),
+  );
+  // Confined to two seeded pages and a rolling 28-day window; save row IDs for exact teardown.
+  const snapshots = [];
+  for (const row of snapshotRows) {
+    const existing = await db.pageMetricSnapshot.findUnique({
+      where: {
+        facebookPageId_metric_period_metricDate: {
+          facebookPageId: row.facebookPageId,
+          metric: row.metric,
+          period: row.period,
+          metricDate: row.metricDate,
+        },
+      },
+    });
+    if (!existing) {
+      const snapshot = await db.pageMetricSnapshot.create({ data: row });
+      snapshots.push(snapshot.id);
+    }
+  }
+  state.insightSnapshotIds = snapshots;
   await writeFile(DB_STATE_PATH, JSON.stringify(state, null, 2), 'utf8');
   await disconnectDatabase();
 }
@@ -195,6 +227,8 @@ export async function teardownDatabaseFixtures(): Promise<void> {
     if (!state) return;
 
     const db = await systemDb('web-e2e-restore');
+    if (state.insightSnapshotIds?.length)
+      await db.pageMetricSnapshot.deleteMany({ where: { id: { in: state.insightSnapshotIds } } });
     for (const page of state.pages) {
       await db.facebookPage.update({
         where: { id: page.id },

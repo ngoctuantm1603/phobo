@@ -41,7 +41,26 @@ interface InsightPageView {
   followers: number | null;
   series: Partial<Record<InsightMetric, InsightPoint[]>>;
   totals: Partial<Record<InsightMetric, number>>;
+  previous: {
+    totals: Partial<Record<InsightMetric, number>>;
+    series: Partial<Record<InsightMetric, InsightPoint[]>>;
+  } | null;
+  deltaPct: Partial<Record<InsightMetric, number | null>>;
+  sharpDrop: boolean;
 }
+
+interface SummaryRow {
+  id: string;
+  name: string;
+  pageCount: number;
+  total: number | null;
+  followers: number | null;
+  deltaPct: number | null;
+  topUp: Array<{ name: string; deltaPct: number | null }>;
+  topDown: Array<{ name: string; deltaPct: number | null }>;
+}
+
+type SummarySort = 'name' | 'pageCount' | 'total' | 'followers' | 'deltaPct';
 
 interface CompareRow {
   pageId: string;
@@ -69,6 +88,7 @@ interface TrendLine {
   label: string;
   points: InsightPoint[];
   color: string;
+  previous?: boolean;
 }
 
 const CHART_COLORS = ['#2563eb', '#dc2626', '#059669', '#7c3aed', '#d97706', '#0891b2', '#4f46e5', '#be123c'];
@@ -86,7 +106,15 @@ export default function InsightsScreen() {
   const [granularity, setGranularity] = useState<Granularity>('day');
   const [insightPages, setInsightPages] = useState<InsightPageView[]>([]);
   const [comparison, setComparison] = useState<CompareRow[]>([]);
+  const [comparePrevious, setComparePrevious] = useState(false);
+  const [summaryTab, setSummaryTab] = useState<'brand' | 'group'>('brand');
+  const [summaryRows, setSummaryRows] = useState<SummaryRow[]>([]);
+  const [summarySort, setSummarySort] = useState<{ key: SummarySort; direction: 'asc' | 'desc' }>({
+    key: 'total',
+    direction: 'desc',
+  });
   const [syncRuns, setSyncRuns] = useState<SyncRunView[]>([]);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [syncPageId, setSyncPageId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -111,7 +139,14 @@ export default function InsightsScreen() {
     void loadSyncRuns(syncPageId);
   }, [syncPageId]);
 
-  const trendLines = useMemo(() => makeTrendLines(insightPages, metrics), [insightPages, metrics]);
+  const trendLines = useMemo(
+    () => makeTrendLines(insightPages, metrics, comparePrevious),
+    [insightPages, metrics, comparePrevious],
+  );
+  const sortedSummary = useMemo(
+    () => sortSummaryRows(summaryRows, summarySort.key, summarySort.direction),
+    [summaryRows, summarySort],
+  );
   const sortedComparison = useMemo(
     () => sortComparisonRows(comparison, compareSort.key, compareSort.direction),
     [comparison, compareSort],
@@ -142,12 +177,22 @@ export default function InsightsScreen() {
     try {
       const pageQuery = dashboardQuery();
       const compareQuery = compareParams();
-      const [pagesResponse, compareResponse] = await Promise.all([
+      if (comparePrevious) pageQuery.set('compare', 'previous_period');
+      const summaryQuery = new URLSearchParams({
+        by: summaryTab,
+        from,
+        to,
+        metric: metrics[0] ?? 'followers_count',
+        compare: 'previous_period',
+      });
+      const [pagesResponse, compareResponse, summaryResponse] = await Promise.all([
         apiFetch('/api/v1/insights/pages?' + pageQuery.toString(), { credentials: 'include' }),
         apiFetch('/api/v1/insights/compare?' + compareQuery.toString(), { credentials: 'include' }),
+        apiFetch('/api/v1/insights/summary?' + summaryQuery.toString(), { credentials: 'include' }),
       ]);
       const pagesBody = await safeJson(pagesResponse);
       const compareBody = await safeJson(compareResponse);
+      const summaryBody = await safeJson(summaryResponse);
       if (!pagesResponse.ok) {
         setError(apiError(pagesBody, 'Không tải được insights.'));
         return;
@@ -158,6 +203,8 @@ export default function InsightsScreen() {
       }
       setInsightPages(normalizeInsightPages(pagesBody));
       setComparison(normalizeCompareRows(compareBody));
+      if (summaryResponse.ok) setSummaryRows(normalizeSummaryRows(summaryBody));
+      else setSummaryRows([]);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Không tải được insights.');
     } finally {
@@ -266,6 +313,32 @@ export default function InsightsScreen() {
     }
   }
 
+  async function retrySyncPage(run: SyncRunView) {
+    const csrf = readCookie('phobo_csrf');
+    if (!csrf) {
+      setSyncError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      return;
+    }
+    setSyncError(null);
+    try {
+      const response = await apiFetch('/api/v1/insights/sync', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+        body: JSON.stringify({ page_ids: [run.pageId], since: run.rangeStart, until: run.rangeEnd }),
+      });
+      const body = await safeJson(response);
+      if (!response.ok) {
+        setSyncError(apiError(body, 'Không thể đồng bộ lại Page.'));
+        return;
+      }
+      setNotice('Đã xếp hàng đồng bộ lại Page.');
+      await loadSyncRuns(run.pageId);
+    } catch (caught) {
+      setSyncError(caught instanceof Error ? caught.message : 'Không thể đồng bộ lại Page.');
+    }
+  }
+
   async function exportXlsx() {
     if (!validateRange()) return;
     setExporting(true);
@@ -304,18 +377,19 @@ export default function InsightsScreen() {
   }
 
   async function loadSyncRuns(pageId: string) {
+    setSyncError(null);
     try {
       const response = await apiFetch('/api/v1/insights/sync-runs?page_id=' + encodeURIComponent(pageId), {
         credentials: 'include',
       });
       const body = await safeJson(response);
       if (!response.ok) {
-        setError(apiError(body, 'Không tải được lịch sử sync.'));
+        setSyncError(apiError(body, 'Không tải được lịch sử sync.'));
         return;
       }
       setSyncRuns(normalizeSyncRuns(body));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Không tải được lịch sử sync.');
+      setSyncError(caught instanceof Error ? caught.message : 'Không tải được lịch sử sync.');
     }
   }
 
@@ -341,6 +415,58 @@ export default function InsightsScreen() {
       key,
       direction: current.key === key && current.direction === 'desc' ? 'asc' : 'desc',
     }));
+  }
+
+  function toggleSummarySort(key: SummarySort) {
+    setSummarySort((current) => ({
+      key,
+      direction: current.key === key && current.direction === 'desc' ? 'asc' : 'desc',
+    }));
+  }
+
+  async function loadSummary(by: 'brand' | 'group') {
+    setSummaryTab(by);
+    try {
+      const query = new URLSearchParams({
+        by,
+        from,
+        to,
+        metric: metrics[0] ?? 'followers_count',
+        compare: 'previous_period',
+      });
+      const response = await apiFetch('/api/v1/insights/summary?' + query.toString(), {
+        credentials: 'include',
+      });
+      const body = await safeJson(response);
+      if (!response.ok) throw new Error(apiError(body, 'Không tải được báo cáo tổng hợp.'));
+      setSummaryRows(normalizeSummaryRows(body));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Không tải được báo cáo tổng hợp.');
+    }
+  }
+
+  function exportSummaryCsv() {
+    const values = [
+      ['Tên', 'Số Page', 'Tổng metric', 'Followers', 'Δ %', 'Top tăng', 'Top giảm'],
+      ...sortedSummary.map((row) => [
+        row.name,
+        String(row.pageCount),
+        String(row.total ?? ''),
+        String(row.followers ?? ''),
+        String(row.deltaPct ?? ''),
+        row.topUp.map((item) => item.name).join('; '),
+        row.topDown.map((item) => item.name).join('; '),
+      ]),
+    ];
+    const csv = '\uFEFF' + values.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+    const href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.download = `insights-${summaryTab}-${from}-${to}.csv`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(href);
   }
 
   return (
@@ -486,6 +612,14 @@ export default function InsightsScreen() {
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={comparePrevious}
+                  onChange={(event) => setComparePrevious(event.target.checked)}
+                />
+                So sánh kỳ trước
+              </label>
               <button className="rounded border px-4 py-2 text-sm" disabled={busy} type="submit">
                 {busy ? 'Đang tải...' : 'Áp dụng bộ lọc'}
               </button>
@@ -556,12 +690,27 @@ export default function InsightsScreen() {
                   <tr className="border-b" key={page.pageId}>
                     <td className="p-2">
                       {page.name}
+                      {page.sharpDrop && (
+                        <span className="ml-2 rounded bg-red-100 px-2 py-0.5 text-xs text-red-700">
+                          Giảm mạnh
+                        </span>
+                      )}
                       <div className="font-mono text-[11px] text-slate-400">{page.pageId}</div>
                     </td>
                     <td className="p-2">{formatMetric(page.followers)}</td>
                     {metrics.map((metric) => (
                       <td className="p-2" key={metric}>
                         {formatMetric(page.totals[metric] ?? null)}
+                        {comparePrevious && (
+                          <div className="text-xs text-slate-500">
+                            Kỳ trước: {formatMetric(page.previous?.totals[metric] ?? null)}
+                          </div>
+                        )}
+                        {comparePrevious && (
+                          <div className={deltaColor(page.deltaPct[metric] ?? null)}>
+                            Δ {formatDelta(page.deltaPct[metric] ?? null)}
+                          </div>
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -570,6 +719,80 @@ export default function InsightsScreen() {
                   <tr>
                     <td className="p-3 text-slate-500" colSpan={metrics.length + 2}>
                       Chưa có dữ liệu trong khoảng đã chọn.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="mt-6 rounded-xl border bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex gap-2" role="tablist" aria-label="Báo cáo tổng hợp">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={summaryTab === 'brand'}
+                className={`rounded border px-3 py-2 text-sm ${summaryTab === 'brand' ? 'bg-slate-900 text-white' : ''}`}
+                onClick={() => void loadSummary('brand')}
+              >
+                Theo brand
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={summaryTab === 'group'}
+                className={`rounded border px-3 py-2 text-sm ${summaryTab === 'group' ? 'bg-slate-900 text-white' : ''}`}
+                onClick={() => void loadSummary('group')}
+              >
+                Theo nhóm
+              </button>
+            </div>
+            <button type="button" className="rounded border px-3 py-2 text-sm" onClick={exportSummaryCsv}>
+              Xuất CSV bảng tổng hợp
+            </button>
+          </div>
+          <div className="mt-3 overflow-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b text-left">
+                  {(
+                    [
+                      ['name', 'Tên'],
+                      ['pageCount', 'Số Page'],
+                      ['total', 'Tổng metric'],
+                      ['followers', 'Followers'],
+                      ['deltaPct', 'Δ %'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <th className="p-2" key={key}>
+                      <button type="button" className="underline" onClick={() => toggleSummarySort(key)}>
+                        {label}
+                        {summarySort.key === key ? (summarySort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
+                      </button>
+                    </th>
+                  ))}
+                  <th className="p-2">Top tăng</th>
+                  <th className="p-2">Top giảm</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedSummary.map((row) => (
+                  <tr className="border-b" key={row.id}>
+                    <td className="p-2">{row.name}</td>
+                    <td className="p-2">{row.pageCount}</td>
+                    <td className="p-2">{formatMetric(row.total)}</td>
+                    <td className="p-2">{formatMetric(row.followers)}</td>
+                    <td className={`p-2 ${deltaColor(row.deltaPct)}`}>{formatDelta(row.deltaPct)}</td>
+                    <td className="p-2">{row.topUp.map((item) => item.name).join(', ') || '—'}</td>
+                    <td className="p-2">{row.topDown.map((item) => item.name).join(', ') || '—'}</td>
+                  </tr>
+                ))}
+                {!sortedSummary.length && (
+                  <tr>
+                    <td colSpan={7} className="p-3 text-slate-500">
+                      Chưa có dữ liệu tổng hợp.
                     </td>
                   </tr>
                 )}
@@ -608,7 +831,7 @@ export default function InsightsScreen() {
                     <td className="p-2">{formatMetric(row.current)}</td>
                     <td className="p-2">{formatMetric(row.previous)}</td>
                     <td className="p-2">
-                      {row.changePercent === null ? '—' : `${row.changePercent.toFixed(1)}%`}
+                      <span className={deltaColor(row.changePercent)}>{formatDelta(row.changePercent)}</span>
                     </td>
                   </tr>
                 ))}
@@ -642,7 +865,21 @@ export default function InsightsScreen() {
                 </option>
               ))}
             </select>
+            {syncPageId && (
+              <button
+                type="button"
+                className="rounded border px-3 py-2 text-sm"
+                onClick={() => void loadSyncRuns(syncPageId)}
+              >
+                Làm mới lịch sử
+              </button>
+            )}
           </div>
+          {syncError && (
+            <p role="alert" className="mt-2 text-sm text-red-700">
+              {syncError}
+            </p>
+          )}
           <div className="mt-3 overflow-auto">
             <table className="min-w-full text-sm">
               <thead>
@@ -661,8 +898,19 @@ export default function InsightsScreen() {
                     <td className="p-2 whitespace-nowrap">
                       {run.rangeStart} → {run.rangeEnd}
                     </td>
-                    <td className="p-2">{run.status}</td>
-                    <td className="p-2 max-w-md break-words text-red-700">{run.error ?? '—'}</td>
+                    <td className="p-2">{syncStatusLabel(run.status)}</td>
+                    <td className="p-2 max-w-md break-words text-red-700">
+                      {localizeSyncError(run.error)}
+                      {run.status === 'failed' && (
+                        <button
+                          className="ml-2 underline"
+                          type="button"
+                          onClick={() => void retrySyncPage(run)}
+                        >
+                          Đồng bộ lại
+                        </button>
+                      )}
+                    </td>
                     <td className="p-2 whitespace-nowrap">
                       {run.finishedAt ? formatDateTime(run.finishedAt) : '—'}
                     </td>
@@ -734,6 +982,7 @@ function TrendChart({ lines }: { lines: TrendLine[] }) {
             fill="none"
             stroke={line.color}
             strokeWidth="2"
+            strokeDasharray={line.previous ? '6 5' : undefined}
             points={line.points.map((point) => `${x(point.date)},${y(point.value)}`).join(' ')}
           />
         ))}
@@ -756,7 +1005,11 @@ function TrendChart({ lines }: { lines: TrendLine[] }) {
   );
 }
 
-function makeTrendLines(pages: InsightPageView[], metrics: InsightMetric[]): TrendLine[] {
+function makeTrendLines(
+  pages: InsightPageView[],
+  metrics: InsightMetric[],
+  comparePrevious = false,
+): TrendLine[] {
   const lines: TrendLine[] = [];
   for (const page of pages) {
     for (const metric of metrics) {
@@ -769,6 +1022,19 @@ function makeTrendLines(pages: InsightPageView[], metrics: InsightMetric[]): Tre
         points: [...points].sort((a, b) => a.date.localeCompare(b.date)),
         color: CHART_COLORS[index % CHART_COLORS.length]!,
       });
+      if (comparePrevious && page.previous?.series[metric]?.length) {
+        const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
+        const previous = page.previous.series[metric]!;
+        lines.push({
+          key: `${page.pageId}:${metric}:previous`,
+          label: `${page.name} · ${metric} (kỳ trước)`,
+          points: [...previous]
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .map((point, offset) => ({ date: sorted[offset]?.date ?? point.date, value: point.value })),
+          color: CHART_COLORS[index % CHART_COLORS.length]!,
+          previous: true,
+        });
+      }
     }
   }
   return lines;
@@ -821,23 +1087,11 @@ function normalizeInsightPages(raw: unknown): InsightPageView[] {
     const item = asRecord(row);
     const pageId = asString(item.pageId) ?? asString(item.page_id) ?? asString(item.id);
     if (!pageId) return [];
-    const rawSeries = asRecord(item.series);
-    const series: Partial<Record<InsightMetric, InsightPoint[]>> = {};
-    for (const { value: metric } of METRICS) {
-      const points = Array.isArray(rawSeries[metric]) ? (rawSeries[metric] as unknown[]) : [];
-      series[metric] = points.flatMap((point) => {
-        const value = asRecord(point);
-        const date = asString(value.date) ?? asString(value.metric_date);
-        const numeric = asNumber(value.value);
-        return date && numeric !== null ? [{ date, value: numeric }] : [];
-      });
-    }
-    const rawTotals = asRecord(item.totals);
-    const totals: Partial<Record<InsightMetric, number>> = {};
-    for (const { value: metric } of METRICS) {
-      const total = asNumber(rawTotals[metric]);
-      if (total !== null) totals[metric] = total;
-    }
+    const series = normalizeMetricSeries(item.series);
+    const totals = normalizeMetricTotals(item.totals);
+    const previous = item.previous && typeof item.previous === 'object' ? asRecord(item.previous) : null;
+    const delta = asRecord(item.delta_pct);
+    const anomaly = asRecord(item.anomaly);
     return [
       {
         pageId,
@@ -845,9 +1099,132 @@ function normalizeInsightPages(raw: unknown): InsightPageView[] {
         followers: asNumber(item.followers),
         series,
         totals,
+        previous: previous
+          ? { totals: normalizeMetricTotals(previous.totals), series: normalizeMetricSeries(previous.series) }
+          : null,
+        deltaPct: Object.fromEntries(METRICS.map(({ value }) => [value, asNumber(delta[value])])) as Partial<
+          Record<InsightMetric, number | null>
+        >,
+        sharpDrop:
+          item.needs_attention === true || anomaly.drop === true || anomaly.followers_decrease === true,
       },
     ];
   });
+}
+
+function normalizeMetricTotals(raw: unknown): Partial<Record<InsightMetric, number>> {
+  const source = asRecord(raw);
+  const totals: Partial<Record<InsightMetric, number>> = {};
+  for (const { value } of METRICS) {
+    const numeric = asNumber(source[value]);
+    if (numeric !== null) totals[value] = numeric;
+  }
+  return totals;
+}
+
+function normalizeMetricSeries(raw: unknown): Partial<Record<InsightMetric, InsightPoint[]>> {
+  const source = asRecord(raw);
+  const series: Partial<Record<InsightMetric, InsightPoint[]>> = {};
+  for (const { value } of METRICS) {
+    series[value] = (Array.isArray(source[value]) ? (source[value] as unknown[]) : []).flatMap((rawPoint) => {
+      const point = asRecord(rawPoint);
+      const date = asString(point.date) ?? asString(point.metric_date);
+      const numeric = asNumber(point.value);
+      return date && numeric !== null ? [{ date, value: numeric }] : [];
+    });
+  }
+  return series;
+}
+
+export function normalizeSummaryRows(raw: unknown): SummaryRow[] {
+  return extractArray(raw, ['data', 'rows']).flatMap((value) => {
+    const row = asRecord(value);
+    const id = asString(row.id);
+    if (!id) return [];
+    const top = (key: string) =>
+      (Array.isArray(row[key]) ? (row[key] as unknown[]) : [])
+        .map((item) => asRecord(item))
+        .map((item) => ({
+          name: asString(item.name) ?? asString(item.page_id) ?? 'Page',
+          deltaPct: asNumber(item.delta_pct),
+        }));
+    return [
+      {
+        id,
+        name: asString(row.name) ?? id,
+        pageCount: asNumber(row.page_count) ?? 0,
+        total: asNumber(row.total),
+        followers: asNumber(row.followers),
+        deltaPct: asNumber(row.delta_pct),
+        topUp: top('top_up'),
+        topDown: top('top_down'),
+      },
+    ];
+  });
+}
+
+export function sortSummaryRows(
+  rows: SummaryRow[],
+  key: SummarySort,
+  direction: 'asc' | 'desc',
+): SummaryRow[] {
+  const factor = direction === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (key === 'name') return a.name.localeCompare(b.name, 'vi') * factor;
+    const left = a[key];
+    const right = b[key];
+    if (left === null) return right === null ? a.name.localeCompare(b.name, 'vi') : 1;
+    if (right === null) return -1;
+    return (left - right) * factor || a.name.localeCompare(b.name, 'vi');
+  });
+}
+
+export function escapeCsvCell(value: string): string {
+  const safe = /^[=+\-@]/u.test(value.trimStart()) ? `'${value}` : value;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+export function formatDelta(value: number | null): string {
+  if (value === null) return '—';
+  return `${value > 0 ? '↑ +' : value < 0 ? '↓ ' : ''}${value.toFixed(1)}%`;
+}
+
+function deltaColor(value: number | null): string {
+  return value === null
+    ? 'text-slate-500'
+    : value < 0
+      ? 'text-red-700'
+      : value > 0
+        ? 'text-green-700'
+        : 'text-slate-600';
+}
+
+export function localizeSyncError(value: string | null): string {
+  if (!value) return '—';
+  const code = value.toUpperCase();
+  if (code.includes('TOKEN') || code.includes('OAUTH') || code.includes('190'))
+    return 'Token Meta đã hết hạn hoặc bị thu hồi. Hãy kết nối lại Page.';
+  if (code.includes('PERMISSION') || code.includes('200'))
+    return 'Meta từ chối quyền truy cập Insights của Page.';
+  if (code.includes('RATE') || code.includes('429') || code.includes('LIMIT'))
+    return 'Meta giới hạn tần suất yêu cầu. Vui lòng thử lại sau.';
+  if (code.includes('TIMEOUT') || code.includes('NETWORK'))
+    return 'Mất kết nối hoặc quá thời gian chờ Meta. Vui lòng thử lại.';
+  return value;
+}
+
+function syncStatusLabel(value: string): string {
+  return (
+    (
+      {
+        pending: 'Đang chờ',
+        running: 'Đang đồng bộ',
+        completed: 'Thành công',
+        success: 'Thành công',
+        failed: 'Thất bại',
+      } as Record<string, string>
+    )[value] ?? value
+  );
 }
 
 function normalizeCompareRows(raw: unknown): CompareRow[] {

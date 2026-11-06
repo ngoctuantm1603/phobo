@@ -2,7 +2,9 @@ import { expect, type Page } from '@playwright/test';
 import { generateTotpCode } from '@phobo/shared';
 
 export async function login(page: Page, email: string, password: string): Promise<void> {
-  await page.goto('/login');
+  // The auth guard may still be finishing its redirect with returnTo attached.
+  // Reusing that login page avoids racing a second navigation against it.
+  if (new URL(page.url()).pathname !== '/login') await page.goto('/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Mật khẩu').fill(password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();

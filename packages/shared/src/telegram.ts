@@ -14,6 +14,7 @@
   'outbox.backlog_cleared',
   'media.disk_recovered',
   'digest.daily',
+  'digest.weekly',
 ] as const;
 
 export type NotificationEventType = (typeof NOTIFICATION_EVENTS)[number];
@@ -193,6 +194,20 @@ export function renderNotificationText(
         '• Kết nối cần đăng nhập lại: <b>' + metric(payload.connections_needs_reconnect) + '</b>',
         '• Job lỗi: <b>' + metric(payload.jobs_failed) + '</b>',
       ].join('\n');
+    case 'digest.weekly':
+      return [
+        '📈 <b>Báo cáo tuần ' + escapeTelegramHtml(textMetric(payload.iso_week, 'gần nhất')) + '</b>',
+        '• Tổng followers: <b>' +
+          metric(payload.total_followers) +
+          '</b> (' +
+          percentMetric(payload.followers_delta_pct) +
+          ')',
+        '• Bài đăng thành công: <b>' + metric(payload.publications_published) + '</b>',
+        '• Bài đăng thất bại: <b>' + metric(payload.publications_failed) + '</b>',
+        '• Page cần kết nối lại: <b>' + metric(payload.pages_needs_reconnect) + '</b>',
+        ...renderWeeklyRanking('⬆️ Tăng nhiều nhất', payload.top_up),
+        ...renderWeeklyRanking('⬇️ Giảm nhiều nhất', payload.top_down),
+      ].join('\n');
     default:
       return 'ℹ️ <b>' + escapeTelegramHtml(type) + '</b>\nID: <code>' + safeId + '</code>';
   }
@@ -232,6 +247,23 @@ function metric(value: unknown): string {
 
 function textMetric(value: unknown, fallback: string): string {
   return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+function percentMetric(value: unknown): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const rounded = Math.round(value * 10) / 10;
+  return (rounded > 0 ? '+' : '') + rounded.toFixed(1) + '%';
+}
+
+function renderWeeklyRanking(title: string, value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0) return [title + ': <i>không có</i>'];
+  const items = value.slice(0, 3).flatMap((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+    const row = item as Record<string, unknown>;
+    const name = textMetric(row.name, textMetric(row.page_id, 'Page'));
+    return ['  • ' + escapeTelegramHtml(name) + ': <b>' + percentMetric(row.delta_pct) + '</b>'];
+  });
+  return items.length ? [title + ':', ...items] : [title + ': <i>không có</i>'];
 }
 
 export function notificationRetryDelayMs(attempt: number): number | null {

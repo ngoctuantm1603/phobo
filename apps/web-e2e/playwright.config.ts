@@ -26,6 +26,14 @@ export default defineConfig({
   webServer: [
     {
       command: 'pnpm --dir ../.. --filter @phobo/api start',
+      env: {
+        NODE_OPTIONS: [
+          process.env.NODE_OPTIONS,
+          `--import=${new URL('./scripts/telegram-stub.mjs', import.meta.url).href}`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      },
       port: 3000,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
@@ -67,6 +75,12 @@ export default defineConfig({
       name: 'org-pages',
       dependencies: ['publications'],
       testMatch: /org-pages\.spec\.ts/,
+      use: { storageState: OWNER_STORAGE_STATE },
+    },
+    {
+      name: 'insights',
+      dependencies: ['ops'],
+      testMatch: /insights\.spec\.ts/,
       use: { storageState: OWNER_STORAGE_STATE },
     },
     {

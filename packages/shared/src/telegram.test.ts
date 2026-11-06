@@ -145,5 +145,22 @@ describe('telegram', () => {
     expect(daily).toContain('&lt;2026-11-06&gt;');
     expect(daily).toContain('Đăng thành công: <b>2</b>');
     expect(daily.split('\n').length).toBeLessThanOrEqual(15);
+
+    const weekly = renderNotificationText('digest.weekly', 'x', {
+      iso_week: '2026-W44',
+      total_followers: 12345,
+      followers_delta_pct: 4.25,
+      publications_published: 8,
+      publications_failed: 2,
+      pages_needs_reconnect: 1,
+      top_up: [{ page_id: 'page-1', name: '<Page A>', delta_pct: 12.34 }],
+      top_down: [{ page_id: 'page-2', name: 'Page B', delta_pct: -5.6 }],
+      bot_token: '123:SHOULD_NEVER_RENDER',
+    });
+    expect(weekly).toContain('Báo cáo tuần 2026-W44');
+    expect(weekly).toContain('Tổng followers: <b>12345</b> (+4.3%)');
+    expect(weekly).toContain('&lt;Page A&gt;');
+    expect(weekly).toContain('Page B: <b>-5.6%</b>');
+    expect(weekly).not.toContain('SHOULD_NEVER_RENDER');
   });
 });
