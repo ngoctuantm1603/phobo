@@ -55,11 +55,18 @@ export function AuthMfaChallengeScreen() {
   }
 
   return (
-    <AuthPageShell title="Xác thực hai bước" subtitle="Nhập mã 6 số từ ứng dụng xác thực để hoàn tất đăng nhập.">
+    <AuthPageShell
+      title="Xác thực hai bước"
+      subtitle="Nhập mã 6 số từ ứng dụng xác thực để hoàn tất đăng nhập."
+    >
       <form className="mt-6 space-y-4" onSubmit={submit}>
         <CodeField value={code} onChange={setCode} autoFocus />
         {message && <p className="text-sm text-red-600">{message}</p>}
-        <button className="w-full rounded border px-4 py-2 font-medium" type="submit" disabled={busy || code.length < 6}>
+        <button
+          className="w-full rounded border px-4 py-2 font-medium"
+          type="submit"
+          disabled={busy || code.length < 6}
+        >
           {busy ? 'Đang xác thực…' : 'Xác nhận'}
         </button>
       </form>
@@ -147,7 +154,10 @@ export function AuthMfaSetupScreen() {
   }
 
   return (
-    <AuthPageShell title="Thiết lập MFA" subtitle="Dùng ứng dụng xác thực hỗ trợ TOTP như Google Authenticator, 1Password hoặc Authy.">
+    <AuthPageShell
+      title="Thiết lập MFA"
+      subtitle="Dùng ứng dụng xác thực hỗ trợ TOTP như Google Authenticator, 1Password hoặc Authy."
+    >
       {me?.mfa_required && (
         <div className="mt-5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           Tài khoản Owner/Admin bắt buộc bật MFA.
@@ -155,21 +165,36 @@ export function AuthMfaSetupScreen() {
       )}
 
       {!setup ? (
-        <button className="mt-6 w-full rounded border px-4 py-2 font-medium" type="button" disabled={busy} onClick={() => void startSetup()}>
+        <button
+          className="mt-6 w-full rounded border px-4 py-2 font-medium"
+          type="button"
+          disabled={busy}
+          onClick={() => void startSetup()}
+        >
           {busy ? 'Đang tạo…' : 'Tạo mã thiết lập'}
         </button>
       ) : (
         <>
           <div className="mt-6 flex justify-center rounded-lg border bg-white p-4">
-            {qrDataUrl ? <img src={qrDataUrl} width={256} height={256} alt="Mã QR thiết lập MFA" /> : <span>Đang tạo QR…</span>}
+            {qrDataUrl ? (
+              <img src={qrDataUrl} width={256} height={256} alt="Mã QR thiết lập MFA" />
+            ) : (
+              <span>Đang tạo QR…</span>
+            )}
           </div>
           <div className="mt-4 rounded-lg bg-slate-100 p-3">
             <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Mã nhập tay</div>
-            <code className="mt-1 block break-all text-sm font-semibold tracking-wide">{setup.secret_base32}</code>
+            <code className="mt-1 block break-all text-sm font-semibold tracking-wide">
+              {setup.secret_base32}
+            </code>
           </div>
           <form className="mt-5 space-y-4" onSubmit={verify}>
             <CodeField value={code} onChange={setCode} />
-            <button className="w-full rounded border px-4 py-2 font-medium" type="submit" disabled={busy || code.length < 6}>
+            <button
+              className="w-full rounded border px-4 py-2 font-medium"
+              type="submit"
+              disabled={busy || code.length < 6}
+            >
               {busy ? 'Đang xác nhận…' : 'Bật MFA'}
             </button>
           </form>
@@ -193,7 +218,9 @@ export function AuthSessionsScreen() {
     setMessage(null);
     const response = await fetch('/api/v1/auth/sessions', { credentials: 'include' });
     if (!response.ok) {
-      setMessage(response.status === 401 ? 'Cần đăng nhập để xem các phiên.' : 'Không tải được danh sách phiên.');
+      setMessage(
+        response.status === 401 ? 'Cần đăng nhập để xem các phiên.' : 'Không tải được danh sách phiên.',
+      );
       return;
     }
     setRows((await response.json()) as SessionRow[]);
@@ -225,9 +252,13 @@ export function AuthSessionsScreen() {
         <div className="flex items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold">Phiên đăng nhập</h1>
-            <p className="mt-1 text-slate-600">Kiểm tra phiên nào đã hoàn tất xác thực MFA và thu hồi phiên khi cần.</p>
+            <p className="mt-1 text-slate-600">
+              Kiểm tra phiên nào đã hoàn tất xác thực MFA và thu hồi phiên khi cần.
+            </p>
           </div>
-          <a className="text-sm underline" href="/">Về trang chính</a>
+          <a className="text-sm underline" href="/">
+            Về trang chính
+          </a>
         </div>
         {message && <p className="mt-4 text-sm text-red-600">{message}</p>}
         <div className="mt-6 overflow-auto rounded-lg border bg-white">
@@ -249,7 +280,9 @@ export function AuthSessionsScreen() {
                   <td className="p-3 font-mono text-xs">{row.ip ?? '—'}</td>
                   <td className="p-3">
                     {row.mfaVerifiedAt ? (
-                      <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-800">MFA</span>
+                      <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-800">
+                        MFA
+                      </span>
                     ) : (
                       <span className="text-xs text-slate-500">Mật khẩu</span>
                     )}
@@ -257,14 +290,23 @@ export function AuthSessionsScreen() {
                   <td className="p-3 whitespace-nowrap">{formatDate(row.lastSeenAt)}</td>
                   <td className="p-3 whitespace-nowrap">{formatDate(row.expiresAt)}</td>
                   <td className="p-3 text-right">
-                    <button className="rounded border px-3 py-1 text-xs" type="button" disabled={busyId === row.id} onClick={() => void revoke(row.id)}>
+                    <button
+                      className="rounded border px-3 py-1 text-xs"
+                      type="button"
+                      disabled={busyId === row.id}
+                      onClick={() => void revoke(row.id)}
+                    >
                       {busyId === row.id ? 'Đang thu hồi…' : 'Thu hồi'}
                     </button>
                   </td>
                 </tr>
               ))}
               {!rows.length && !message && (
-                <tr><td className="p-4 text-slate-500" colSpan={6}>Không có phiên đang hoạt động.</td></tr>
+                <tr>
+                  <td className="p-4 text-slate-500" colSpan={6}>
+                    Không có phiên đang hoạt động.
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
@@ -274,7 +316,15 @@ export function AuthSessionsScreen() {
   );
 }
 
-function AuthPageShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+function AuthPageShell({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+}) {
   return (
     <main className="min-h-screen bg-slate-50 p-6 text-slate-900">
       <div className="mx-auto mt-12 max-w-md rounded-xl border bg-white p-6 shadow-sm">
@@ -286,7 +336,15 @@ function AuthPageShell({ title, subtitle, children }: { title: string; subtitle:
   );
 }
 
-function CodeField({ value, onChange, autoFocus = false }: { value: string; onChange: (value: string) => void; autoFocus?: boolean }) {
+function CodeField({
+  value,
+  onChange,
+  autoFocus = false,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+}) {
   return (
     <label className="block text-sm font-medium">
       Mã xác thực
