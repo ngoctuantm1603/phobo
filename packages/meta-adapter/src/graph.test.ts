@@ -234,6 +234,42 @@ describe('GraphMetaAdapter', () => {
     expect((mock.calls[4]!.init?.body as FormData).get('description')).toBe('My caption');
   });
 
+  it('caps pathological feed-video transfer loops even when Meta advances one byte at a time', async () => {
+    const mock = queuedFetch(
+      response({
+        upload_session_id: 'session-loop',
+        video_id: 'video-loop',
+        start_offset: '0',
+        end_offset: '1',
+      }),
+      response({ start_offset: '1', end_offset: '2' }),
+      response({ start_offset: '2', end_offset: '3' }),
+      response({ start_offset: '3', end_offset: '4' }),
+      response({ start_offset: '4', end_offset: '5' }),
+    );
+    const adapter = new GraphMetaAdapter(config, {
+      fetch: mock.fetch,
+      openMedia: async () => ({
+        size: 10,
+        contentType: 'video/mp4',
+        filename: 'loop.mp4',
+        stream: () => {
+          throw Error('unused');
+        },
+        slice: async (start, end) => Buffer.alloc(end - start),
+      }),
+    });
+
+    await expect(
+      adapter.publish('token', 'page', {
+        type: 'video',
+        message: 'loop guard',
+        media: { storageKey: 'key', sha256: 'sha' },
+      }),
+    ).rejects.toMatchObject({ kind: 'FATAL', message: 'Meta upload không tiến triển' });
+    expect(mock.calls).toHaveLength(5);
+  });
+
   it.each([
     { failAt: 1, kind: 'NOT_SENT' },
     { failAt: 2, kind: 'SENT_UNKNOWN' },
@@ -413,12 +449,17 @@ describe('GraphMetaAdapter', () => {
 
   it('getPostPermalink maps processing/error status and preserves permission classification', async () => {
     const mock = queuedFetch(
+      response({ permalink_url: '/page/videos/video-1/', status: { video_status: 'READY' } }),
       response({ status: { video_status: 'PROCESSING' } }),
       response({ status: { video_status: 'error' } }),
       response({ error: { code: 190, error_subcode: 463 } }, 400),
     );
     const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
 
+    await expect(adapter.getPostPermalink('token', 'video-1')).resolves.toEqual({
+      permalink: 'https://www.facebook.com/page/videos/video-1/',
+      videoStatus: 'ready',
+    });
     await expect(adapter.getPostPermalink('token', 'video-1')).resolves.toEqual({
       permalink: null,
       videoStatus: 'processing',
