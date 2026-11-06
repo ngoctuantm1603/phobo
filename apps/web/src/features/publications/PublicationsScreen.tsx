@@ -4,7 +4,7 @@ import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import { useAuth } from '../../lib/auth';
 import { PublicationWeekView, mondayOf, weekDays, publicationStatusLabel } from './PublicationWeekView';
 import { ConfirmDialog } from '../../components/ui';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { browserTimezone, formatDate, formatDateTime } from '../../lib/format';
 import type { PageRow } from '../pages/PagesScreen';
 import type { ContentListRow } from '../content/ContentScreens';
 import type { MediaRow } from '../media/MediaScreen';
@@ -57,6 +57,7 @@ const publicationStatuses = [
 ] as const;
 
 const needsAttentionFilter = 'needs_review,failed_retryable';
+const needsAttentionLimit = 50;
 
 export function PublicationsScreen() {
   const { can } = useAuth();
@@ -73,7 +74,8 @@ export function PublicationsScreen() {
   const [contentItemId, setContentItemId] = useState('');
   const [newPageId, setNewPageId] = useState('');
   const [scheduledAt, setScheduledAt] = useState('');
-  const [timezone, setTimezone] = useState('');
+  const [timezone, setTimezone] = useState(() => browserTimezone());
+  const [usesBrowserTimezone, setUsesBrowserTimezone] = useState(true);
   const [newScheduleAt, setNewScheduleAt] = useState('');
   const [view, setView] = useState<'week' | 'table'>('week');
   const [weekAnchor, setWeekAnchor] = useState(() => mondayOf(new Date()));
@@ -120,7 +122,10 @@ export function PublicationsScreen() {
     if (mediaResponse.ok) setMedia(((await mediaResponse.json()) as { data?: MediaRow[] }).data ?? []);
     if (organizationResponse.ok) {
       const organization = (await organizationResponse.json()) as { timezone?: string };
-      if (organization.timezone) setTimezone(organization.timezone);
+      if (organization.timezone) {
+        setTimezone(organization.timezone);
+        setUsesBrowserTimezone(false);
+      }
     }
   }
 
@@ -145,6 +150,7 @@ export function PublicationsScreen() {
       requestedStatuses.map(async (statusValue) => {
         const query = new URLSearchParams(baseQuery);
         if (statusValue) query.set('status', statusValue);
+        if (requestedStatuses.length > 1) query.set('limit', String(needsAttentionLimit));
         if (nextCursor && requestedStatuses.length === 1) query.set('cursor', nextCursor);
         const response = await apiFetch('/api/v1/publications?' + query.toString(), {
           credentials: 'include',
@@ -339,11 +345,20 @@ export function PublicationsScreen() {
             <label className="text-sm">
               Timezone
               <input
+                aria-label="Timezone"
                 className="mt-1 w-full rounded border p-2"
                 value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
+                onChange={(e) => {
+                  setTimezone(e.target.value);
+                  setUsesBrowserTimezone(false);
+                }}
                 required
               />
+              {usesBrowserTimezone && (
+                <span className="mt-1 block text-xs text-slate-500">
+                  Lấy theo múi giờ trình duyệt: {timezone}.
+                </span>
+              )}
             </label>
             <button
               className="rounded border px-4 py-2 md:col-span-2"
@@ -406,6 +421,11 @@ export function PublicationsScreen() {
               Lọc
             </button>
           </form>
+          {status === needsAttentionFilter && (
+            <p className="mt-2 text-xs text-slate-500">
+              Cần xử lý: đang hiển thị tối đa {needsAttentionLimit} publication mỗi trạng thái.
+            </p>
+          )}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div role="group" aria-label="Chế độ xem" className="flex gap-2">
               <button

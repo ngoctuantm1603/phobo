@@ -1,6 +1,6 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useBlocker, useNavigate } from 'react-router-dom';
+import { Link, useBlocker, useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 import { validateContentPayload } from '@phobo/shared/content';
@@ -206,9 +206,9 @@ export function ContentCreateScreen() {
             <h1 className="text-2xl font-semibold">Tạo nội dung</h1>
             <p className="mt-1 text-sm text-slate-600">Tạo bản nháp mới rồi chuyển sang quy trình duyệt.</p>
           </div>
-          <a className="text-sm underline" href="/content">
+          <Link className="text-sm underline" to="/content">
             ← Danh sách nội dung
-          </a>
+          </Link>
         </div>
         {error && (
           <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
@@ -338,16 +338,16 @@ export function ContentListScreen() {
           </div>
           <div className="flex flex-wrap gap-3 text-sm">
             {can('content.create') && (
-              <a className="rounded bg-slate-900 px-4 py-2 font-medium text-white" href="/content/new">
+              <Link className="rounded bg-slate-900 px-4 py-2 font-medium text-white" to="/content/new">
                 Tạo nội dung
-              </a>
+              </Link>
             )}
-            <a className="underline" href="/media">
+            <Link className="underline" to="/media">
               Kho media
-            </a>
-            <a className="underline" href="/">
+            </Link>
+            <Link className="underline" to="/">
               Về trang chính
-            </a>
+            </Link>
           </div>
         </div>
 
@@ -593,9 +593,9 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
               {item.contentType} · {item.status} · current v{item.currentVersion?.versionNo ?? '-'}
             </p>
           </div>
-          <a className="text-sm underline" href="/content">
+          <Link className="text-sm underline" to="/content">
             Về danh sách
-          </a>
+          </Link>
         </div>
         {error && (
           <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>

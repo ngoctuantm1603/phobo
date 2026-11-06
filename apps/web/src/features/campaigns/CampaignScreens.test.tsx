@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '../../lib/api';
+import { browserTimezone } from '../../lib/format';
 import {
   CampaignCreateScreen,
   CampaignPreviewTable,
@@ -149,6 +150,26 @@ describe('WEB-02 campaign wizard', () => {
     await waitFor(() =>
       expect((screen.getByLabelText('Timezone') as HTMLInputElement).value).toBe('Asia/Tokyo'),
     );
+  });
+
+  it('fallback timezone trình duyệt khi organization không trả timezone', async () => {
+    mockedApiFetch.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/org/brands') return json({ data: [] });
+      if (url === '/api/v1/org') return new Response('{}', { status: 500 });
+      throw new Error(`Unexpected API call: ${url}`);
+    });
+
+    render(
+      <MemoryRouter>
+        <CampaignCreateScreen />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect((screen.getByLabelText('Timezone') as HTMLInputElement).value).toBe(browserTimezone()),
+    );
+    expect(screen.getByText(/Lấy theo múi giờ trình duyệt:/)).toBeTruthy();
   });
 
   it('không tự chèn timezone cứng khi form thiếu timezone', () => {

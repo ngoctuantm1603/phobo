@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatDate, formatDateTime } from './format';
 
-const featureSources = import.meta.glob('../features/**/*.tsx', {
+const featureSources = import.meta.glob(['../features/**/*.{ts,tsx}', '!../features/**/*.test.{ts,tsx}'], {
   eager: true,
   query: '?raw',
   import: 'default',

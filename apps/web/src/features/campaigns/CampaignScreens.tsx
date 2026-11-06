@@ -6,7 +6,7 @@ import { toLocalDatetime } from '../publications/PublicationsScreen';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import type { PageRow, PageGroupRow, PageTagRow } from '../pages/PagesScreen';
 import { ConfirmDialog } from '../../components/ui';
-import { formatDateTime } from '../../lib/format';
+import { browserTimezone, formatDateTime } from '../../lib/format';
 
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled';
 
@@ -100,7 +100,8 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
   const [brands, setBrands] = useState<Array<{ id: string; name: string }>>([]);
   const [name, setName] = useState('');
   const [brandId, setBrandId] = useState('');
-  const [timezone, setTimezone] = useState('');
+  const [timezone, setTimezone] = useState(() => browserTimezone());
+  const [usesBrowserTimezone, setUsesBrowserTimezone] = useState(true);
   const [mode, setMode] = useState<CampaignScheduleMode>('fixed_slots');
   const [slots, setSlots] = useState('09:00,14:00');
   const [intervalMinutes, setIntervalMinutes] = useState('120');
@@ -127,7 +128,10 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
     }
     if (organizationResponse.ok) {
       const organization = (await organizationResponse.json()) as { timezone?: string };
-      if (organization.timezone) setTimezone(organization.timezone);
+      if (organization.timezone) {
+        setTimezone(organization.timezone);
+        setUsesBrowserTimezone(false);
+      }
     }
   }
 
@@ -264,11 +268,20 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
                 <label className="text-sm">
                   Timezone
                   <input
+                    aria-label="Timezone"
                     className="mt-1 w-full rounded border p-2"
                     value={timezone}
-                    onChange={(event) => setTimezone(event.target.value)}
+                    onChange={(event) => {
+                      setTimezone(event.target.value);
+                      setUsesBrowserTimezone(false);
+                    }}
                     required
                   />
+                  {usesBrowserTimezone && (
+                    <span className="mt-1 block text-xs text-slate-500">
+                      Lấy theo múi giờ trình duyệt: {timezone}.
+                    </span>
+                  )}
                 </label>
               </div>
               <div className="grid gap-3 md:grid-cols-4">
