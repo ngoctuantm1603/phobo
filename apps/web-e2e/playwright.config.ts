@@ -37,7 +37,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: 'pnpm --dir ../.. --filter @phobo/web preview -- --host 127.0.0.1 --port 5173',
+      command: 'pnpm --dir ../.. --filter @phobo/web exec vite --host 127.0.0.1 --port 5173',
       url: baseURL,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

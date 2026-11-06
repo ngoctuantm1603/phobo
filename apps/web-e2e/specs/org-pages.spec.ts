@@ -9,7 +9,7 @@ test('brand, viewer invitation and page grant management', async ({ page }) => {
     await page.getByLabel('Tên Brand').fill(BRAND_NAME);
     await page.getByLabel('Slug Brand').fill(BRAND_SLUG);
     await page.getByRole('button', { name: 'Tạo Brand' }).click();
-    await expect(page.getByRole('cell', { name: BRAND_NAME })).toBeVisible();
+    await expect(page.getByRole('cell', { name: BRAND_NAME, exact: true })).toBeVisible();
   });
 
   await test.step('invite a viewer member', async () => {

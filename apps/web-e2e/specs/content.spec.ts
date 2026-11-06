@@ -5,7 +5,7 @@ test('upload image, create photo content, submit and approve', async ({ page }) 
   let createSection = page.locator('section').first();
   await test.step('open content creator and upload a 64x64 image through media picker', async () => {
     await page.goto('/content');
-    await expect(page.getByRole('heading', { name: 'Nội dung' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nội dung', exact: true })).toBeVisible();
     createSection = page
       .locator('section')
       .filter({ has: page.getByRole('heading', { name: 'Tạo nội dung' }) });
@@ -23,9 +23,7 @@ test('upload image, create photo content, submit and approve', async ({ page }) 
 
   await test.step('create photo content with seed comment', async () => {
     await createSection.getByRole('button', { name: 'Tạo nội dung' }).click();
-    const contentLink = page.getByRole('link', { name: CONTENT_TITLE });
-    await expect(contentLink).toBeVisible();
-    await contentLink.click();
+    await expect(page).toHaveURL(/\/content\/[0-9a-f-]+$/);
     await expect(page.getByRole('heading', { name: CONTENT_TITLE })).toBeVisible();
   });
 

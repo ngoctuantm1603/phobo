@@ -7,14 +7,16 @@ test('weekly calendar, detail cancel, standalone scheduling and table filters', 
     await page.goto('/publications');
     await expect(page.getByRole('heading', { name: 'Lịch đăng bài' })).toBeVisible();
     const week = page.getByLabel('Lịch đăng theo tuần');
-    for (const pageName of SEED_PAGE_NAMES) await expect(week.getByText(`Page: ${pageName}`)).toBeVisible();
+    for (const pageName of SEED_PAGE_NAMES) {
+      await expect(week.getByText(`Page: ${pageName}`).first()).toBeVisible();
+    }
   });
 
   await test.step('open publication detail and cancel with confirmation', async () => {
     const week = page.getByLabel('Lịch đăng theo tuần');
-    await week.getByRole('button').filter({ hasText: SEED_PAGE_NAMES[0] }).click();
+    await week.getByRole('button').filter({ hasText: SEED_PAGE_NAMES[0] }).first().click();
     await expect(page.getByRole('heading', { name: 'Chi tiết publication' })).toBeVisible();
-    await expect(page.getByText(`Page: ${SEED_PAGE_NAMES[0]}`)).toBeVisible();
+    await expect(page.getByText(`Page: ${SEED_PAGE_NAMES[0]}`).last()).toBeVisible();
     await page.getByRole('button', { name: 'Hủy', exact: true }).click();
     const cancelDialog = page.getByRole('alertdialog', { name: 'Xác nhận hủy publication' });
     await expect(cancelDialog).toBeVisible();
