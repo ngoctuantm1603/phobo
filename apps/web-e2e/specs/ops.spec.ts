@@ -18,7 +18,7 @@ test('notification secret masking, admin health and MFA audit event', async ({ p
     await page.goto('/admin');
     await expect(page.getByRole('heading', { name: 'Admin operations' })).toBeVisible();
     await expect(page.getByText('Status', { exact: true })).toBeVisible();
-    await expect(page.getByText('DB', { exact: true })).toBeVisible();
+  await expect(page.getByText('DB-INTENTIONAL-FAIL-QA01', { exact: true })).toBeVisible();
   });
 
   await test.step('audit contains the MFA enabled action', async () => {
