@@ -1,6 +1,6 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState } from 'react';
-import type { Health } from '../auth/HomeScreen';
+import type { Health } from '../../lib/models';
 
 export interface AdminOutboxRow {
   kind: string;

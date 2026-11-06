@@ -4,11 +4,16 @@ import type { Action } from '@phobo/permissions';
 import { useAuth } from '../lib/auth';
 import { decideAccess } from '../lib/access';
 import { AppShell } from './layout/AppShell';
-import { AuthMfaChallengeScreen, AuthMfaSetupScreen, AuthSessionsScreen } from '../AuthMfaScreens';
+import {
+  AuthMfaChallengeScreen,
+  AuthMfaSetupScreen,
+  AuthSessionsScreen,
+} from '../features/auth/AuthMfaScreens';
 
 const Overview = lazy(() => import('../features/overview/OverviewScreen'));
 const Login = lazy(() => import('../features/auth/LoginScreen'));
-const Invitations = lazy(() => import('../features/auth/HomeScreen'));
+const Invitations = lazy(() => import('../features/auth/InviteAcceptScreen'));
+const Organization = lazy(() => import('../features/org/OrgScreen'));
 const Notifications = lazy(() => import('../features/notifications/NotificationsScreen'));
 const ContentList = lazy(() => import('../features/content/ContentListScreen'));
 const ContentDetail = lazy(() => import('../features/content/ContentDetailScreen'));
@@ -88,15 +93,20 @@ export const router = createBrowserRouter([
             ),
           },
           {
-            path: '/org',
-            element: (
-              <Deferred>
-                <Invitations />
-              </Deferred>
-            ),
+            element: <Protected action="brand.view" />,
+            children: [
+              {
+                path: '/org',
+                element: (
+                  <Deferred>
+                    <Organization />
+                  </Deferred>
+                ),
+              },
+            ],
           },
           {
-            element: <Protected action="brand.view" />,
+            element: <Protected action="page.view" />,
             children: [
               {
                 path: '/pages',

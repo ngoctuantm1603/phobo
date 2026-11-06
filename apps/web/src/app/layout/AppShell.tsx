@@ -5,14 +5,14 @@ import { api } from '../../lib/api';
 
 const links: Array<{ to: string; label: string; action?: Action }> = [
   { to: '/', label: 'Tổng quan' },
-  { to: '/pages', label: 'Pages', action: 'brand.view' },
+  { to: '/pages', label: 'Pages', action: 'page.view' },
   { to: '/content', label: 'Nội dung', action: 'content.view' },
   { to: '/media', label: 'Media', action: 'media.view' },
   { to: '/campaigns', label: 'Chiến dịch', action: 'campaign.manage' },
   { to: '/publications', label: 'Lịch đăng', action: 'publication.view' },
   { to: '/insights', label: 'Insights', action: 'insights.view' },
   { to: '/notifications', label: 'Thông báo', action: 'notification.manage' },
-  { to: '/org', label: 'Thành viên & Brand', action: 'member.view' },
+  { to: '/org', label: 'Thành viên & Brand', action: 'brand.view' },
   { to: '/meta/connections', label: 'Kết nối Meta', action: 'meta.connect' },
   { to: '/admin', label: 'Quản trị', action: 'admin.health' },
   { to: '/audit', label: 'Nhật ký', action: 'audit.view' },

@@ -1,6 +1,6 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { AuthMeResponse } from '../auth/HomeScreen';
+import type { AuthMeResponse } from '../../lib/models';
 import { readCookie } from '../admin/AdminScreen';
 
 export const NOTIFICATION_EVENT_OPTIONS = [

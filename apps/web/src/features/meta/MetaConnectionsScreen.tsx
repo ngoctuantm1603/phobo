@@ -37,7 +37,7 @@ export function MetaConnectionsScreen() {
   const [selectedPageIds, setSelectedPageIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(
-    connectedId ? '�� k?t n?i Meta. B?n c� th? ch?n Page d? import.' : null,
+    connectedId ? 'Đã kết nối Meta. Bạn có thể chọn Page để nhập.' : null,
   );
   const [startingOauth, setStartingOauth] = useState(false);
   const [loadingPages, setLoadingPages] = useState(false);
@@ -59,14 +59,14 @@ export function MetaConnectionsScreen() {
         setError(
           body.error?.message ??
             (response.status === 401
-              ? 'C?n dang nh?p tru?c khi qu?n l� k?t n?i Meta.'
-              : 'Kh�ng t?i du?c danh s�ch k?t n?i Meta.'),
+              ? 'Cần đăng nhập trước khi quản lý kết nối Meta.'
+              : 'Không tải được danh sách kết nối Meta.'),
         );
         return;
       }
       setConnections(body.data ?? []);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Kh�ng t?i du?c danh s�ch k?t n?i Meta.');
+      setError(caught instanceof Error ? caught.message : 'Không tải được danh sách kết nối Meta.');
     }
   }
 
@@ -78,12 +78,12 @@ export function MetaConnectionsScreen() {
       const response = await apiFetch('/api/v1/meta/connect/start', { credentials: 'include' });
       const body = (await response.json()) as { url?: string; error?: { message?: string } };
       if (!response.ok || !body.url) {
-        setError(body.error?.message ?? 'Kh�ng b?t d?u du?c k?t n?i Meta.');
+        setError(body.error?.message ?? 'Không bắt đầu được kết nối Meta.');
         return;
       }
       window.location.assign(body.url);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Kh�ng b?t d?u du?c k?t n?i Meta.');
+      setError(caught instanceof Error ? caught.message : 'Không bắt đầu được kết nối Meta.');
     } finally {
       setStartingOauth(false);
     }
@@ -110,14 +110,14 @@ export function MetaConnectionsScreen() {
         error?: { message?: string };
       };
       if (!response.ok) {
-        setError(body.error?.message ?? 'Kh�ng t?i du?c danh s�ch Page t? Meta.');
+        setError(body.error?.message ?? 'Không tải được danh sách Page từ Meta.');
         return;
       }
       const nextRows = body.data ?? [];
       setAvailablePages((current) => (cursor ? mergeAvailablePages(current, nextRows) : nextRows));
       setAvailableCursor(body.next_cursor ?? null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Kh�ng t?i du?c danh s�ch Page t? Meta.');
+      setError(caught instanceof Error ? caught.message : 'Không tải được danh sách Page từ Meta.');
     } finally {
       setLoadingPages(false);
     }
@@ -150,15 +150,15 @@ export function MetaConnectionsScreen() {
       );
       const body = (await response.json()) as { error?: { message?: string } };
       if (!response.ok) {
-        setError(body.error?.message ?? 'Kh�ng import du?c Page d� ch?n.');
+        setError(body.error?.message ?? 'Không nhập được Page đã chọn.');
         return;
       }
       const count = selectedPageIds.length;
-      setMessage(`�� import ${count} Page.`);
+      setMessage(`Đã nhập ${count} Page.`);
       setSelectedPageIds([]);
       await loadAvailablePages(activeConnectionId);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Kh�ng import du?c Page d� ch?n.');
+      setError(caught instanceof Error ? caught.message : 'Không nhập được Page đã chọn.');
     } finally {
       setBusyConnectionId(null);
     }
@@ -181,20 +181,20 @@ export function MetaConnectionsScreen() {
       );
       const body = (await response.json()) as { error?: { message?: string } };
       if (!response.ok) {
-        setError(body.error?.message ?? 'Kh�ng l�m m?i du?c capabilities.');
+        setError(body.error?.message ?? 'Không làm mới được quyền của Page.');
         return;
       }
-      setMessage('�� l�m m?i capabilities c?a c�c Page trong k?t n?i.');
+      setMessage('Đã làm mới quyền của các Page trong kết nối.');
       await loadConnections();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Kh�ng l�m m?i du?c capabilities.');
+      setError(caught instanceof Error ? caught.message : 'Không làm mới được quyền của Page.');
     } finally {
       setBusyConnectionId(null);
     }
   }
 
   async function revokeConnection(connection: MetaConnectionRow) {
-    if (!window.confirm('Thu h?i k?t n?i Meta n�y? C�c Page d� import v?n du?c gi? trong h? th?ng.')) return;
+    if (!window.confirm('Thu hồi kết nối Meta này? Các Page đã nhập vẫn được giữ trong hệ thống.')) return;
     const csrf = requireCsrf(setError);
     if (!csrf) return;
     setBusyConnectionId(connection.id);
@@ -208,7 +208,7 @@ export function MetaConnectionsScreen() {
       });
       const body = (await response.json()) as { error?: { message?: string } };
       if (!response.ok) {
-        setError(body.error?.message ?? 'Kh�ng thu h?i du?c k?t n?i Meta.');
+        setError(body.error?.message ?? 'Không thu hồi được kết nối Meta.');
         return;
       }
       if (activeConnectionId === connection.id) {
@@ -217,10 +217,10 @@ export function MetaConnectionsScreen() {
         setAvailableCursor(null);
         setSelectedPageIds([]);
       }
-      setMessage('�� thu h?i k?t n?i Meta. D? li?u Page d� import v?n du?c gi? l?i.');
+      setMessage('Đã thu hồi kết nối Meta. Dữ liệu Page đã nhập vẫn được giữ lại.');
       await loadConnections();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Kh�ng thu h?i du?c k?t n?i Meta.');
+      setError(caught instanceof Error ? caught.message : 'Không thu hồi được kết nối Meta.');
     } finally {
       setBusyConnectionId(null);
     }
@@ -231,9 +231,9 @@ export function MetaConnectionsScreen() {
       <div className="mx-auto max-w-6xl">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold">K?t n?i Meta</h1>
+            <h1 className="text-2xl font-semibold">Kết nối Meta</h1>
             <p className="mt-1 text-sm text-slate-600">
-              K?t n?i t�i kho?n Meta, ch?n c�c Facebook Page c?n qu?n l� v� l�m m?i quy?n khi c?n.
+              Kết nối tài khoản Meta, chọn các Facebook Page cần quản lý và làm mới quyền khi cần.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -243,10 +243,10 @@ export function MetaConnectionsScreen() {
               disabled={startingOauth}
               onClick={() => void startOauth()}
             >
-              {startingOauth ? '�ang m? Meta�' : 'K?t n?i Meta'}
+              {startingOauth ? 'Đang mở Meta…' : 'Kết nối Meta'}
             </button>
             <a className="text-sm underline" href="/">
-              V? trang ch�nh
+              Về trang chính
             </a>
           </div>
         </div>
@@ -263,11 +263,11 @@ export function MetaConnectionsScreen() {
         <section className="mt-6 space-y-4">
           {connections.length === 0 && !error ? (
             <div className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500">
-              Chua c� k?t n?i Meta n�o.
+              Chưa có kết nối Meta nào.
             </div>
           ) : (
             connections.map((connection) => {
-              const providerUserId = connection.providerUserId ?? connection.provider_user_id ?? '�';
+              const providerUserId = connection.providerUserId ?? connection.provider_user_id ?? '—';
               const scopes = connection.grantedScopes ?? connection.granted_scopes ?? [];
               const expiresAt = connection.tokenExpiresAt ?? connection.token_expires_at;
               const lastCheckedAt = connection.lastCheckedAt ?? connection.last_checked_at;
@@ -289,14 +289,16 @@ export function MetaConnectionsScreen() {
                       <p className="mt-2 break-all text-xs text-slate-500">ID: {connection.id}</p>
                       <p className="mt-1 text-xs text-slate-500">
                         {expiresAt
-                          ? `Token h?t h?n: ${new Date(expiresAt).toLocaleString()}`
-                          : 'Token kh�ng c� ng�y h?t h?n'}
-                        {lastCheckedAt ? ` � ki?m tra: ${new Date(lastCheckedAt).toLocaleString()}` : ''}
+                          ? `Token hết hạn: ${new Date(expiresAt).toLocaleString('vi-VN')}`
+                          : 'Token không có ngày hết hạn'}
+                        {lastCheckedAt
+                          ? ` · kiểm tra: ${new Date(lastCheckedAt).toLocaleString('vi-VN')}`
+                          : ''}
                       </p>
                       {scopes.length > 0 && (
                         <p className="mt-2 text-xs text-slate-500">Scopes: {scopes.join(', ')}</p>
                       )}
-                      {lastError && <p className="mt-2 text-sm text-red-700">L?i g?n nh?t: {lastError}</p>}
+                      {lastError && <p className="mt-2 text-sm text-red-700">Lỗi gần nhất: {lastError}</p>}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -305,7 +307,7 @@ export function MetaConnectionsScreen() {
                         disabled={!active || busy || loadingPages}
                         onClick={() => void loadAvailablePages(connection.id)}
                       >
-                        Ch?n Page
+                        Chọn Page
                       </button>
                       <button
                         className="rounded border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
@@ -313,7 +315,7 @@ export function MetaConnectionsScreen() {
                         disabled={!active || busy}
                         onClick={() => void refreshCapabilities(connection.id)}
                       >
-                        {busy ? '�ang x? l��' : 'L�m m?i quy?n'}
+                        {busy ? 'Đang xử lý…' : 'Làm mới quyền'}
                       </button>
                       <button
                         className="rounded border px-3 py-2 text-sm text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -321,7 +323,7 @@ export function MetaConnectionsScreen() {
                         disabled={connection.status === 'revoked' || busy}
                         onClick={() => void revokeConnection(connection)}
                       >
-                        Thu h?i
+                        Thu hồi
                       </button>
                     </div>
                   </div>
@@ -335,8 +337,8 @@ export function MetaConnectionsScreen() {
           <section className="mt-6 rounded-xl border bg-white p-4 shadow-sm sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-medium">Page c� th? import</h2>
-                <p className="mt-1 text-xs text-slate-500">Ch?n c�c Page chua import r?i th�m v�o PhoBo.</p>
+                <h2 className="font-medium">Page có thể nhập</h2>
+                <p className="mt-1 text-xs text-slate-500">Chọn các Page chưa nhập rồi thêm vào PhoBo.</p>
               </div>
               <button
                 className="rounded-lg border px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
@@ -344,14 +346,14 @@ export function MetaConnectionsScreen() {
                 disabled={selectedPageIds.length === 0 || busyConnectionId === activeConnectionId}
                 onClick={() => void importSelectedPages()}
               >
-                Import {selectedPageIds.length > 0 ? `${selectedPageIds.length} Page` : 'Page d� ch?n'}
+                Nhập {selectedPageIds.length > 0 ? `${selectedPageIds.length} Page` : 'Page đã chọn'}
               </button>
             </div>
 
             {loadingPages && availablePages.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">�ang t?i danh s�ch Page t? Meta�</p>
+              <p className="mt-4 text-sm text-slate-500">Đang tải danh sách Page từ Meta…</p>
             ) : availablePages.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">Kh�ng c� Page n�o d? hi?n th?.</p>
+              <p className="mt-4 text-sm text-slate-500">Không có Page nào để hiển thị.</p>
             ) : (
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {availablePages.map((page) => {
@@ -385,13 +387,11 @@ export function MetaConnectionsScreen() {
                         <p className="truncate text-sm font-medium" title={page.name}>
                           {page.name}
                         </p>
-                        <p className="mt-1 text-xs text-slate-500">{page.category ?? 'Kh�ng c� category'}</p>
+                        <p className="mt-1 text-xs text-slate-500">{page.category ?? 'Không có danh mục'}</p>
                         {page.tasks.length > 0 && (
                           <p className="mt-1 line-clamp-2 text-xs text-slate-400">{page.tasks.join(', ')}</p>
                         )}
-                        {page.imported && (
-                          <p className="mt-1 text-xs font-medium text-green-700">�� import</p>
-                        )}
+                        {page.imported && <p className="mt-1 text-xs font-medium text-green-700">Đã nhập</p>}
                       </div>
                     </label>
                   );
@@ -407,7 +407,7 @@ export function MetaConnectionsScreen() {
                   disabled={loadingPages}
                   onClick={() => void loadAvailablePages(activeConnectionId, availableCursor)}
                 >
-                  {loadingPages ? '�ang t?i�' : 'T?i th�m Page'}
+                  {loadingPages ? 'Đang tải…' : 'Tải thêm Page'}
                 </button>
               </div>
             )}
@@ -420,7 +420,7 @@ export function MetaConnectionsScreen() {
 
 export function requireCsrf(setError: (message: string) => void): string | null {
   const csrf = readCookie('phobo_csrf');
-  if (!csrf) setError('Thi?u CSRF token. H�y dang nh?p l?i r?i th? l?i.');
+  if (!csrf) setError('Thiếu CSRF token. Hãy đăng nhập lại rồi thử lại.');
   return csrf;
 }
 

@@ -1,4 +1,5 @@
-import { apiFetch } from './lib/api';
+import { apiFetch } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import * as QRCode from 'qrcode';
 
@@ -288,8 +289,12 @@ export function AuthSessionsScreen() {
                       <span className="text-xs text-slate-500">Mật khẩu</span>
                     )}
                   </td>
-                  <td className="p-3 whitespace-nowrap">{formatDate(row.lastSeenAt)}</td>
-                  <td className="p-3 whitespace-nowrap">{formatDate(row.expiresAt)}</td>
+                  <td className="p-3 whitespace-nowrap" title={row.lastSeenAt}>
+                    {formatDateTime(row.lastSeenAt)}
+                  </td>
+                  <td className="p-3 whitespace-nowrap" title={row.expiresAt}>
+                    {formatDateTime(row.expiresAt)}
+                  </td>
                   <td className="p-3 text-right">
                     <button
                       className="rounded border px-3 py-1 text-xs"
@@ -376,8 +381,4 @@ function readCookie(name: string): string | null {
     .map((part) => part.trim())
     .find((part) => part.startsWith(prefix));
   return value ? decodeURIComponent(value.slice(prefix.length)) : null;
-}
-
-function formatDate(value: string): string {
-  return new Date(value).toLocaleString();
 }

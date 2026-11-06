@@ -1,4 +1,5 @@
 import { apiFetch } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
 import { useEffect, useState, type FormEvent } from 'react';
 
 export interface AuditRow {
@@ -95,7 +96,9 @@ export function AuditScreen() {
             <tbody>
               {rows.map((row) => (
                 <tr className="border-b align-top" key={row.id}>
-                  <td className="p-3 whitespace-nowrap">{new Date(row.createdAt).toLocaleString()}</td>
+                  <td className="p-3 whitespace-nowrap" title={row.createdAt}>
+                    {formatDateTime(row.createdAt)}
+                  </td>
                   <td className="p-3 font-mono">{row.action}</td>
                   <td className="p-3">
                     {row.actor
