@@ -87,6 +87,13 @@ Runbook production, Caddy, backup/restore và rollback: [`docs/DEPLOY.md`](./DEP
 - Publication attempts append-only. Không đưa token, full body hoặc secret vào audit, event hay attempt summary.
 - MEDIA_IN_USE: không xóa được asset còn tham chiếu trong content version/variant; orphan cleanup phải bỏ qua asset được tham chiếu.
 
+## Cảnh báo Telegram (NOTIF-02)
+
+- Mở `/notifications` bằng tài khoản Owner/Admin, nhập token bot. Gửi một tin nhắn bất kỳ tới bot trên Telegram và chọn **Tự động lấy chat id**; chọn cuộc trò chuyện phát hiện được rồi lưu cấu hình.
+- Bật các loại cảnh báo cần nhận trong bảng sự kiện tiếng Việt. Có thể chọn giờ gửi báo cáo hoạt động 24 giờ qua (00:00–23:00 theo múi giờ tổ chức, mặc định Asia/Ho_Chi_Minh) hoặc **Tắt báo cáo ngày**.
+- Lịch sử thông báo hỗ trợ lọc theo loại sự kiện/trạng thái. Owner/Admin có thể bấm **Gửi lại** trên dòng lỗi. Không đưa bot token, nội dung tin nhắn hoặc Chat ID đầy đủ vào nhật ký.
+- Cảnh báo tự động gồm worker mất/kết nối lại, nhiều job lỗi trong giờ (`ALERT_JOB_FAILURES_PER_HOUR`, mặc định 10), outbox quá hạn (`ALERT_OUTBOX_BACKLOG_COUNT`, mặc định 50; `ALERT_OUTBOX_BACKLOG_MIN`, mặc định 10 phút), dung lượng media thấp/phục hồi, thay đổi quyền Page, lỗi đăng bài và chiến dịch hoàn tất.
+
 ## Retention
 
 - Media soft-delete quá **7 ngày** được dọn file storage và xóa cứng bản ghi nếu không còn tham chiếu từ content version/variant. Worker chỉ xóa file của asset đủ điều kiện; lỗi storage cần được giám sát vận hành.
