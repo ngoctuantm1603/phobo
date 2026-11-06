@@ -1,0 +1,31 @@
+# Import this file from an existing host Caddyfile when Compose runs without profile `caddy`.
+# The compose ports are loopback-only; override PHOBO_API_HOST_PORT / PHOBO_WEB_HOST_PORT if needed.
+{$PHOBO_DOMAIN} {
+	request_body {
+		max_size 1200MB
+	}
+
+	@api path /api/*
+	handle @api {
+		reverse_proxy 127.0.0.1:{$PHOBO_API_HOST_PORT:3000}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:{$PHOBO_WEB_HOST_PORT:8080}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+	}
+
+	log {
+		output stdout
+		format filter {
+			request>uri regexp "[?].*$" ""
+			wrap json
+		}
+	}
+}
