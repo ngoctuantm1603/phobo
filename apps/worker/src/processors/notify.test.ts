@@ -2,7 +2,12 @@ import pino from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { TelegramError } from '@phobo/shared';
 import type { ProcessorContext } from './registry.js';
-import { NotificationDigest, NotificationThrottle, processNotifyDeliveries } from './notify.js';
+import {
+  NotificationDigest,
+  NotificationThrottle,
+  processNotifyDeliveries,
+  renderDailyDigest,
+} from './notify.js';
 
 const event = {
   id: '11111111-1111-7111-8111-111111111111',
@@ -83,6 +88,29 @@ function harness(send = vi.fn(async () => undefined)) {
 }
 
 describe('NOTIF-01 notify processor', () => {
+  it('render digest.daily từ payload, tối đa 15 dòng và có link web', () => {
+    const previous = process.env.PHOBO_WEB_URL;
+    process.env.PHOBO_WEB_URL = 'https://phobo.example';
+    try {
+      const text = renderDailyDigest({
+        date: '2026-11-06',
+        published: 2,
+        failed: 1,
+        needs_review: 3,
+        campaigns_completed: 4,
+        connections_needs_reconnect: 5,
+        jobs_failed: 6,
+      });
+      expect(text).toContain('Báo cáo ngày 2026-11-06');
+      expect(text).toContain('Đăng thành công: <b>2</b>');
+      expect(text).toContain('https://phobo.example/notifications');
+      expect(text.split('\n').length).toBeLessThanOrEqual(15);
+    } finally {
+      if (previous === undefined) delete process.env.PHOBO_WEB_URL;
+      else process.env.PHOBO_WEB_URL = previous;
+    }
+  });
+
   it('throttle 30 event/phút chỉ cho 20 tin và gom 10 ở cửa sổ kế', () => {
     const throttle = new NotificationThrottle();
     const decisions = Array.from({ length: 30 }, () => throttle.take(channel.id, 0));
