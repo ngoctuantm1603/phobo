@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   deleteClaimedOlderThan: vi.fn(),
   listOrphanMedia: vi.fn(),
   deleteOrphanMedia: vi.fn(),
+  deleteExpiredBefore: vi.fn(),
 }));
 
 vi.mock('@phobo/database', () => ({
@@ -19,6 +20,9 @@ vi.mock('@phobo/database', () => ({
   MediaAssetSystemRepository: class {
     listOrphanMedia = mocks.listOrphanMedia;
     deleteOrphanMedia = mocks.deleteOrphanMedia;
+  },
+  MfaChallengeSystemRepository: class {
+    deleteExpiredBefore = mocks.deleteExpiredBefore;
   },
 }));
 
@@ -40,6 +44,7 @@ describe('OUTBOX-01 maintenance', () => {
       { id: 'm1', storageKey: 'org/a.mp4', thumbnailKey: 'org/a.webp' },
     ]);
     mocks.deleteOrphanMedia.mockResolvedValue(1);
+    mocks.deleteExpiredBefore.mockResolvedValue(2);
     storageDelete.mockResolvedValue(undefined);
   });
 
@@ -53,5 +58,6 @@ describe('OUTBOX-01 maintenance', () => {
     expect(storageDelete).toHaveBeenNthCalledWith(1, 'org/a.mp4');
     expect(storageDelete).toHaveBeenNthCalledWith(2, 'org/a.webp');
     expect(mocks.deleteOrphanMedia).toHaveBeenCalledWith('m1', new Date('2026-10-30T00:00:00.000Z'));
+    expect(mocks.deleteExpiredBefore).toHaveBeenCalledWith(new Date('2026-11-05T00:00:00.000Z'));
   });
 });

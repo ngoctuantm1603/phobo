@@ -6,6 +6,11 @@ const mocks = vi.hoisted(() => ({
   del: vi.fn<() => Promise<number>>(),
   disconnect: vi.fn<() => void>(),
   constructorOptions: [] as unknown[],
+  config: {
+    REDIS_URL: 'redis://test.local:6379',
+    AUTH_RATE_LIMIT_MAX_FAILURES: 5,
+    AUTH_RATE_LIMIT_WINDOW_MIN: 15,
+  },
 }));
 
 vi.mock('ioredis', () => ({
@@ -40,7 +45,7 @@ vi.mock('ioredis', () => ({
 }));
 
 vi.mock('../config.js', () => ({
-  getConfig: () => ({ REDIS_URL: 'redis://test.local:6379' }),
+  getConfig: () => mocks.config,
 }));
 
 import { LoginRateLimitService } from './rate-limit.service.js';
@@ -54,6 +59,8 @@ describe('LoginRateLimitService Redis failure cooldown', () => {
     mocks.del.mockReset().mockResolvedValue(0);
     mocks.disconnect.mockReset();
     mocks.constructorOptions.length = 0;
+    mocks.config.AUTH_RATE_LIMIT_MAX_FAILURES = 5;
+    mocks.config.AUTH_RATE_LIMIT_WINDOW_MIN = 15;
   });
 
   afterEach(() => vi.useRealTimers());
@@ -83,5 +90,12 @@ describe('LoginRateLimitService Redis failure cooldown', () => {
     await service.isBlocked('c@test.local', '127.0.0.1');
     service.onModuleDestroy();
     expect(mocks.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('dùng ngưỡng cấu hình cho MFA key riêng', async () => {
+    mocks.config.AUTH_RATE_LIMIT_MAX_FAILURES = 3;
+    const service = new LoginRateLimitService();
+    for (let i = 0; i < 3; i += 1) await service.recordFailure('mfa:user-1', '203.0.113.9');
+    await expect(service.isBlocked('mfa:user-1', '203.0.113.9')).resolves.toBe(true);
   });
 });

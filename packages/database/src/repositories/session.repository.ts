@@ -9,6 +9,7 @@ export interface CreateSessionInput {
   expiresAt: Date;
   ip?: string | null;
   userAgent?: string | null;
+  mfaVerifiedAt?: Date | null;
 }
 
 /** Session được tạo/tra cứu trước khi có tenant (login) → System. Không bao giờ nhận token thô, chỉ hash. */
@@ -31,6 +32,12 @@ export class SessionSystemRepository extends SystemRepository {
   revoke(id: string, now: Date = new Date()): Promise<number> {
     return this.db.session
       .updateMany({ where: { id, revokedAt: null }, data: { revokedAt: now } })
+      .then((r) => r.count);
+  }
+
+  markMfaVerified(id: string, now: Date = new Date()): Promise<number> {
+    return this.db.session
+      .updateMany({ where: { id, revokedAt: null }, data: { mfaVerifiedAt: now } })
       .then((r) => r.count);
   }
 

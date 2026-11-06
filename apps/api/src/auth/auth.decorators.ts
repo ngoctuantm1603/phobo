@@ -1,10 +1,11 @@
 import { createParamDecorator, SetMetadata, type ExecutionContext } from '@nestjs/common';
 import type { TenantContext } from '@phobo/shared';
 import type { RequestActor } from './auth.types.js';
-import { CSRF_EXEMPT_ROUTE, PUBLIC_ROUTE } from './auth.constants.js';
+import { CSRF_EXEMPT_ROUTE, MFA_EXEMPT_ROUTE, PUBLIC_ROUTE } from './auth.constants.js';
 
 export const Public = () => SetMetadata(PUBLIC_ROUTE, true);
 export const CsrfExempt = () => SetMetadata(CSRF_EXEMPT_ROUTE, true);
+export const MfaExempt = () => SetMetadata(MFA_EXEMPT_ROUTE, true);
 
 export const CurrentTenant = createParamDecorator((_: unknown, ctx: ExecutionContext): TenantContext => {
   const request = ctx.switchToHttp().getRequest<{ tenantContext?: TenantContext }>();

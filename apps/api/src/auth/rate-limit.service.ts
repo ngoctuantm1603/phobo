@@ -2,8 +2,6 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { getConfig } from '../config.js';
 
-const WINDOW_MS = 15 * 60_000;
-const MAX_FAILURES = 5;
 const REDIS_FAILURE_COOLDOWN_MS = 3_000;
 
 interface Entry {
@@ -55,17 +53,21 @@ export class LoginRateLimitService implements OnModuleDestroy {
     this.redis = null;
   }
 
-  private keys(email: string, ip: string): string[] {
-    return [`auth:login:email:${email.trim().toLowerCase()}`, `auth:login:ip:${ip || 'unknown'}`];
+  private keys(subject: string, ip: string): string[] {
+    if (subject.startsWith('mfa:')) {
+      return [`auth:mfa:user:${subject.slice(4)}`, `auth:mfa:ip:${ip || 'unknown'}`];
+    }
+    return [`auth:login:email:${subject.trim().toLowerCase()}`, `auth:login:ip:${ip || 'unknown'}`];
   }
 
-  async isBlocked(email: string, ip: string): Promise<boolean> {
-    const keys = this.keys(email, ip);
+  async isBlocked(subject: string, ip: string): Promise<boolean> {
+    const keys = this.keys(subject, ip);
+    const maxFailures = getConfig().AUTH_RATE_LIMIT_MAX_FAILURES;
     const redis = await this.readyRedis();
     if (redis) {
       try {
         const values = await redis.mget(...keys);
-        return values.some((v) => Number(v ?? 0) >= MAX_FAILURES);
+        return values.some((v) => Number(v ?? 0) >= maxFailures);
       } catch {
         this.markRedisFailure();
         // Redis optional: fallback memory để auth vẫn hoạt động khi Redis dev bị tắt.
@@ -78,19 +80,20 @@ export class LoginRateLimitService implements OnModuleDestroy {
         if (entry) this.memory.delete(key);
         return false;
       }
-      return entry.count >= MAX_FAILURES;
+      return entry.count >= maxFailures;
     });
   }
 
-  async recordFailure(email: string, ip: string): Promise<void> {
-    const keys = this.keys(email, ip);
+  async recordFailure(subject: string, ip: string): Promise<void> {
+    const keys = this.keys(subject, ip);
+    const windowMs = getConfig().AUTH_RATE_LIMIT_WINDOW_MIN * 60_000;
     const redis = await this.readyRedis();
     if (redis) {
       try {
         const multi = redis.multi();
         for (const key of keys) {
           multi.incr(key);
-          multi.pexpire(key, WINDOW_MS, 'NX');
+          multi.pexpire(key, windowMs, 'NX');
         }
         await multi.exec();
         return;
@@ -104,13 +107,13 @@ export class LoginRateLimitService implements OnModuleDestroy {
       const old = this.memory.get(key);
       this.memory.set(key, {
         count: old && old.expiresAt > now ? old.count + 1 : 1,
-        expiresAt: old && old.expiresAt > now ? old.expiresAt : now + WINDOW_MS,
+        expiresAt: old && old.expiresAt > now ? old.expiresAt : now + windowMs,
       });
     }
   }
 
-  async clear(email: string, ip: string): Promise<void> {
-    const keys = this.keys(email, ip);
+  async clear(subject: string, ip: string): Promise<void> {
+    const keys = this.keys(subject, ip);
     for (const key of keys) this.memory.delete(key);
     const redis = await this.readyRedis();
     if (redis) {

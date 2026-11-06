@@ -27,6 +27,7 @@ import pino from 'pino';
 import { AuditService } from '../audit/audit.service.js';
 import { getConfig } from '../config.js';
 import { LoginRateLimitService } from './rate-limit.service.js';
+import { MfaService } from './mfa.service.js';
 import type { RequestActor } from './auth.types.js';
 
 const DUMMY_HASH = hashPassword('phobo-dummy-password-never-used');
@@ -60,6 +61,7 @@ export class AuthService {
   constructor(
     @Inject(LoginRateLimitService) private readonly rateLimit: LoginRateLimitService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(MfaService) private readonly mfa: MfaService,
   ) {}
 
   async login(input: LoginInput, meta: RequestMeta) {
@@ -127,6 +129,16 @@ export class AuthService {
 
     await this.rateLimit.clear(email, meta.ip);
     const rehashed = verification.needsRehash ? await hashPassword(input.password) : null;
+    if (user.mfaEnabled) {
+      if (rehashed) {
+        await withSystemTx(sys, async (tx) => {
+          await new UserRepository(sys, tx).updatePasswordHash(user.id, rehashed);
+        });
+      }
+      const mfaPending = await this.mfa.createPendingChallenge(user.id, selected.organizationId, meta);
+      return { mfaPending, body: { mfa_required: true as const } };
+    }
+
     const cookies = await withSystemTx(sys, async (tx) => {
       const txUsers = new UserRepository(sys, tx);
       const txSessions = new SessionSystemRepository(sys, tx);
@@ -138,7 +150,7 @@ export class AuthService {
         'auth.login',
         {
           actorUserId: user.id,
-          payload: { userId: user.id, organizationId: selected.organizationId },
+          payload: { userId: user.id, organizationId: selected.organizationId, mfa: false },
         },
         meta,
         tx,
@@ -171,6 +183,8 @@ export class AuthService {
       organization: current.organization,
       role: current.role,
       organizations: memberships.map((m) => ({ ...m.organization, role: m.role })),
+      mfa_enabled: user.mfaEnabled,
+      mfa_required: (current.role === 'owner' || current.role === 'admin') && !user.mfaEnabled,
     };
   }
 
@@ -184,6 +198,7 @@ export class AuthService {
       createdAt: s.createdAt,
       lastSeenAt: s.lastSeenAt,
       expiresAt: s.expiresAt,
+      mfaVerifiedAt: s.mfaVerifiedAt,
     }));
   }
 
@@ -249,7 +264,13 @@ export class AuthService {
     const cookies = await withSystemTx(sys, async (tx) => {
       const sessions = new SessionSystemRepository(sys, tx);
       await sessions.revoke(currentSessionId);
-      const nextCookies = await this.createSession(sessions, actor.userId, target.organizationId, meta);
+      const nextCookies = await this.createSession(
+        sessions,
+        actor.userId,
+        target.organizationId,
+        meta,
+        actor.mfaEnabled,
+      );
       await this.audit.record(
         ctx,
         'auth.switch_org',
@@ -271,6 +292,7 @@ export class AuthService {
     userId: string,
     organizationId: string,
     meta: RequestMeta,
+    mfaVerified = false,
   ): Promise<AuthCookies> {
     const cfg = getConfig();
     const sessionToken = generateSessionToken();
@@ -283,6 +305,7 @@ export class AuthService {
       ip: meta.ip,
       userAgent: meta.userAgent,
       expiresAt,
+      mfaVerifiedAt: mfaVerified ? new Date() : null,
     });
     return { sessionToken, csrfToken, expiresAt };
   }

@@ -1,5 +1,6 @@
 // Redactor dùng chung cho log, attempt summary và audit payload (ARCHITECTURE-v0.2 §8).
-const SENSITIVE_KEY = /(token|cookie|passw|secret|authorization|session|api_?key|license|signature|nonce)/i;
+const SENSITIVE_KEY =
+  /(token|cookie|passw|secret|authorization|session|api_?key|license|signature|nonce|otpauth_uri)/i;
 const EAA_TOKEN = /EAA[A-Za-z0-9]{20,}/g;
 const KV_IN_STRING = /((?:access_?token|token|cookie|password|secret|api_?key)=)[^&\s"']+/gi;
 const LONG_B64 = /[A-Za-z0-9+/=_-]{80,}/g;
@@ -37,4 +38,6 @@ export const PINO_REDACT_PATHS = [
   '*.access_token',
   '*.password',
   '*.secret',
+  '*.secret_base32',
+  '*.otpauth_uri',
 ];

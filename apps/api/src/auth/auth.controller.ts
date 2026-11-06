@@ -3,11 +3,12 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AppError, ErrorCodes, type TenantContext } from '@phobo/shared';
 import { AuthService, type AuthCookies, type RequestMeta } from './auth.service.js';
-import { CsrfExempt, CurrentActor, CurrentTenant, Public } from './auth.decorators.js';
+import { CsrfExempt, CurrentActor, CurrentTenant, MfaExempt, Public } from './auth.decorators.js';
 import type { RequestActor } from './auth.types.js';
-import { CSRF_COOKIE, SESSION_COOKIE } from './auth.constants.js';
+import { CSRF_COOKIE, MFA_COOKIE, SESSION_COOKIE } from './auth.constants.js';
 import { getConfig } from '../config.js';
 import { Authenticated } from '../rbac/rbac.decorators.js';
+import { MfaService } from './mfa.service.js';
 
 const loginSchema = z.object({
   email: z.string().email().max(254),
@@ -15,10 +16,14 @@ const loginSchema = z.object({
   organizationSlug: z.string().min(1).max(100).optional(),
 });
 const switchSchema = z.object({ organizationId: z.string().uuid() });
+const mfaCodeSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
 
 @Controller('auth')
 export class AuthController {
-  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(MfaService) private readonly mfa: MfaService,
+  ) {}
 
   @Public()
   @CsrfExempt()
@@ -31,12 +36,79 @@ export class AuthController {
   ) {
     const input = parse(loginSchema, raw);
     const result = await this.auth.login(input, requestMeta(req));
+    const mfaPending = 'mfaPending' in result ? result.mfaPending : undefined;
+    if (mfaPending) {
+      if (req.cookies?.[SESSION_COOKIE]) clearAuthCookies(reply);
+      setMfaCookie(reply, mfaPending.token, mfaPending.expiresAt);
+      reply.code(202);
+      return result.body;
+    }
+    if (!result.cookies) throw new Error('AuthService login success thiếu cookies');
     setAuthCookies(reply, result.cookies);
+    if (req.cookies?.[MFA_COOKIE]) clearMfaCookie(reply);
     return result.body;
+  }
+
+  @Authenticated()
+  @MfaExempt()
+  @HttpCode(200)
+  @Post('mfa/setup')
+  setupMfa(
+    @CurrentTenant() ctx: TenantContext,
+    @CurrentActor() actor: RequestActor,
+    @Req() req: FastifyRequest,
+  ) {
+    return this.mfa.setup(ctx, actor, requestMeta(req));
+  }
+
+  @Authenticated()
+  @MfaExempt()
+  @HttpCode(200)
+  @Post('mfa/verify')
+  verifyMfa(
+    @Body() raw: unknown,
+    @CurrentTenant() ctx: TenantContext,
+    @CurrentActor() actor: RequestActor,
+    @Req() req: FastifyRequest,
+  ) {
+    const input = parse(mfaCodeSchema, raw);
+    return this.mfa.verifySetup(ctx, actor, requireSession(req).id, input.code, requestMeta(req));
+  }
+
+  @Public()
+  @CsrfExempt()
+  @HttpCode(200)
+  @Post('mfa/challenge')
+  async challengeMfa(
+    @Body() raw: unknown,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const input = parse(mfaCodeSchema, raw);
+    const token = req.cookies?.[MFA_COOKIE];
+    if (!token) throw new AppError(ErrorCodes.MFA_CHALLENGE_EXPIRED, 'Phiên xác thực MFA đã hết hạn', 401);
+    const result = await this.mfa.challenge(token, input.code, requestMeta(req));
+    setAuthCookies(reply, result.cookies);
+    clearMfaCookie(reply);
+    return result.body;
+  }
+
+  @Authenticated()
+  @HttpCode(200)
+  @Post('mfa/disable')
+  disableMfa(
+    @Body() raw: unknown,
+    @CurrentTenant() ctx: TenantContext,
+    @CurrentActor() actor: RequestActor,
+    @Req() req: FastifyRequest,
+  ) {
+    const input = parse(mfaCodeSchema, raw);
+    return this.mfa.disable(ctx, actor, input.code, requestMeta(req));
   }
 
   @HttpCode(200)
   @Authenticated()
+  @MfaExempt()
   @Post('logout')
   async logout(
     @CurrentTenant() ctx: TenantContext,
@@ -47,22 +119,26 @@ export class AuthController {
     const session = requireSession(req);
     await this.auth.logout(ctx, actor, session.id, requestMeta(req));
     clearAuthCookies(reply);
+    clearMfaCookie(reply);
     return { ok: true };
   }
 
   @Authenticated()
+  @MfaExempt()
   @Get('me')
   me(@CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
     return this.auth.me(ctx, actor);
   }
 
   @Authenticated()
+  @MfaExempt()
   @Get('sessions')
   sessions(@CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
     return this.auth.listSessions(ctx, actor);
   }
 
   @Authenticated()
+  @MfaExempt()
   @Delete('sessions/:id')
   async revokeSession(
     @Param('id') id: string,
@@ -134,4 +210,18 @@ function clearAuthCookies(reply: FastifyReply): void {
   const common = { path: '/', sameSite: 'lax' as const, secure: cookieSecure() };
   reply.clearCookie(SESSION_COOKIE, common);
   reply.clearCookie(CSRF_COOKIE, common);
+}
+
+function setMfaCookie(reply: FastifyReply, token: string, expiresAt: Date): void {
+  reply.setCookie(MFA_COOKIE, token, {
+    path: '/',
+    sameSite: 'lax',
+    secure: cookieSecure(),
+    httpOnly: true,
+    expires: expiresAt,
+  });
+}
+
+function clearMfaCookie(reply: FastifyReply): void {
+  reply.clearCookie(MFA_COOKIE, { path: '/', sameSite: 'lax', secure: cookieSecure() });
 }

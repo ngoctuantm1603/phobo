@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import InsightsScreen from './InsightsScreen';
+import { AuthMfaChallengeScreen, AuthMfaSetupScreen, AuthSessionsScreen } from './AuthMfaScreens';
 
 interface Health {
   status: 'ok' | 'degraded' | 'down';
@@ -16,7 +17,19 @@ interface Health {
   time: string;
 }
 
+interface AuthMeResponse {
+  user: { id: string; email: string; displayName: string };
+  organization: { id: string; name: string; slug: string };
+  role: string;
+  organizations: Array<{ id: string; name: string; slug: string; role: string }>;
+  mfa_enabled?: boolean;
+  mfa_required?: boolean;
+}
+
 export default function App() {
+  if (window.location.pathname === '/auth/mfa/setup') return <AuthMfaSetupScreen />;
+  if (window.location.pathname === '/auth/mfa') return <AuthMfaChallengeScreen />;
+  if (window.location.pathname === '/auth/sessions') return <AuthSessionsScreen />;
   if (window.location.pathname === '/pages') return <PagesScreen />;
   if (window.location.pathname === '/audit') return <AuditScreen />;
   if (window.location.pathname === '/admin') return <AdminScreen />;
@@ -47,12 +60,17 @@ export default function App() {
   const [email, setEmail] = useState('owner@tdh.local');
   const [password, setPassword] = useState('');
   const [csrf, setCsrf] = useState<string | null>(null);
-  const [me, setMe] = useState<unknown>(null);
+  const [me, setMe] = useState<AuthMeResponse | null>(null);
   const [org, setOrg] = useState<unknown>(null);
   const [members, setMembers] = useState<unknown>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [acceptUrl, setAcceptUrl] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState('');
+
+  useEffect(() => {
+    setCsrf(readCookie('phobo_csrf'));
+    void loadMe();
+  }, []);
 
   useEffect(() => {
     if (!me) return;
@@ -71,16 +89,29 @@ export default function App() {
       credentials: 'include',
       body: JSON.stringify({ email, password }),
     });
-    const body = (await r.json()) as { csrfToken?: string; error?: { message?: string } };
+    const body = (await r.json()) as {
+      csrfToken?: string;
+      mfa_required?: boolean;
+      error?: { message?: string };
+    };
     if (!r.ok) return setError(body.error?.message ?? 'Đăng nhập thất bại');
+    if (r.status === 202 || body.mfa_required) {
+      window.location.assign('/auth/mfa');
+      return;
+    }
     setCsrf(body.csrfToken ?? null);
     await loadMe();
   }
 
   async function loadMe() {
     const r = await fetch('/api/v1/auth/me', { credentials: 'include' });
-    if (r.ok) setMe(await r.json());
-    else setMe(null);
+    if (!r.ok) {
+      setMe(null);
+      return;
+    }
+    const body = (await r.json()) as AuthMeResponse;
+    setMe(body);
+    if (body.mfa_required) window.location.assign('/auth/mfa/setup');
   }
 
   async function loadOrg() {
@@ -166,6 +197,9 @@ export default function App() {
       <h1 className="text-2xl font-semibold">PhoBo</h1>
       <p className="text-slate-600 mt-1">TDH Phở Bò Manager — khung DB-00</p>
       <nav className="mt-4 flex flex-wrap gap-4 text-sm">
+        <a className="underline" href="/auth/sessions">
+          Phiên đăng nhập
+        </a>
         <a className="underline" href="/pages">
           Pages
         </a>
@@ -188,6 +222,11 @@ export default function App() {
           Thông báo
         </a>
       </nav>
+      {me?.mfa_required && (
+        <div className="mt-4 max-w-2xl rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Tài khoản Owner/Admin bắt buộc bật MFA. Đang chuyển tới trang thiết lập…
+        </div>
+      )}
       <section className="mt-6 rounded-lg border bg-white p-4 max-w-md">
         <h2 className="font-medium">API health</h2>
         {error && <p className="text-red-600 mt-2">Không gọi được API: {error}</p>}

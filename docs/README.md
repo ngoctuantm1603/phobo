@@ -88,3 +88,9 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - Media soft-delete quá **7 ngày** được dọn file storage và xóa cứng bản ghi nếu không còn tham chiếu từ content version/variant. Worker chỉ xóa file của asset đủ điều kiện; lỗi storage cần được giám sát vận hành.
 - Domain events lưu **90 ngày**, notification deliveries lưu **30 ngày**; job outbox đã dispatch dọn sau 7 ngày. Lịch chạy maintenance thuộc worker.
 - **Worker cần Redis** để nhận job BullMQ, dispatch, scheduling và retention. Môi trường dev **không có Redis chỉ chạy API** (`pnpm dev:api`), không khởi chạy worker; không xem test Redis bị skip là đã được kiểm thử.
+
+## MFA TOTP (AUTH-02)
+
+- Tai khoan owner seed `owner@tdh.local` khong duoc bat MFA san. Sau lan dang nhap dau tien, cac API duoc bao ve tra `403 MFA_REQUIRED` cho den khi user hoan thanh `/auth/mfa/setup` va xac nhan ma TOTP.
+- Owner/Admin bat buoc MFA. Dang nhap sau khi bat MFA phai hoan thanh buoc ma tai `/auth/mfa` truoc khi co session day du.
+- Nguong chan thu OTP va dang nhap: `AUTH_RATE_LIMIT_MAX_FAILURES` (mac dinh 5), `AUTH_RATE_LIMIT_WINDOW_MIN` (mac dinh 15). Khong dat cau hinh tat MFA cho production.
