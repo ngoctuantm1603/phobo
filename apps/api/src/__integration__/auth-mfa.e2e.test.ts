@@ -136,9 +136,65 @@ describe('AUTH-02 MFA owner enrollment and login', () => {
     expect(replay.statusCode).toBe(401);
     expect(replay.json<{ error: { code: string } }>().error.code).toBe('MFA_CODE_INVALID');
 
-    // A code from the previous valid step is accepted only if it was not used.
-    // The current code is already consumed by setup; advance to the next step without sleeping
-    // by ensuring that a second user login cannot bypass the pending challenge.
+    const challenge = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/mfa/challenge',
+      headers: { cookie: pendingCookie },
+      payload: { code: totp(body.secret_base32, Date.now() + 30_000) },
+    });
+    expect(challenge.statusCode).toBe(200);
+    const sessionCookie = cookies(challenge.headers['set-cookie']);
+    expect(sessionCookie).toMatch(/phobo_sid=[^;\s]+/);
+    const verifiedMe = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { cookie: sessionCookie },
+    });
+    expect(verifiedMe.statusCode).toBe(200);
+
+    const loginAudit = await sys.auditLog.findFirstOrThrow({
+      where: { organizationId: orgId, action: 'auth.login', actorUserId: userId },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(loginAudit.payload).toMatchObject({ userId, organizationId: orgId, mfa: true });
+    const verifiedSession = await sys.session.findFirstOrThrow({
+      where: { userId, organizationId: orgId, mfaVerifiedAt: { not: null } },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(verifiedSession.mfaVerifiedAt).not.toBeNull();
+
+    const third = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email, password },
+    });
+    expect(third.statusCode).toBe(202);
+    const rateLimitedCookie = cookies(third.headers['set-cookie']);
+    const rateLimitIp = `203.0.113.${(stamp % 200) + 20}`;
+    for (let i = 0; i < 4; i += 1) {
+      const invalid = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/mfa/challenge',
+        remoteAddress: rateLimitIp,
+        headers: { cookie: rateLimitedCookie },
+        payload: { code: '000000' },
+      });
+      expect(invalid.statusCode).toBe(401);
+    }
+    const blocked = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/mfa/challenge',
+      remoteAddress: rateLimitIp,
+      headers: { cookie: rateLimitedCookie },
+      payload: { code: '000000' },
+    });
+    expect(blocked.statusCode).toBe(429);
+    const failedAudit = await sys.auditLog.findFirstOrThrow({
+      where: { organizationId: orgId, action: 'auth.mfa_failed', actorUserId: userId },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(failedAudit.payload).toMatchObject({ reason: 'rate_limit' });
+
     const disable = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/mfa/disable',

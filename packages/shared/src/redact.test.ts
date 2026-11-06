@@ -20,11 +20,19 @@ describe('redact', () => {
     expect(redact({ pageId: '123', count: 4 })).toEqual({ pageId: '123', count: 4 });
   });
 
-  it('che toàn bộ dữ liệu MFA nhạy cảm', () => {
-    expect(redact({ secret_base32: 'ABC', otpauth_uri: 'otpauth://x', code: '123456' })).toEqual({
+  it('che secret MFA nhưng giữ error code phục vụ vận hành', () => {
+    expect(
+      redact({
+        secret_base32: 'ABC',
+        otpauth_uri: 'otpauth://x',
+        code: '123456',
+        providerErrorCode: 190,
+      }),
+    ).toEqual({
       secret_base32: REDACTED,
       otpauth_uri: REDACTED,
-      code: REDACTED,
+      code: '123456',
+      providerErrorCode: 190,
     });
   });
 });

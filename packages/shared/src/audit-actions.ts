@@ -128,7 +128,7 @@ export function addAuditRequestId(payload: AuditJsonObject, requestId?: string):
 }
 
 const SENSITIVE_KEY =
-  /(token|cookie|passw|secret|authorization|session|api_?key|license|signature|nonce|code|otpauth_uri)/i;
+  /(token|cookie|passw|secret|authorization|session|api_?key|license|signature|nonce|otpauth_uri)/i;
 const MAX_AUDIT_DEPTH = 10;
 
 function sanitizeAuditValue(value: unknown, key = '', depth = 0): AuditJsonValue | undefined {
