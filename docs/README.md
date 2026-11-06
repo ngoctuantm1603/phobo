@@ -22,6 +22,15 @@ pnpm dev:web        # http://localhost:5173
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build
 ```
 
+## Ứng dụng web nội bộ — WEB-01
+
+- Chạy `pnpm dev:web`, mở `http://localhost:5173`. Router ở `apps/web/src/app/router.tsx`, layout và sidebar ở `app/layout/AppShell.tsx`; route chính tải theo `React.lazy`.
+- Màn hình đặt tại `apps/web/src/features/<feature>/*Screen.tsx`; khi thêm màn hình, khai báo lazy route và kiểm tra quyền của `@phobo/permissions` qua `useAuth().can(action)`. Các màn hình chuyển từ `App.tsx` được tách theo nhóm feature; không thêm endpoint mới.
+- API gọi qua `apps/web/src/lib/api.ts`: `api<T>('/endpoint')` trả dữ liệu có kiểu hoặc ném `ApiError` (`code/status/message/details`). Các màn hình cũ dùng `apiFetch` tương thích Response để giữ nguyên luồng hiện có; cả hai cùng gắn cookie session và CSRF cho request ghi, xử lý đăng nhập/MFA/429 chung.
+- `AuthProvider` trong `lib/auth.tsx` tải `/auth/me`, có `refresh()`, và lọc sidebar theo role. Quyền grant của từng Page luôn được kiểm tra lại tại API (sidebar chỉ xét role).
+- `components/ui.tsx` có Button/Input/Select/Badge/ConfirmDialog/CursorTable/EmptyState/ErrorState/Skeleton; `components/Toast.tsx` nhận sự kiện `phobo:toast`.
+- Kiểm thử `pnpm --filter @phobo/web test` (Vitest/jsdom + Testing Library) bao gồm CSRF, lỗi API, redirect 401/MFA, phân quyền và sidebar. `pnpm test` gốc cũng chạy bộ web.
+
 ## Deploy production
 
 Runbook production, Caddy, backup/restore và rollback: [`docs/DEPLOY.md`](./DEPLOY.md). OPS-02 chỉ chuẩn bị gói deploy trong repo; chưa áp dụng lên VPS TDH cho tới khi TGĐ chốt.

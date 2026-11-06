@@ -1,3 +1,4 @@
+import { apiFetch } from './lib/api';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
 type InsightMetric = 'followers_count' | 'post_engagements' | 'media_views' | 'media_views_unique';
@@ -106,9 +107,9 @@ export default function InsightsScreen() {
 
   async function loadPickers() {
     const [pagesResponse, groupsResponse, brandsResponse] = await Promise.all([
-      fetch('/api/v1/pages', { credentials: 'include' }),
-      fetch('/api/v1/page-groups', { credentials: 'include' }),
-      fetch('/api/v1/org/brands', { credentials: 'include' }),
+      apiFetch('/api/v1/pages', { credentials: 'include' }),
+      apiFetch('/api/v1/page-groups', { credentials: 'include' }),
+      apiFetch('/api/v1/org/brands', { credentials: 'include' }),
     ]);
     if (pagesResponse.ok) {
       const body = await pagesResponse.json();
@@ -130,8 +131,8 @@ export default function InsightsScreen() {
       const pageQuery = dashboardQuery();
       const compareQuery = compareParams();
       const [pagesResponse, compareResponse] = await Promise.all([
-        fetch('/api/v1/insights/pages?' + pageQuery.toString(), { credentials: 'include' }),
-        fetch('/api/v1/insights/compare?' + compareQuery.toString(), { credentials: 'include' }),
+        apiFetch('/api/v1/insights/pages?' + pageQuery.toString(), { credentials: 'include' }),
+        apiFetch('/api/v1/insights/compare?' + compareQuery.toString(), { credentials: 'include' }),
       ]);
       const pagesBody = await safeJson(pagesResponse);
       const compareBody = await safeJson(compareResponse);
@@ -213,7 +214,7 @@ export default function InsightsScreen() {
         setError('Bộ lọc nhóm/brand hiện không có Page nào để sync.');
         return;
       }
-      const response = await fetch('/api/v1/insights/sync', {
+      const response = await apiFetch('/api/v1/insights/sync', {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
@@ -248,7 +249,7 @@ export default function InsightsScreen() {
     setExporting(true);
     setError(null);
     try {
-      const response = await fetch('/api/v1/insights/export.xlsx?' + dashboardQuery().toString(), {
+      const response = await apiFetch('/api/v1/insights/export.xlsx?' + dashboardQuery().toString(), {
         credentials: 'include',
       });
       if (!response.ok) {
@@ -282,7 +283,7 @@ export default function InsightsScreen() {
 
   async function loadSyncRuns(pageId: string) {
     try {
-      const response = await fetch('/api/v1/insights/sync-runs?page_id=' + encodeURIComponent(pageId), {
+      const response = await apiFetch('/api/v1/insights/sync-runs?page_id=' + encodeURIComponent(pageId), {
         credentials: 'include',
       });
       const body = await safeJson(response);
