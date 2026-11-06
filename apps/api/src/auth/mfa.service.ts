@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { generateCsrfToken, generateSessionToken, hashSessionToken } from '@phobo/auth';
+import { generateSessionToken, hashSessionToken } from '@phobo/auth';
 import {
   MfaChallengeSystemRepository,
   SessionSystemRepository,
@@ -19,9 +19,10 @@ import {
 } from '@phobo/shared';
 import { AuditService } from '../audit/audit.service.js';
 import { getConfig } from '../config.js';
-import type { AuthCookies, RequestMeta } from './auth.service.js';
+import type { RequestMeta } from './auth.service.js';
 import type { RequestActor } from './auth.types.js';
 import { LoginRateLimitService } from './rate-limit.service.js';
+import { createAuthSession } from './session-factory.js';
 
 const MFA_CHALLENGE_TTL_MS = 5 * 60_000;
 
@@ -166,7 +167,7 @@ export class MfaService {
         if (!(await challenges.consume(challenge.id))) throw challengeExpired();
 
         await users.touchLastLogin(user.id);
-        const cookies = await this.createSession(
+        const cookies = await createAuthSession(
           new SessionSystemRepository(lookupCtx, tx),
           user.id,
           challenge.organizationId,
@@ -205,13 +206,6 @@ export class MfaService {
 
   async disable(ctx: TenantContext, actor: RequestActor, code: string, meta: RequestMeta) {
     const sys = systemContext('auth-mfa-disable', meta.requestId);
-    if (await new UserRepository(sys).hasActivePrivilegedMembership(actor.userId)) {
-      throw new AppError(
-        ErrorCodes.MFA_REQUIRED_FOR_ROLE,
-        'Không thể tắt MFA khi tài khoản đang là Owner/Admin',
-        409,
-      );
-    }
     await this.ensureNotBlocked(actor.userId, meta.ip);
     try {
       const result = await withSystemTx(sys, async (tx) => {
@@ -275,29 +269,6 @@ export class MfaService {
     const activeKid = keys.keys().next().value as string | undefined;
     if (!activeKid) throw new Error('PHOBO_MASTER_KEYS không có active kid');
     return createSecretBox(keys, activeKid);
-  }
-
-  private async createSession(
-    sessions: SessionSystemRepository,
-    userId: string,
-    organizationId: string,
-    meta: RequestMeta,
-    mfaVerified: boolean,
-  ): Promise<AuthCookies> {
-    const cfg = getConfig();
-    const sessionToken = generateSessionToken();
-    const csrfToken = generateCsrfToken();
-    const expiresAt = new Date(Date.now() + cfg.SESSION_TTL_HOURS * 60 * 60_000);
-    await sessions.create({
-      userId,
-      organizationId,
-      tokenHash: hashSessionToken(sessionToken),
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-      expiresAt,
-      mfaVerifiedAt: mfaVerified ? new Date() : null,
-    });
-    return { sessionToken, csrfToken, expiresAt };
   }
 }
 
