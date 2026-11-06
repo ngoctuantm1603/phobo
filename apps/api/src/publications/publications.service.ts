@@ -110,7 +110,7 @@ export class PublicationService {
     const row = await new PublicationRepository(ctx).findById(publicationId);
     if (!row) throw notFound();
     await this.assertPagePermission(ctx, actor, 'publication.view', row.facebookPageId);
-    return { data: row };
+    return { data: { ...row, provider_processing: isProviderProcessing(row) } };
   }
 
   async attempts(ctx: TenantContext, actor: RequestActor, publicationId: string) {
@@ -143,13 +143,7 @@ export class PublicationService {
     ensureScheduledAt(input.scheduledAt, now);
 
     const resolved = await this.content.resolveForPage(ctx, input.contentItemId, input.pageId);
-    if (
-      resolved.contentType === 'video' ||
-      resolved.contentType === 'reel' ||
-      resolved.contentType === 'story'
-    ) {
-      throw unsupportedInV1(resolved.contentType);
-    }
+    validateFrozenMedia(resolved);
 
     const renderedPayload = {
       content_type: resolved.contentType,
@@ -468,10 +462,6 @@ function conflict(message: string): AppError {
   return new AppError(ErrorCodes.CONFLICT, message, 409);
 }
 
-function unsupportedInV1(contentType: string): AppError {
-  return new AppError('UNSUPPORTED_IN_V1' as never, `content_type ${contentType} chưa được hỗ trợ ở V1`, 422);
-}
-
 function invalidTransition(from: PublicationStatus, allowed: PublicationStatus[]): AppError {
   return new AppError(
     'INVALID_TRANSITION' as never,
@@ -482,6 +472,46 @@ function invalidTransition(from: PublicationStatus, allowed: PublicationStatus[]
       allowed,
     },
   );
+}
+
+function validateFrozenMedia(resolved: Awaited<ReturnType<ContentService['resolveForPage']>>): void {
+  if (!['video', 'reel', 'story'].includes(resolved.contentType)) return;
+
+  const fields: Array<{ field: string; message: string }> = [];
+  if (resolved.link !== null && resolved.link !== undefined && resolved.link.trim()) {
+    fields.push({ field: 'link', message: `${resolved.contentType} không hỗ trợ link` });
+  }
+
+  const media = resolved.media;
+  if (media.length !== 1) {
+    fields.push({ field: 'media', message: 'Cần đúng 1 media' });
+  } else {
+    const item = media[0]!;
+    if (item.status !== 'ready') {
+      fields.push({ field: 'media', message: 'Media phải ở trạng thái ready' });
+    }
+    if ((resolved.contentType === 'video' || resolved.contentType === 'reel') && item.kind !== 'video') {
+      fields.push({ field: 'media', message: 'Sai loại media cho content_type' });
+    }
+    if (resolved.contentType === 'story' && item.kind !== 'video' && item.kind !== 'image') {
+      fields.push({ field: 'media', message: 'Story chỉ nhận image hoặc video' });
+    }
+    if (resolved.contentType === 'reel' && item.durationMs !== null && item.durationMs > 90_000) {
+      fields.push({ field: 'media', message: 'Reel tối đa 90 giây' });
+    }
+  }
+
+  if (fields.length) {
+    throw new AppError(ErrorCodes.VALIDATION, 'Media không hợp lệ để tạo publication', 422, { fields });
+  }
+}
+
+function isProviderProcessing(row: Publication): boolean {
+  if (row.status !== 'published' || row.providerPermalink !== null) return false;
+  const payload = row.renderedPayload;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  const contentType = (payload as { content_type?: unknown }).content_type;
+  return contentType === 'video' || contentType === 'reel' || contentType === 'story';
 }
 
 function validateVariantOverrides(

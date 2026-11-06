@@ -20,7 +20,7 @@ const owner: RequestActor = {
 afterEach(() => vi.restoreAllMocks());
 
 describe('PublicationService', () => {
-  it('từ chối video/reel/story trước khi ghi publication', async () => {
+  it('trả VALIDATION khi video không có đúng một media ready', async () => {
     const content = {
       resolveForPage: vi.fn().mockResolvedValue({
         versionId: '44444444-4444-4444-8444-444444444444',
@@ -41,8 +41,64 @@ describe('PublicationService', () => {
         scheduledAt: new Date(Date.now() + 120_000),
         actor: owner,
       }),
-    ).rejects.toMatchObject({ code: 'UNSUPPORTED_IN_V1', status: 422 });
+    ).rejects.toMatchObject({
+      code: 'VALIDATION',
+      status: 422,
+      details: { fields: [{ field: 'media' }] },
+    });
     expect(content.resolveForPage).toHaveBeenCalledOnce();
+  });
+
+  it('trả VALIDATION khi reel dài hơn 90 giây', async () => {
+    const content = {
+      resolveForPage: vi.fn().mockResolvedValue({
+        versionId: '44444444-4444-4444-8444-444444444444',
+        approvalId: '55555555-5555-4555-8555-555555555555',
+        contentType: 'reel',
+        body: 'reel',
+        link: null,
+        media: [
+          {
+            mediaId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            storageKey: 'org/reel.mp4',
+            sha256: 'a'.repeat(64),
+            kind: 'video',
+            status: 'ready',
+            durationMs: 120_000,
+          },
+        ],
+        seedComments: [],
+      }),
+    };
+    const service = new PublicationService(content as never, { record: vi.fn() } as never);
+
+    await expect(
+      service.createFrozen(ctx, {
+        pageId: '66666666-6666-4666-8666-666666666666',
+        contentItemId: '77777777-7777-4777-8777-777777777777',
+        scheduledAt: new Date(Date.now() + 120_000),
+        actor: owner,
+      }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION',
+      status: 422,
+      details: { fields: [{ field: 'media', message: 'Reel tối đa 90 giây' }] },
+    });
+  });
+
+  it('GET đánh dấu provider_processing cho video published chưa có permalink', async () => {
+    vi.spyOn(PublicationRepository.prototype, 'findById').mockResolvedValue({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      facebookPageId: '66666666-6666-4666-8666-666666666666',
+      status: 'published',
+      providerPermalink: null,
+      renderedPayload: { content_type: 'video' },
+    } as never);
+    const service = new PublicationService({} as never, {} as never);
+
+    await expect(
+      service.get(ctx, owner, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+    ).resolves.toMatchObject({ data: { provider_processing: true } });
   });
 
   it('từ chối lịch dưới 1 phút trước khi resolve content', async () => {

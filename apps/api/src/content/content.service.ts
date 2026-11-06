@@ -367,6 +367,9 @@ export class ContentService {
         mediaId: media.id,
         storageKey: media.storageKey,
         sha256: media.sha256,
+        kind: media.kind,
+        status: media.status,
+        durationMs: media.durationMs,
       })),
       seedComments: item.currentVersion.seedComments,
     };
@@ -394,7 +397,14 @@ export class ContentService {
       body: input.body,
       linkUrl: input.linkUrl,
       seedComments: input.seedComments,
-      media: media.map((row) => ({ id: row.id, kind: row.kind, status: row.status })),
+      media: media.map((row) => ({
+        id: row.id,
+        // Page stories accept either a photo or a video. The shared V1 validator treats
+        // every non-photo type as video-only, so normalize story media here while preserving
+        // its ready-state/count checks.
+        kind: contentType === 'story' ? 'video' : row.kind,
+        status: row.status,
+      })),
     });
     if (issues.length) {
       throw new AppError(ErrorCodes.VALIDATION, 'Nội dung không hợp lệ', 422, { fields: issues });
