@@ -314,6 +314,78 @@ describe('GraphMetaAdapter', () => {
       permalink: 'https://facebook.com/reel/1',
       videoStatus: 'ready',
     });
+    expect(new URL(mock.calls[3]!.url).searchParams.get('fields')).toBe('permalink_url,status{video_status}');
+  });
+
+  it('rupload timeout is inactivity per emitted chunk, not one deadline for the whole file', async () => {
+    const chunkBytes = 4 * 1024 * 1024;
+    const mock = queuedFetch(
+      response({ video_id: 'video-slow' }),
+      response({ success: true }),
+      response({ video_id: 'video-slow' }),
+    );
+    const beforeMediaUpload = vi.fn(async () => undefined);
+    const adapter = new GraphMetaAdapter(config, {
+      fetch: mock.fetch,
+      uploadTimeoutMs: 30,
+      openMedia: async () => ({
+        size: chunkBytes + 1,
+        contentType: 'video/mp4',
+        filename: 'slow-reel.mp4',
+        stream: () =>
+          Readable.from(
+            (async function* () {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              yield Buffer.alloc(chunkBytes);
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              yield Buffer.alloc(1);
+            })(),
+          ),
+        slice: async () => Buffer.alloc(0),
+      }),
+    });
+
+    await expect(
+      adapter.publish(
+        'token',
+        'page',
+        { type: 'reel', message: 'slow but active', media: { storageKey: 'slow.mp4', sha256: 'sha' } },
+        undefined,
+        { beforeMediaUpload },
+      ),
+    ).resolves.toEqual({ providerPostId: 'video-slow' });
+    expect(beforeMediaUpload).toHaveBeenCalledTimes(2);
+    expect(mock.calls).toHaveLength(3);
+  });
+
+  it('rupload inactivity timeout before the next chunk remains NOT_SENT', async () => {
+    const mock = queuedFetch(response({ video_id: 'video-stalled' }), response({ success: true }));
+    const adapter = new GraphMetaAdapter(config, {
+      fetch: mock.fetch,
+      uploadTimeoutMs: 15,
+      openMedia: async () => ({
+        size: 4,
+        contentType: 'video/mp4',
+        filename: 'stalled.mp4',
+        stream: () =>
+          Readable.from(
+            (async function* () {
+              await new Promise((resolve) => setTimeout(resolve, 30));
+              yield Buffer.alloc(4);
+            })(),
+          ),
+        slice: async () => Buffer.alloc(4),
+      }),
+    });
+
+    await expect(
+      adapter.publish('token', 'page', {
+        type: 'story',
+        message: '',
+        media: { storageKey: 'stalled.mp4', sha256: 'sha' },
+      }),
+    ).rejects.toMatchObject({ kind: 'NOT_SENT' });
+    expect(mock.calls).toHaveLength(2);
   });
 
   it('rupload network error is NOT_SENT; finish network error is SENT_UNKNOWN', async () => {
@@ -337,6 +409,29 @@ describe('GraphMetaAdapter', () => {
     await expect(
       new GraphMetaAdapter(config, { fetch: finish.fetch, openMedia }).publish('token', 'page', data),
     ).rejects.toMatchObject({ kind: 'SENT_UNKNOWN' });
+  });
+
+  it('getPostPermalink maps processing/error status and preserves permission classification', async () => {
+    const mock = queuedFetch(
+      response({ status: { video_status: 'PROCESSING' } }),
+      response({ status: { video_status: 'error' } }),
+      response({ error: { code: 190, error_subcode: 463 } }, 400),
+    );
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
+
+    await expect(adapter.getPostPermalink('token', 'video-1')).resolves.toEqual({
+      permalink: null,
+      videoStatus: 'processing',
+    });
+    await expect(adapter.getPostPermalink('token', 'video-1')).resolves.toEqual({
+      permalink: null,
+      videoStatus: 'error',
+    });
+    await expect(adapter.getPostPermalink('token', 'video-1')).rejects.toMatchObject({
+      kind: 'PERMISSION',
+      code: 190,
+      subcode: 463,
+    });
   });
 
   it('image story stages unpublished photo then finishes photo_stories', async () => {
