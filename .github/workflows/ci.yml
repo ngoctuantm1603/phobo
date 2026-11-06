@@ -61,24 +61,47 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          allow_file="$(mktemp)"
-          trap 'rm -f "$allow_file"' EXIT
-          python3 - >"$allow_file" <<'PY'
+          python3 - <<'PY'
           import datetime
           import json
+          import subprocess
 
           with open('.pnpm-audit-allow.json', encoding='utf-8') as handle:
               exceptions = json.load(handle)['exceptions']
           today = datetime.date.today()
+          allowed = {}
           for entry in exceptions:
               if not entry['reason'].strip() or datetime.date.fromisoformat(entry['expires']) < today:
                   raise SystemExit(f"Expired/undocumented audit exception: {entry['cve']}")
-              print(entry['cve'])
+              allowed[entry['cve']] = entry
+
+          result = subprocess.run(['pnpm', 'audit', '--json'], capture_output=True, text=True)
+          audit = json.loads(result.stdout or '{}')
+          unresolved = []
+          used = set()
+          for advisory in audit.get('advisories', {}).values():
+              if advisory.get('severity') not in {'high', 'critical'}:
+                  continue
+              cves = advisory.get('cves') or []
+              matched = next((cve for cve in cves if cve in allowed), None)
+              if matched:
+                  used.add(matched)
+                  print(f"Allowed {matched}: {advisory.get('title', '')}")
+              else:
+                  unresolved.append(advisory)
+
+          if unresolved:
+              for advisory in unresolved:
+                  print(
+                      f"Unallowed {advisory.get('severity')} advisory: "
+                      f"{advisory.get('title', '')} ({','.join(advisory.get('cves') or [])})"
+                  )
+              raise SystemExit(1)
+
+          unused = set(allowed) - used
+          if unused:
+              raise SystemExit(f"Stale audit exceptions no longer needed: {sorted(unused)}")
           PY
-          mapfile -t allowed <"$allow_file"
-          args=()
-          for cve in "${allowed[@]}"; do args+=(--ignore "$cve"); done
-          pnpm audit --audit-level=high "${args[@]}"
       - name: Secret scan (gitleaks detect only)
         uses: gitleaks/gitleaks-action@v2
         env:

@@ -35,12 +35,22 @@ describe('general write-route limiter', () => {
     expect(writeRateLimitSubject('127.0.0.1')).toBe('ip:127.0.0.1');
   });
 
+  it('isolates counters between test app limiter instances', async () => {
+    const first = new WriteRateLimiter();
+    const second = new WriteRateLimiter();
+    expect((await first.consume('api:write:write:session:same', 1)).allowed).toBe(true);
+    expect((await first.consume('api:write:write:session:same', 1)).allowed).toBe(false);
+    expect((await second.consume('api:write:write:session:same', 1)).allowed).toBe(true);
+    first.close();
+    second.close();
+  });
+
   it.runIf(Boolean(process.env.REDIS_URL))(
     'uses Redis for the 120/minute boundary and limit 0 bypass',
     async () => {
       const redisUrl = process.env.REDIS_URL!;
       const key = `test:api:write:${randomUUID()}`;
-      const limiter = new WriteRateLimiter(redisUrl);
+      const limiter = new WriteRateLimiter(redisUrl, '');
       const redis = new Redis(redisUrl, {
         lazyConnect: true,
         maxRetriesPerRequest: 0,

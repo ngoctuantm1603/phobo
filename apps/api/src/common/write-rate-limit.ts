@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { hashSessionToken } from '@phobo/auth';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -29,8 +30,17 @@ export class WriteRateLimiter {
   private readonly memory = new Map<string, Counter>();
   private redis: Redis | null = null;
   private redisFailedUntil = 0;
+  private readonly keyPrefix: string;
 
-  constructor(private readonly redisUrl?: string) {}
+  constructor(
+    private readonly redisUrl?: string,
+    keyPrefix?: string,
+  ) {
+    // Integration files can create several app instances against one Redis service.
+    // A per-instance test namespace prevents counters from one file/run leaking into another,
+    // while production keys stay stable for cross-process enforcement.
+    this.keyPrefix = keyPrefix ?? (process.env.NODE_ENV === 'test' ? `test:${randomUUID()}:` : '');
+  }
 
   private async readyRedis(): Promise<Redis | null> {
     if (!this.redisUrl || Date.now() < this.redisFailedUntil) return null;
@@ -54,10 +64,16 @@ export class WriteRateLimiter {
 
   async consume(key: string, limit: number): Promise<{ allowed: boolean; retryAfter: number }> {
     if (limit === 0) return { allowed: true, retryAfter: 0 };
+    const scopedKey = `${this.keyPrefix}${key}`;
     const redis = await this.readyRedis();
     if (redis) {
       try {
-        const result = await redis.multi().incr(key).pexpire(key, WINDOW_MS, 'NX').pttl(key).exec();
+        const result = await redis
+          .multi()
+          .incr(scopedKey)
+          .pexpire(scopedKey, WINDOW_MS, 'NX')
+          .pttl(scopedKey)
+          .exec();
         if (!result || result.some(([error]) => error))
           throw new Error('Redis rate limit transaction failed');
         const count = Number(result[0]?.[1]);
@@ -71,12 +87,12 @@ export class WriteRateLimiter {
     if (this.memory.size > 20_000) {
       for (const [itemKey, entry] of this.memory) if (entry.expiresAt <= now) this.memory.delete(itemKey);
     }
-    const old = this.memory.get(key);
+    const old = this.memory.get(scopedKey);
     const next =
       old && old.expiresAt > now
         ? { count: old.count + 1, expiresAt: old.expiresAt }
         : { count: 1, expiresAt: now + WINDOW_MS };
-    this.memory.set(key, next);
+    this.memory.set(scopedKey, next);
     return {
       allowed: next.count <= limit,
       retryAfter: Math.max(1, Math.ceil((next.expiresAt - now) / 1_000)),
