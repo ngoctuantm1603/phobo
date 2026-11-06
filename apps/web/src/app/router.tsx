@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { createBrowserRouter, Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
+import { createBrowserRouter, Link, Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
 import type { Action } from '@phobo/permissions';
 import { useAuth } from '../lib/auth';
 import { decideAccess } from '../lib/access';
@@ -16,6 +16,7 @@ const Invitations = lazy(() => import('../features/auth/InviteAcceptScreen'));
 const Organization = lazy(() => import('../features/org/OrgScreen'));
 const Notifications = lazy(() => import('../features/notifications/NotificationsScreen'));
 const ContentList = lazy(() => import('../features/content/ContentListScreen'));
+const ContentCreate = lazy(() => import('../features/content/ContentCreateScreen'));
 const ContentDetail = lazy(() => import('../features/content/ContentDetailScreen'));
 const Media = lazy(() => import('../features/media/MediaScreen'));
 const CampaignList = lazy(() => import('../features/campaigns/CampaignListScreen'));
@@ -40,14 +41,23 @@ function Protected({ action }: { action?: Action }) {
   if (decision === 'login')
     return <Navigate to={`/login?returnTo=${encodeURIComponent(location.pathname)}`} replace />;
   if (decision === 'mfa') return <Navigate to="/auth/mfa/setup" replace />;
-  if (decision === 'forbidden')
-    return (
-      <div role="alert" className="p-8">
-        <h1 className="text-xl font-semibold">Không có quyền truy cập (403)</h1>
-        <p>Bạn không có quyền mở màn hình này.</p>
-      </div>
-    );
+  if (decision === 'forbidden') return <ForbiddenScreen />;
   return <Outlet />;
+}
+
+export function ForbiddenScreen() {
+  return (
+    <div role="alert" className="p-8">
+      <h1 className="text-xl font-semibold">Không có quyền truy cập (403)</h1>
+      <p>Bạn không có quyền mở màn hình này.</p>
+      <Link
+        className="mt-4 inline-flex rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+        to="/"
+      >
+        Về tổng quan
+      </Link>
+    </div>
+  );
 }
 
 function ParamContent() {
@@ -129,6 +139,19 @@ export const router = createBrowserRouter([
                     <ContentList />
                   </Deferred>
                 ),
+              },
+              {
+                element: <Protected action="content.create" />,
+                children: [
+                  {
+                    path: '/content/new',
+                    element: (
+                      <Deferred>
+                        <ContentCreate />
+                      </Deferred>
+                    ),
+                  },
+                ],
               },
               {
                 path: '/content/:id',

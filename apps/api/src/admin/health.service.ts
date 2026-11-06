@@ -19,7 +19,12 @@ export interface HealthReport {
   worker: { instances: WorkerHealthInstance[]; missing: boolean };
   outbox: { pending: number; oldestPendingAgeSec: number | null; claimedStale: number };
   deliveries: { pending: number; failed: number };
-  disk: { mediaPath: string; freeBytes: number; freePct: number };
+  disk: {
+    mediaPath: string;
+    freeBytes: number;
+    freePct: number;
+    error?: 'MEDIA_PATH_UNAVAILABLE';
+  };
   version: string;
   time: string;
 }
@@ -75,6 +80,7 @@ export class HealthService {
         workerMissing: worker.missing,
         oldestPendingAgeSec: outbox.oldestPendingAgeSec,
         diskFreePct: disk.freePct,
+        diskError: disk.error,
       }),
       db,
       redis,
@@ -88,7 +94,7 @@ export class HealthService {
   }
 }
 
-async function diskHealth(mediaPath: string): Promise<HealthReport['disk']> {
+export async function diskHealth(mediaPath: string): Promise<HealthReport['disk']> {
   try {
     const stats = await statfs(mediaPath);
     const freeBytes = Number(stats.bsize) * Number(stats.bavail);
@@ -99,7 +105,7 @@ async function diskHealth(mediaPath: string): Promise<HealthReport['disk']> {
       freePct: totalBytes > 0 ? (freeBytes / totalBytes) * 100 : 0,
     };
   } catch {
-    return { mediaPath, freeBytes: 0, freePct: 0 };
+    return { mediaPath, freeBytes: 0, freePct: 0, error: 'MEDIA_PATH_UNAVAILABLE' };
   }
 }
 
@@ -109,12 +115,14 @@ export function healthStatus(input: {
   workerMissing: boolean;
   oldestPendingAgeSec: number | null;
   diskFreePct: number;
+  diskError?: HealthReport['disk']['error'];
 }): HealthReport['status'] {
   if (!input.dbOk) return 'down';
   if (
     input.redisOk === false ||
     input.workerMissing ||
     (input.oldestPendingAgeSec ?? 0) > OUTBOX_DEGRADED_AGE_SEC ||
+    input.diskError === 'MEDIA_PATH_UNAVAILABLE' ||
     input.diskFreePct < DISK_DEGRADED_PCT
   ) {
     return 'degraded';

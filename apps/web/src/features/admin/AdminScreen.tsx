@@ -1,6 +1,8 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState } from 'react';
 import type { Health } from '../../lib/models';
+import { ErrorState } from '../../components/ui';
+import { formatDateTime } from '../../lib/format';
 
 export interface AdminOutboxRow {
   kind: string;
@@ -35,6 +37,7 @@ export function AdminScreen() {
   const [queues, setQueues] = useState<AdminQueueRow[]>([]);
   const [queueOutbox, setQueueOutbox] = useState<{ pending: number; stale: number } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     void loadAdmin();
@@ -42,30 +45,39 @@ export function AdminScreen() {
 
   async function loadAdmin() {
     setMessage(null);
-    const [healthRes, outboxRes, flagsRes, queuesRes] = await Promise.all([
-      apiFetch('/api/v1/admin/health', { credentials: 'include' }),
-      apiFetch('/api/v1/admin/outbox?status=pending&limit=50', { credentials: 'include' }),
-      apiFetch('/api/v1/admin/flags', { credentials: 'include' }),
-      apiFetch('/api/v1/admin/queues', { credentials: 'include' }),
-    ]);
-    if (!healthRes.ok || !outboxRes.ok || !flagsRes.ok || !queuesRes.ok) {
-      setMessage(
-        healthRes.status === 401
-          ? 'Cần đăng nhập trước khi mở /admin.'
-          : 'Trang admin chỉ dành cho Owner/Admin.',
-      );
-      if (healthRes.ok) setHealth((await healthRes.json()) as Health);
-      return;
+    setLoadError(null);
+    try {
+      const [healthRes, outboxRes, flagsRes, queuesRes] = await Promise.all([
+        apiFetch('/api/v1/admin/health', { credentials: 'include' }),
+        apiFetch('/api/v1/admin/outbox?status=pending&limit=50', { credentials: 'include' }),
+        apiFetch('/api/v1/admin/flags', { credentials: 'include' }),
+        apiFetch('/api/v1/admin/queues', { credentials: 'include' }),
+      ]);
+      const responses = [healthRes, outboxRes, flagsRes, queuesRes];
+      const failed = responses.find((response) => !response.ok);
+      if (failed) {
+        if (healthRes.ok) setHealth((await healthRes.json()) as Health);
+        setLoadError(
+          failed.status === 401
+            ? 'Cần đăng nhập trước khi mở /admin.'
+            : failed.status === 403
+              ? 'Bạn không có quyền đọc dữ liệu quản trị.'
+              : 'Không tải được dữ liệu quản trị. Vui lòng thử lại.',
+        );
+        return;
+      }
+      setHealth((await healthRes.json()) as Health);
+      setOutbox(((await outboxRes.json()) as { data: AdminOutboxRow[] }).data);
+      setFlags(((await flagsRes.json()) as { data: AdminFlagRow[] }).data);
+      const queueBody = (await queuesRes.json()) as {
+        data: AdminQueueRow[];
+        outbox: { pending: number; stale: number };
+      };
+      setQueues(queueBody.data);
+      setQueueOutbox(queueBody.outbox);
+    } catch {
+      setLoadError('Không thể kết nối để tải dữ liệu quản trị. Vui lòng thử lại.');
     }
-    setHealth((await healthRes.json()) as Health);
-    setOutbox(((await outboxRes.json()) as { data: AdminOutboxRow[] }).data);
-    setFlags(((await flagsRes.json()) as { data: AdminFlagRow[] }).data);
-    const queueBody = (await queuesRes.json()) as {
-      data: AdminQueueRow[];
-      outbox: { pending: number; stale: number };
-    };
-    setQueues(queueBody.data);
-    setQueueOutbox(queueBody.outbox);
   }
 
   async function toggleFlag(flag: AdminFlagRow, scope: 'organization' | 'global') {
@@ -101,6 +113,11 @@ export function AdminScreen() {
           </a>
         </div>
         {message && <p className="mt-4 text-sm">{message}</p>}
+        {loadError && (
+          <div className="mt-4">
+            <ErrorState message={loadError} retry={() => void loadAdmin()} />
+          </div>
+        )}
         {health && (
           <>
             <section className="mt-6 grid gap-3 md:grid-cols-4">
@@ -121,8 +138,16 @@ export function AdminScreen() {
               />
               <AdminCard
                 title="Disk"
-                tone={health.disk.freePct < 10 ? 'error' : health.disk.freePct < 20 ? 'warn' : 'ok'}
-                value={`${health.disk.freePct.toFixed(1)}% · ${formatBytes(health.disk.freeBytes)}`}
+                tone={
+                  diskHealthError(health)
+                    ? 'error'
+                    : health.disk.freePct < 10
+                      ? 'error'
+                      : health.disk.freePct < 20
+                        ? 'warn'
+                        : 'ok'
+                }
+                value={diskHealthValue(health)}
               />
               <AdminCard title="Outbox pending" value={String(health.outbox.pending)} />
               <AdminCard title="Claim stale" value={String(health.outbox.claimedStale)} />
@@ -145,7 +170,7 @@ export function AdminScreen() {
                     <tr key={worker.workerId} className="border-t">
                       <td className="p-2 font-mono">{worker.workerId}</td>
                       <td>{worker.version}</td>
-                      <td>{new Date(worker.lastSeenAt).toLocaleString()}</td>
+                      <td>{formatDateTime(worker.lastSeenAt)}</td>
                       <td>{worker.ageSec}s</td>
                     </tr>
                   ))}
@@ -204,7 +229,7 @@ export function AdminScreen() {
                   <td className="font-mono">{row.aggregateId}</td>
                   <td>{row.generation}</td>
                   <td>{row.attempts}</td>
-                  <td>{new Date(row.availableAt).toLocaleString()}</td>
+                  <td>{formatDateTime(row.availableAt)}</td>
                   <td>{row.lastError ?? '—'}</td>
                 </tr>
               ))}
@@ -275,6 +300,19 @@ export function formatBytes(value: number): string {
   if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KiB`;
   if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MiB`;
   return `${(value / 1024 ** 3).toFixed(1)} GiB`;
+}
+
+type HealthWithDiskError = Health & {
+  disk: Health['disk'] & { error?: 'MEDIA_PATH_UNAVAILABLE' };
+};
+
+export function diskHealthError(health: Health): boolean {
+  return (health as HealthWithDiskError).disk.error === 'MEDIA_PATH_UNAVAILABLE';
+}
+
+export function diskHealthValue(health: Health): string {
+  if (diskHealthError(health)) return 'Không đọc được thư mục media (MEDIA_PATH)';
+  return `${health.disk.freePct.toFixed(1)}% · ${formatBytes(health.disk.freeBytes)}`;
 }
 
 export function readCookie(name: string): string | null {
