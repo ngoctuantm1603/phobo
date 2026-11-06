@@ -48,6 +48,9 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
   if (row.status === 'published' && row.providerPostId) {
     const providerPostId = row.providerPostId;
     const payload = parseRenderedPublication(row.renderedPayload);
+    const needsPermalink = isVideoPublication(payload.content_type) && !row.providerPermalink;
+    const hasSeedComments = (payload.seed_comments ?? []).length > 0;
+    if (!needsPermalink && !hasSeedComments) return;
     const page = await ctx.tenant(row.organizationId).pages.findById(row.facebookPageId);
     if (!page) return;
     const token = await ctx.secrets.reveal(page.pageTokenEnc, {
@@ -57,10 +60,10 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
       resourceId: page.id,
       aadField: 'page_token',
     });
-    if (isVideoPublication(payload.content_type) && !row.providerPermalink) {
+    if (needsPermalink) {
       await reconcilePublishedVideoPermalink(job, ctx, row, providerPostId, token);
     }
-    if ((payload.seed_comments ?? []).length > 0) {
+    if (hasSeedComments) {
       await ensureAndDeliverSeedComments(
         ctx,
         row.organizationId,
@@ -216,6 +219,7 @@ async function reconcilePublishedVideoPermalink(
   row: {
     id: string;
     organizationId: string;
+    generation: number;
     needsReviewReason: string | null;
   },
   providerPostId: string,
@@ -271,9 +275,11 @@ async function reconcilePublishedVideoPermalink(
     return;
   }
 
-  if (job.generation >= 3) return;
-  const nextGeneration = job.generation + 1;
-  const retryMs = reconcileRetryDelayMs(nextGeneration);
+  const attempt = permalinkReconcileAttempt(job.generation, row.generation);
+  if (attempt >= 3) return;
+  const nextAttempt = attempt + 1;
+  const nextGeneration = permalinkReconcileGeneration(row.generation, nextAttempt, job.generation);
+  const retryMs = reconcileRetryDelayMs(nextAttempt);
   if (retryMs === null) return;
   await new JobOutboxRepository(org).enqueue({
     kind: 'reconcile',
@@ -281,6 +287,20 @@ async function reconcilePublishedVideoPermalink(
     generation: nextGeneration,
     availableAt: new Date(Date.now() + retryMs),
   });
+}
+
+function permalinkReconcileAttempt(jobGeneration: number, publicationGeneration: number): number {
+  const base = publicationGeneration * 10;
+  return jobGeneration > base && jobGeneration <= base + 9 ? jobGeneration - base : jobGeneration;
+}
+
+function permalinkReconcileGeneration(
+  publicationGeneration: number,
+  attempt: number,
+  currentJobGeneration: number,
+): number {
+  const base = publicationGeneration * 10;
+  return currentJobGeneration > base && currentJobGeneration <= base + 9 ? base + attempt : attempt;
 }
 
 function validPublishedAt(value: string): Date {

@@ -269,10 +269,11 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
         ['notify'],
       );
       if (payload && isVideoPublication(payload.content_type) && !provider?.permalink) {
+        const reconcileGeneration = row.generation * 10 + 1;
         await outbox.enqueue({
           kind: 'reconcile',
           aggregateId: row.id,
-          generation: 1,
+          generation: reconcileGeneration,
           availableAt: new Date(now.getTime() + (reconcileRetryDelayMs(1) ?? 60_000)),
         });
       }

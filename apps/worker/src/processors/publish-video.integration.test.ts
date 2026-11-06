@@ -96,18 +96,18 @@ describe('PUBLISH-02 worker DB integration', () => {
     expect(adapter.uploads.at(-1)).toMatchObject({ type: 'video', chunks: 3 });
     expect(touch).toHaveBeenCalledTimes(3);
     expect(reconcile).toHaveLength(1);
-    expect(reconcile[0]).toMatchObject({ generation: 1 });
+    expect(reconcile[0]).toMatchObject({ generation: 11 });
     expect(ctx.storage.get).not.toHaveBeenCalled();
     expect(ctx.storage.streamGet).toHaveBeenCalledTimes(1);
 
     adapter.setPostStatus(saved.providerPostId!, { permalink: null, videoStatus: 'processing' });
-    await processReconcile(reconcileJob(publication.id, 1), ctx);
-    await processReconcile(reconcileJob(publication.id, 2), ctx);
+    await processReconcile(reconcileJob(publication.id, 11), ctx);
+    await processReconcile(reconcileJob(publication.id, 12), ctx);
     adapter.setPostStatus(saved.providerPostId!, {
       permalink: 'https://facebook.test/video/' + publication.id,
       videoStatus: 'ready',
     });
-    await processReconcile(reconcileJob(publication.id, 3), ctx);
+    await processReconcile(reconcileJob(publication.id, 13), ctx);
 
     const resolved = await sys.publication.findUniqueOrThrow({ where: { id: publication.id } });
     const generations = await sys.jobOutbox.findMany({
@@ -116,7 +116,7 @@ describe('PUBLISH-02 worker DB integration', () => {
     });
     expect(resolved.status).toBe('published');
     expect(resolved.providerPermalink).toBe('https://facebook.test/video/' + publication.id);
-    expect(generations.map((row) => row.generation)).toEqual([1, 2, 3]);
+    expect(generations.map((row) => row.generation)).toEqual([11, 12, 13]);
     expect(adapter.callCount('getPostPermalink')).toBe(3);
   });
 
@@ -158,7 +158,7 @@ describe('PUBLISH-02 worker DB integration', () => {
     const published = await sys.publication.findUniqueOrThrow({ where: { id: publication.id } });
     adapter.setPostStatus(published.providerPostId!, { permalink: null, videoStatus: 'error' });
 
-    await processReconcile(reconcileJob(publication.id, 1), ctx);
+    await processReconcile(reconcileJob(publication.id, 11), ctx);
 
     const saved = await sys.publication.findUniqueOrThrow({ where: { id: publication.id } });
     const event = await sys.domainEvent.findFirst({
