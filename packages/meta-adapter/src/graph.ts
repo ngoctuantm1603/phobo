@@ -40,7 +40,8 @@ interface RequestOptions {
   query?: Record<string, string | number | undefined>;
   body?: FormData | URLSearchParams | Uint8Array | Readable;
   headers?: Record<string, string>;
-  timeoutMs?: number;
+  /** null disables the request-wide deadline (used by streamed rupload). */
+  timeoutMs?: number | null;
   write?: boolean;
   /** Upload staging is safe to restart, despite each request being a write. */
   staging?: boolean;
@@ -292,7 +293,8 @@ export class GraphMetaAdapter implements MetaAdapter {
       query: { fields: 'permalink_url,status{video_status}' },
       signal,
     });
-    const status = typeof response.status === 'string' ? response.status : response.status?.video_status;
+    const rawStatus = typeof response.status === 'string' ? response.status : response.status?.video_status;
+    const status = rawStatus?.toLowerCase();
     return {
       permalink: response.permalink_url ?? null,
       videoStatus:
@@ -479,7 +481,8 @@ export class GraphMetaAdapter implements MetaAdapter {
       `https://rupload.facebook.com/video-upload/${this.config.graphVersion}/${videoId}`;
     if (!/^https:\/\/rupload\.facebook\.com\//.test(uploadUrl))
       throw new MetaApiError('FATAL', 'Meta rupload URL không hợp lệ');
-    const binary = Readable.from(videoChunkStream(media, key, hooks));
+    const inactivity = createInactivitySignal(signal, this.uploadTimeoutMs);
+    const binary = Readable.from(videoChunkStream(media, key, hooks, inactivity.signal, inactivity.reset));
     try {
       await this.requestJson<Record<string, unknown>>('uploadVideo', uploadUrl, {
         method: 'POST',
@@ -494,10 +497,11 @@ export class GraphMetaAdapter implements MetaAdapter {
           file_size: String(media.size),
           'content-type': 'application/octet-stream',
         },
-        timeoutMs: this.uploadTimeoutMs,
-        signal,
+        timeoutMs: null,
+        signal: inactivity.signal,
       });
     } finally {
+      inactivity.cleanup();
       binary.destroy();
     }
     const finish = new FormData();
@@ -663,7 +667,10 @@ export class GraphMetaAdapter implements MetaAdapter {
     const headers = new Headers();
     if (options.token) headers.set('authorization', `Bearer ${options.token}`);
     for (const [key, value] of Object.entries(options.headers ?? {})) headers.set(key, value);
-    const timeout = createTimeoutSignal(options.signal, options.timeoutMs ?? this.readTimeoutMs);
+    const timeout =
+      options.timeoutMs === null
+        ? { signal: options.signal, cleanup: () => undefined }
+        : createTimeoutSignal(options.signal, options.timeoutMs ?? this.readTimeoutMs);
     let logged = false;
     try {
       const response = await this.fetchImpl(url, {
@@ -739,6 +746,8 @@ async function* videoChunkStream(
   media: { size: number; stream(): Readable },
   storageKey: string,
   hooks?: PublishHooks,
+  signal?: AbortSignal,
+  onChunk?: () => void,
 ): AsyncGenerator<Buffer> {
   const total = Math.ceil(media.size / UPLOAD_CHUNK_BYTES);
   const source = media.stream();
@@ -746,6 +755,12 @@ async function* videoChunkStream(
   let emitted = 0;
   let bytesRead = 0;
   let chunk = Buffer.allocUnsafe(Math.min(media.size, UPLOAD_CHUNK_BYTES));
+  const onAbort = () => {
+    const reason = signal?.reason;
+    source.destroy(reason instanceof Error ? reason : new Error('aborted'));
+  };
+  if (signal?.aborted) onAbort();
+  else signal?.addEventListener('abort', onAbort, { once: true });
   try {
     for await (const value of source) {
       const input = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array);
@@ -759,6 +774,7 @@ async function* videoChunkStream(
         position += copied;
         if (used === chunk.length) {
           await hooks?.beforeMediaUpload?.({ storageKey, index: emitted++, total });
+          onChunk?.();
           yield chunk;
           used = 0;
           chunk = Buffer.allocUnsafe(
@@ -770,9 +786,11 @@ async function* videoChunkStream(
     if (bytesRead !== media.size) throw new MetaApiError('NOT_SENT', 'Media stream thiếu byte');
     if (used > 0) {
       await hooks?.beforeMediaUpload?.({ storageKey, index: emitted++, total });
+      onChunk?.();
       yield chunk.subarray(0, used);
     }
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     source.destroy();
   }
 }
@@ -815,6 +833,32 @@ function createTimeoutSignal(
     signal: controller.signal,
     cleanup: () => {
       clearTimeout(timer);
+      parent?.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+function createInactivitySignal(
+  parent: AbortSignal | undefined,
+  timeoutMs: number,
+): { signal: AbortSignal; reset: () => void; cleanup: () => void } {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(parent?.reason);
+  if (parent?.aborted) controller.abort(parent.reason);
+  else parent?.addEventListener('abort', onAbort, { once: true });
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reset = () => {
+    if (controller.signal.aborted) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+  };
+  reset();
+  return {
+    signal: controller.signal,
+    reset,
+    cleanup: () => {
+      if (timer) clearTimeout(timer);
       parent?.removeEventListener('abort', onAbort);
     },
   };
