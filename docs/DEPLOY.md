@@ -44,7 +44,6 @@ Từ root repo, checkout đúng commit/tag đã được duyệt rồi:
 ```bash
 export PHOBO_VERSION="$(git rev-parse HEAD)"
 ./infra/phobo.sh build
-./infra/phobo.sh migrate
 docker compose -f infra/docker-compose.prod.yml --env-file .env.prod run --rm api pnpm db:seed
 ./infra/phobo.sh up
 ```
@@ -77,7 +76,6 @@ git checkout <approved-tag-or-sha>
 export PHOBO_VERSION="$(git rev-parse HEAD)"
 ./infra/phobo.sh build
 ./infra/phobo.sh backup
-./infra/phobo.sh migrate
 ./infra/phobo.sh up
 ```
 
@@ -111,7 +109,8 @@ pnpm --filter @phobo/database rotate-secrets --dry-run
 
 ## 7. Giám sát và backup
 
-- API health: theo dõi Docker health và `GET /api/v1/admin/health` bằng session có quyền phù hợp; trạng thái `degraded/down` phải được điều tra.
+- API health: theo dõi Docker health và `GET /api/v1/admin/health` bằng session có quyền phù hợp; nếu không có session, `401` nghĩa là tiến trình HTTP vẫn sống (không phải kết quả health đầy đủ). Đăng nhập Owner để xem trạng thái chi tiết; `degraded/down` phải được điều tra.
+- Monitor cảnh báo chạy trong API: chỉ chạy **1 API instance hoặc có Redis hoạt động** để dedup cảnh báo giữa các instance; khi Redis mất, fallback cục bộ có thể phát cảnh báo lặp.
 - Worker: theo dõi heartbeat Redis và event `worker.heartbeat_missed`/`worker.heartbeat_restored`.
 - Outbox: kiểm tra `/api/v1/admin/outbox` khi có job pending/stale bất thường.
 - Disk: theo dõi volume `media_data`, PostgreSQL và Docker image/cache.

@@ -78,7 +78,7 @@ export class HeartbeatMonitorService implements OnModuleInit, OnModuleDestroy {
     if (getConfig().REDIS_URL) {
       this.timer = setInterval(() => void this.checkAndEmit(), HEARTBEAT_MONITOR_INTERVAL_MS);
       this.timer.unref();
-      void this.checkAndEmit();
+      if (process.env.NODE_ENV !== 'test') void this.checkAndEmit();
     }
     this.operationAlertTimer = setInterval(
       () => void this.checkOperationalAlerts(),
@@ -87,8 +87,10 @@ export class HeartbeatMonitorService implements OnModuleInit, OnModuleDestroy {
     this.operationAlertTimer.unref();
     this.mediaDiskTimer = setInterval(() => void this.checkMediaDisk(), MEDIA_DISK_MONITOR_INTERVAL_MS);
     this.mediaDiskTimer.unref();
-    void this.checkOperationalAlerts();
-    void this.checkMediaDisk();
+    if (process.env.NODE_ENV !== 'test') {
+      void this.checkOperationalAlerts();
+      void this.checkMediaDisk();
+    }
   }
 
   onModuleDestroy(): void {
