@@ -3,8 +3,6 @@ import type { Prisma } from '@phobo/database';
 import { hashPassword } from '@phobo/auth';
 import { systemContext, type SystemContext } from '@phobo/shared';
 import {
-  BRAND_NAME,
-  CONTENT_TITLE,
   DB_STATE_PATH,
   INVITE_EMAIL,
   OWNER_EMAIL,
