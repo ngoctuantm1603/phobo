@@ -106,6 +106,20 @@ describe('telegram', () => {
     ).rejects.toMatchObject({ kind: 'AUTH' });
   });
 
+  it('không lộ bot token khi fetch getUpdates ném lỗi chứa URL', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new Error('network error https://api.telegram.org/bot123:ABC/getUpdates');
+    });
+    let caught: unknown;
+    try {
+      await detectTelegramChats('123:ABC', { fetchImpl: fetchImpl as typeof fetch });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(TelegramError);
+    expect((caught as Error).message).not.toContain('123:ABC');
+  });
+
   it('render đủ 5 template NOTIF-02 và escape payload text', () => {
     expect(renderNotificationText('jobs.failure_rate', 'x', { kind: '<publish>', failed: 12 })).toContain(
       '12 job &lt;publish&gt; lỗi',

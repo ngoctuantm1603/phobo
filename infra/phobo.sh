@@ -43,6 +43,7 @@ export COMPOSE_FILE ENV_FILE
 
 case "$command_name" in
   up)
+    compose run --rm migrate
     compose up -d
     ;;
   down)

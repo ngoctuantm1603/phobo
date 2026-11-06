@@ -208,7 +208,7 @@ export class PublicationRepository extends TenantRepository {
 }
 
 export class PublicationSystemRepository extends SystemRepository {
-  /** Digest totals count the latest state of publications updated in the trailing interval. */
+  /** Digest counts the final status within the 24-hour window by updated_at, not every historical transition. */
   async dailyDigestCounts(
     organizationId: string,
     since: Date,

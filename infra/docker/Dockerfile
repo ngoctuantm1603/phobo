@@ -42,7 +42,8 @@ RUN pnpm db:generate \
        -path '*/node_modules/@prisma/engines/libquery_engine-*' -o \
        -path '*/node_modules/@prisma/engines/query_engine-*' \
      \) -delete \
-  && find /out/api /out/worker -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
+  && find /out/api/dist /out/worker/dist -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
+  && find /out/api/node_modules/@phobo /out/worker/node_modules/@phobo -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
   && find /workspace/apps/web/dist -type f -name '*.map' -delete
 
 FROM node:24-alpine AS api
