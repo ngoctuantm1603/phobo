@@ -8,9 +8,7 @@ import { Can } from '../rbac/rbac.decorators.js';
 import {
   INSIGHT_METRICS,
   InsightsService,
-  type Granularity,
   type InsightMetric,
-  type InsightPageFilters,
   type InsightPageQuery,
   type InsightSummaryQuery,
 } from './insights.service.js';
