@@ -246,9 +246,12 @@ write_manifest() {
   local media_dir="$7"
   local media_files="$8"
   local media_bytes="$9"
+  local media_source="${10}"
 
-  python3 - "$output" "$created_at" "$git_sha" "$db_file" "$db_sha" "$counts_file" "$media_dir" "$media_files" "$media_bytes" <<'PY'
+  python3 - "$output" "$created_at" "$git_sha" "$db_file" "$db_sha" "$counts_file" "$media_dir" "$media_files" "$media_bytes" "$media_source" <<'PY'
+import hashlib
 import json
+import os
 import sys
 
 (
@@ -261,6 +264,7 @@ import sys
     media_dir,
     media_files,
     media_bytes,
+    media_source,
 ) = sys.argv[1:]
 
 tables = {}
@@ -281,8 +285,25 @@ manifest = {
         "dir": media_dir,
         "files": int(media_files),
         "bytes": int(media_bytes),
+        "sha256_samples": [],
     },
 }
+for current, dirs, names in os.walk(media_source):
+    dirs.sort()
+    for name in sorted(names):
+        path = os.path.join(current, name)
+        if not os.path.isfile(path):
+            continue
+        relative = os.path.relpath(path, media_source).replace(os.sep, "/")
+        digest = hashlib.sha256()
+        with open(path, "rb") as sample:
+            for chunk in iter(lambda: sample.read(1024 * 1024), b""):
+                digest.update(chunk)
+        manifest["media"]["sha256_samples"].append({"path": relative, "sha256": digest.hexdigest()})
+        if len(manifest["media"]["sha256_samples"]) == 3:
+            break
+    if len(manifest["media"]["sha256_samples"]) == 3:
+        break
 with open(output, "w", encoding="utf-8") as handle:
     json.dump(manifest, handle, indent=2, sort_keys=True)
     handle.write("\n")
@@ -386,6 +407,30 @@ verify_manifest_media() {
   IFS=$'\t' read -r actual_files actual_bytes < <(media_stats "$media")
   [[ "$actual_files" == "$expected_files" ]] || die "media file count does not match manifest"
   [[ "$actual_bytes" == "$expected_bytes" ]] || die "media byte count does not match manifest"
+  python3 - "$manifest" "$media" <<'PY' || die "media SHA-256 samples do not match manifest"
+import hashlib
+import json
+import os
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    metadata = json.load(handle)["media"]
+root = os.path.realpath(sys.argv[2])
+samples = metadata.get("sha256_samples")
+if not isinstance(samples, list) or len(samples) != min(3, metadata["files"]):
+    raise SystemExit("missing or incorrect number of media SHA-256 samples")
+for sample in samples:
+    relative = sample["path"]
+    path = os.path.realpath(os.path.join(root, relative))
+    if not path.startswith(root + os.sep) or not os.path.isfile(path):
+        raise SystemExit("invalid media sample path: " + relative)
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != sample["sha256"]:
+        raise SystemExit("media sample hash mismatch: " + relative)
+PY
 }
 
 restore_media_to_volume() {

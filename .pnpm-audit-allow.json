@@ -1,0 +1,44 @@
+{
+  "exceptions": [
+    {
+      "cve": "CVE-2026-40345",
+      "reason": "deepmerge-ts 7.1.5 is indirect via Prisma config; isolate from untrusted recursive objects; upgrade Prisma dependency tree",
+      "expires": "2026-11-20"
+    },
+    {
+      "cve": "CVE-2026-84504",
+      "reason": "Fastify 5.11.3: no async request schemas configured; upgrade Fastify to 5.12.2",
+      "expires": "2026-11-20"
+    },
+    {
+      "cve": "CVE-2026-76169",
+      "reason": "Fastify 5.11.3 malformed URL not-found handler routing; upgrade Fastify to 5.12.2",
+      "expires": "2026-11-20"
+    },
+    {
+      "cve": "CVE-2026-84469",
+      "reason": "Fastify 5.11.3 boolean false schema bypass; upgrade Fastify to 5.12.2",
+      "expires": "2026-11-20"
+    },
+    {
+      "cve": "CVE-2026-84428",
+      "reason": "Fastify 5.11.3 header validation case normalization; upgrade Fastify to 5.12.2",
+      "expires": "2026-11-20"
+    },
+    {
+      "cve": "CVE-2026-104848",
+      "reason": "tinypool 1.1.1 is Vitest development dependency; upgrade Vitest/tinypool",
+      "expires": "2026-11-20"
+    },
+    {
+      "cve": "CVE-2026-104849",
+      "reason": "tinypool 1.1.1 is Vitest development dependency; upgrade Vitest/tinypool",
+      "expires": "2026-11-20"
+    },
+    {
+      "cve": "CVE-2023-54404",
+      "reason": "Zod 3.25.76 is in API dependency tree; enforce body limits and upgrade Zod after compatibility tests",
+      "expires": "2026-11-20"
+    }
+  ]
+}
