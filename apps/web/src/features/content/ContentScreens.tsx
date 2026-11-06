@@ -1,6 +1,9 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
-import { validateContentPayload } from '@phobo/shared';
+import { useBlocker, useNavigate } from 'react-router-dom';
+import { ConfirmDialog } from '../../components/ui';
+import { formatDateTime } from '../../lib/format';
+import { validateContentPayload } from '@phobo/shared/content';
 import { MediaPickerDialog } from '../media/MediaPickerDialog';
 import { useAuth } from '../../lib/auth';
 import type { MediaRow, MediaListResponse } from '../media/MediaScreen';
@@ -71,6 +74,7 @@ export interface ContentDetailRow extends ContentListRow {
 
 export function ContentListScreen() {
   const { can } = useAuth();
+  const navigate = useNavigate();
   const [rows, setRows] = useState<ContentListRow[]>([]);
   const [media, setMedia] = useState<MediaRow[]>([]);
   const [q, setQ] = useState('');
@@ -85,6 +89,23 @@ export function ContentListScreen() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const isDraftDirty = Boolean(
+    title.trim() || body.trim() || linkUrl.trim() || seedComments.trim() || mediaIds.length,
+  );
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      isDraftDirty && !busy && currentLocation.pathname !== nextLocation.pathname,
+  );
+
+  useEffect(() => {
+    if (!isDraftDirty || busy) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDraftDirty, busy]);
 
   useEffect(() => {
     void Promise.all([loadContent(), loadReadyMedia()]);
@@ -177,7 +198,7 @@ export function ContentListScreen() {
       setSeedComments('');
       setMediaIds([]);
       await loadContent();
-      if (result.data?.id) window.location.href = '/content/' + encodeURIComponent(result.data.id);
+      if (result.data?.id) navigate('/content/' + encodeURIComponent(result.data.id));
     } finally {
       setBusy(false);
     }
@@ -185,6 +206,31 @@ export function ContentListScreen() {
 
   return (
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+      {blocker.state === 'blocked' && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="Nội dung chưa lưu"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        >
+          <div className="max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
+            <h2 className="font-semibold">Nội dung chưa lưu</h2>
+            <p className="text-sm">Rời trang sẽ mất bản nháp đang soạn. Bạn muốn tiếp tục?</p>
+            <div className="flex justify-end gap-3">
+              <button type="button" className="rounded border px-3 py-2" onClick={() => blocker.reset()}>
+                Tiếp tục soạn
+              </button>
+              <button
+                type="button"
+                className="rounded bg-red-700 px-3 py-2 text-white"
+                onClick={() => blocker.proceed()}
+              >
+                Rời trang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="mx-auto max-w-7xl">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -340,7 +386,9 @@ export function ContentListScreen() {
                     </td>
                     <td className="p-3">{row.contentType}</td>
                     <td className="p-3">{row.status}</td>
-                    <td className="p-3 whitespace-nowrap">{new Date(row.updatedAt).toLocaleString()}</td>
+                    <td className="p-3 whitespace-nowrap" title={row.updatedAt}>
+                      {formatDateTime(row.updatedAt)}
+                    </td>
                   </tr>
                 ))}
                 {rows.length === 0 && (
@@ -361,6 +409,7 @@ export function ContentListScreen() {
 
 export function ContentDetailScreen({ itemId }: { itemId: string }) {
   const { can } = useAuth();
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [item, setItem] = useState<ContentDetailRow | null>(null);
   const [media, setMedia] = useState<MediaRow[]>([]);
   const [pages, setPages] = useState<PageRow[]>([]);
@@ -675,17 +724,25 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
             <button
               className="rounded border px-3 py-2"
               disabled={busy || item.status === 'archived' || !can('content.edit')}
-              onClick={() =>
+              onClick={() => setArchiveOpen(true)}
+            >
+              Archive
+            </button>
+            <ConfirmDialog
+              open={archiveOpen}
+              title="Lưu trữ nội dung?"
+              message={`Lưu trữ “${item.title}” sẽ ngừng sử dụng nội dung này trong các chiến dịch mới.`}
+              onCancel={() => setArchiveOpen(false)}
+              onConfirm={() => {
+                setArchiveOpen(false);
                 void mutate(
                   '/api/v1/content/' + encodeURIComponent(itemId) + '/archive',
                   'POST',
                   undefined,
                   'Đã archive nội dung.',
-                )
-              }
-            >
-              Archive
-            </button>
+                );
+              }}
+            />
           </div>
         </section>
 
@@ -739,7 +796,7 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
                   </div>
                   <div className="mt-1 whitespace-pre-wrap text-slate-700">{version.body || '—'}</div>
                   <div className="mt-1 text-xs text-slate-500">
-                    {new Date(version.createdAt).toLocaleString()} ·{' '}
+                    <time title={version.createdAt}>{formatDateTime(version.createdAt)}</time> ·{' '}
                     {version.changeNote || 'không có ghi chú'}
                   </div>
                 </article>
@@ -754,7 +811,8 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
                   <div className="font-medium">{approval.decision}</div>
                   <div className="font-mono text-xs">{approval.contentVersionId}</div>
                   <div className="mt-1 text-slate-600">
-                    {approval.note || '—'} · {new Date(approval.decidedAt).toLocaleString()}
+                    {approval.note || '—'} ·{' '}
+                    <time title={approval.decidedAt}>{formatDateTime(approval.decidedAt)}</time>
                   </div>
                 </article>
               ))}

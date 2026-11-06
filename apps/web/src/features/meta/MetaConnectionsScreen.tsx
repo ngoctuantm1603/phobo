@@ -35,6 +35,8 @@ export function MetaConnectionsScreen() {
   const [availablePages, setAvailablePages] = useState<AvailableMetaPage[]>([]);
   const [availableCursor, setAvailableCursor] = useState<string | null>(null);
   const [selectedPageIds, setSelectedPageIds] = useState<string[]>([]);
+  const [pageSearch, setPageSearch] = useState('');
+  const [importProgress, setImportProgress] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(
     connectedId ? 'Đã kết nối Meta. Bạn có thể chọn Page để nhập.' : null,
@@ -124,18 +126,26 @@ export function MetaConnectionsScreen() {
   }
 
   function togglePage(providerPageId: string) {
-    setSelectedPageIds((current) =>
-      current.includes(providerPageId)
-        ? current.filter((pageId) => pageId !== providerPageId)
-        : [...current, providerPageId],
-    );
+    setSelectedPageIds((current) => {
+      if (current.includes(providerPageId)) return current.filter((pageId) => pageId !== providerPageId);
+      if (current.length >= 20) {
+        setError('Mỗi lần chỉ nhập tối đa 20 Page.');
+        return current;
+      }
+      setError(null);
+      return [...current, providerPageId];
+    });
   }
 
   async function importSelectedPages() {
-    if (!activeConnectionId || selectedPageIds.length === 0) return;
+    if (!activeConnectionId || selectedPageIds.length === 0 || selectedPageIds.length > 20) {
+      if (selectedPageIds.length > 20) setError('Mỗi lần chỉ nhập tối đa 20 Page.');
+      return;
+    }
     const csrf = requireCsrf(setError);
     if (!csrf) return;
     setBusyConnectionId(activeConnectionId);
+    setImportProgress(`Đang nhập ${selectedPageIds.length} Page…`);
     setError(null);
     setMessage(null);
     try {
@@ -154,6 +164,7 @@ export function MetaConnectionsScreen() {
         return;
       }
       const count = selectedPageIds.length;
+      setImportProgress(`${count}/${count} Page đã nhập`);
       setMessage(`Đã nhập ${count} Page.`);
       setSelectedPageIds([]);
       await loadAvailablePages(activeConnectionId);
@@ -343,11 +354,54 @@ export function MetaConnectionsScreen() {
               <button
                 className="rounded-lg border px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
                 type="button"
-                disabled={selectedPageIds.length === 0 || busyConnectionId === activeConnectionId}
+                disabled={
+                  selectedPageIds.length === 0 ||
+                  selectedPageIds.length > 20 ||
+                  busyConnectionId === activeConnectionId
+                }
                 onClick={() => void importSelectedPages()}
               >
                 Nhập {selectedPageIds.length > 0 ? `${selectedPageIds.length} Page` : 'Page đã chọn'}
               </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <input
+                aria-label="Tìm kiếm Page Meta"
+                className="min-w-48 flex-1 rounded border p-2 text-sm"
+                placeholder="Tìm Page theo tên hoặc ID"
+                value={pageSearch}
+                onChange={(event) => setPageSearch(event.target.value)}
+              />
+              <span className="text-sm text-slate-600">Đã chọn {selectedPageIds.length}/20</span>
+              <button
+                type="button"
+                className="rounded border px-3 py-2 text-sm"
+                onClick={() =>
+                  setSelectedPageIds((current) =>
+                    [
+                      ...new Set([
+                        ...current,
+                        ...availablePages
+                          .filter(
+                            (page) =>
+                              !page.imported &&
+                              `${page.name} ${page.providerPageId}`
+                                .toLocaleLowerCase('vi-VN')
+                                .includes(pageSearch.toLocaleLowerCase('vi-VN')),
+                          )
+                          .map((page) => page.providerPageId),
+                      ]),
+                    ].slice(0, 20),
+                  )
+                }
+              >
+                Chọn tối đa 20 Page phù hợp
+              </button>
+              {importProgress && (
+                <span role="status" className="text-sm">
+                  {importProgress}
+                </span>
+              )}
             </div>
 
             {loadingPages && availablePages.length === 0 ? (
@@ -356,46 +410,58 @@ export function MetaConnectionsScreen() {
               <p className="mt-4 text-sm text-slate-500">Không có Page nào để hiển thị.</p>
             ) : (
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {availablePages.map((page) => {
-                  const checked = page.imported || selectedPageIds.includes(page.providerPageId);
-                  return (
-                    <label
-                      key={page.providerPageId}
-                      className={`flex gap-3 rounded-lg border p-3 ${
-                        page.imported ? 'bg-slate-50 text-slate-500' : 'cursor-pointer hover:bg-slate-50'
-                      }`}
-                    >
-                      <input
-                        className="mt-1"
-                        type="checkbox"
-                        checked={checked}
-                        disabled={page.imported}
-                        onChange={() => togglePage(page.providerPageId)}
-                      />
-                      {page.pictureUrl ? (
-                        <img
-                          className="h-12 w-12 shrink-0 rounded object-cover"
-                          src={page.pictureUrl}
-                          alt=""
+                {availablePages
+                  .filter((page) =>
+                    `${page.name} ${page.providerPageId}`
+                      .toLocaleLowerCase('vi-VN')
+                      .includes(pageSearch.trim().toLocaleLowerCase('vi-VN')),
+                  )
+                  .map((page) => {
+                    const checked = page.imported || selectedPageIds.includes(page.providerPageId);
+                    return (
+                      <label
+                        key={page.providerPageId}
+                        className={`flex gap-3 rounded-lg border p-3 ${
+                          page.imported ? 'bg-slate-50 text-slate-500' : 'cursor-pointer hover:bg-slate-50'
+                        }`}
+                      >
+                        <input
+                          className="mt-1"
+                          type="checkbox"
+                          checked={checked}
+                          disabled={page.imported}
+                          onChange={() => togglePage(page.providerPageId)}
                         />
-                      ) : (
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-slate-100 text-xs">
-                          Page
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium" title={page.name}>
-                          {page.name}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">{page.category ?? 'Không có danh mục'}</p>
-                        {page.tasks.length > 0 && (
-                          <p className="mt-1 line-clamp-2 text-xs text-slate-400">{page.tasks.join(', ')}</p>
+                        {page.pictureUrl ? (
+                          <img
+                            className="h-12 w-12 shrink-0 rounded object-cover"
+                            src={page.pictureUrl}
+                            alt=""
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-slate-100 text-xs">
+                            Page
+                          </div>
                         )}
-                        {page.imported && <p className="mt-1 text-xs font-medium text-green-700">Đã nhập</p>}
-                      </div>
-                    </label>
-                  );
-                })}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium" title={page.name}>
+                            {page.name}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {page.category ?? 'Không có danh mục'}
+                          </p>
+                          {page.tasks.length > 0 && (
+                            <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                              {page.tasks.join(', ')}
+                            </p>
+                          )}
+                          {page.imported && (
+                            <p className="mt-1 text-xs font-medium text-green-700">Đã nhập</p>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })}
               </div>
             )}
 

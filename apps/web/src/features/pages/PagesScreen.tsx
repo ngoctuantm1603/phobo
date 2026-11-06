@@ -48,6 +48,21 @@ export interface GrantRow {
   permissions: string[];
 }
 
+export function addUniqueIds(existing: string[], added: string[]): string[] {
+  return [...new Set([...existing, ...added])];
+}
+
+interface MemberRow {
+  id: string;
+  displayName: string;
+  email: string;
+  role: string;
+  disabledAt: string | null;
+  acceptedAt: string | null;
+}
+
+const grantPermissions = ['view', 'publish', 'approve', 'analytics'] as const;
+
 export function PagesScreen() {
   const { can } = useAuth();
   const [pages, setPages] = useState<PageRow[]>([]);
@@ -55,10 +70,12 @@ export function PagesScreen() {
   const [tags, setTags] = useState<PageTagRow[]>([]);
   const [brands, setBrands] = useState<BrandRow[]>([]);
   const [pageId, setPageId] = useState('');
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [groupId, setGroupId] = useState('');
   const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
   const [pageTagIds, setPageTagIds] = useState<string[]>([]);
-  const [grantsJson, setGrantsJson] = useState('[]');
+  const [grants, setGrants] = useState<GrantRow[]>([]);
+  const [members, setMembers] = useState<MemberRow[]>([]);
   const [newGroupName, setNewGroupName] = useState('');
   const [newTagName, setNewTagName] = useState('');
   const [q, setQ] = useState('');
@@ -71,6 +88,7 @@ export function PagesScreen() {
   const [busy, setBusy] = useState(false);
   const [selectedPageIds, setSelectedPageIds] = useState<string[]>([]);
   const [bulkTagId, setBulkTagId] = useState('');
+  const [bulkGroupId, setBulkGroupId] = useState('');
   const [bulkProgress, setBulkProgress] = useState('');
 
   useEffect(() => {
@@ -81,23 +99,24 @@ export function PagesScreen() {
     const page = pages.find((row) => row.id === pageId);
     setPageTagIds(page?.tags.map((tag) => tag.id) ?? []);
     if (!pageId) return;
+    if (!can('page.grant.manage')) return;
     void apiFetch(`/api/v1/pages/${encodeURIComponent(pageId)}/grants`, { credentials: 'include' }).then(
       async (response) => {
         if (!response.ok) return;
         const body = (await response.json()) as { data: GrantRow[] };
-        setGrantsJson(
-          JSON.stringify(
-            body.data.map((grant) => ({
-              membership_id: grant.membership_id,
-              permissions: grant.permissions,
-            })),
-            null,
-            2,
-          ),
-        );
+        setGrants(body.data.map(({ membership_id, permissions }) => ({ membership_id, permissions })));
       },
     );
-  }, [pageId, pages]);
+  }, [pageId, pages, can]);
+
+  useEffect(() => {
+    if (!can('page.grant.manage') || !can('member.view')) return;
+    void apiFetch('/api/v1/org/members?limit=200').then(async (response) => {
+      if (!response.ok) return;
+      const body = (await response.json()) as { data?: MemberRow[] };
+      setMembers((body.data ?? []).filter((row) => !row.disabledAt && row.acceptedAt));
+    });
+  }, [can]);
 
   useEffect(() => {
     if (!groupId) {
@@ -280,7 +299,10 @@ export function PagesScreen() {
       for (const id of selectedPageIds) {
         const page = pages.find((item) => item.id === id);
         if (!page) continue;
-        const ids = [...new Set([...page.tags.map((tag) => tag.id), bulkTagId])];
+        const ids = addUniqueIds(
+          page.tags.map((tag) => tag.id),
+          [bulkTagId],
+        );
         try {
           const response = await apiFetch(`/api/v1/pages/${encodeURIComponent(id)}/tags`, {
             method: 'PUT',
@@ -302,6 +324,26 @@ export function PagesScreen() {
       await loadPages();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function addGroupToSelected() {
+    if (!bulkGroupId || !selectedPageIds.length || !can('page.group.manage')) return;
+    const current = pages
+      .filter((page) => page.groups.some((group) => group.id === bulkGroupId))
+      .map((page) => page.id);
+    const pageIds = addUniqueIds(current, selectedPageIds);
+    setBulkProgress(`Đang gán ${selectedPageIds.length} Page vào nhóm…`);
+    if (
+      await mutate(
+        `/api/v1/page-groups/${encodeURIComponent(bulkGroupId)}/members`,
+        { method: 'PUT', body: JSON.stringify({ page_ids: pageIds }) },
+        `Đã gán nhóm cho ${selectedPageIds.length} Page.`,
+      )
+    ) {
+      setBulkProgress(`${selectedPageIds.length}/${selectedPageIds.length} Page`);
+      setSelectedPageIds([]);
+      await loadPages();
     }
   }
 
@@ -331,16 +373,26 @@ export function PagesScreen() {
 
   async function saveGrants(e: FormEvent) {
     e.preventDefault();
-    try {
-      const grants = JSON.parse(grantsJson) as unknown;
-      await mutate(
-        `/api/v1/pages/${encodeURIComponent(pageId)}/grants`,
-        { method: 'PUT', body: JSON.stringify({ grants }) },
-        'Đã cập nhật page grants.',
-      );
-    } catch {
-      setError('JSON grants không hợp lệ.');
-    }
+    if (!can('page.grant.manage')) return;
+    await mutate(
+      `/api/v1/pages/${encodeURIComponent(pageId)}/grants`,
+      { method: 'PUT', body: JSON.stringify({ grants: grants.filter((grant) => grant.permissions.length) }) },
+      'Đã cập nhật quyền Page.',
+    );
+  }
+
+  function toggleGrant(memberId: string, permission: string) {
+    setGrants((current) => {
+      const existing = current.find((grant) => grant.membership_id === memberId);
+      const permissions = existing?.permissions ?? [];
+      const next = permissions.includes(permission)
+        ? permissions.filter((value) => value !== permission)
+        : [...permissions, permission];
+      return [
+        ...current.filter((grant) => grant.membership_id !== memberId),
+        { membership_id: memberId, permissions: next },
+      ];
+    });
   }
 
   function toggleId(setter: (value: string[]) => void, current: string[], id: string) {
@@ -438,33 +490,62 @@ export function PagesScreen() {
           </div>
         </form>
 
-        {can('page.tag.manage') && (
+        {(can('page.tag.manage') || can('page.group.manage')) && (
           <section
             className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border bg-white p-3 text-sm"
             aria-label="Gắn nhãn hàng loạt"
           >
             <span>Đã chọn {selectedPageIds.length} Page</span>
-            <select
-              className="rounded border p-2"
-              aria-label="Nhãn áp dụng hàng loạt"
-              value={bulkTagId}
-              onChange={(event) => setBulkTagId(event.target.value)}
-            >
-              <option value="">Chọn nhãn</option>
-              {tags.map((tag) => (
-                <option key={tag.id} value={tag.id}>
-                  {tag.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="rounded border px-3 py-2 disabled:opacity-50"
-              disabled={busy || !selectedPageIds.length || !bulkTagId}
-              onClick={() => void addTagToSelected()}
-            >
-              Gắn nhãn cho Page đã chọn
-            </button>
+            {can('page.tag.manage') && (
+              <select
+                className="rounded border p-2"
+                aria-label="Nhãn áp dụng hàng loạt"
+                value={bulkTagId}
+                onChange={(event) => setBulkTagId(event.target.value)}
+              >
+                <option value="">Chọn nhãn</option>
+                {tags.map((tag) => (
+                  <option key={tag.id} value={tag.id}>
+                    {tag.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {can('page.tag.manage') && (
+              <button
+                type="button"
+                className="rounded border px-3 py-2 disabled:opacity-50"
+                disabled={busy || !selectedPageIds.length || !bulkTagId}
+                onClick={() => void addTagToSelected()}
+              >
+                Gắn nhãn cho Page đã chọn
+              </button>
+            )}
+            {can('page.group.manage') && (
+              <>
+                <select
+                  aria-label="Nhóm áp dụng hàng loạt"
+                  className="rounded border p-2"
+                  value={bulkGroupId}
+                  onChange={(event) => setBulkGroupId(event.target.value)}
+                >
+                  <option value="">Chọn nhóm</option>
+                  {groups.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="rounded border px-3 py-2 disabled:opacity-50"
+                  disabled={busy || !selectedPageIds.length || !bulkGroupId}
+                  onClick={() => void addGroupToSelected()}
+                >
+                  Gán nhóm cho Page đã chọn
+                </button>
+              </>
+            )}
             {bulkProgress && (
               <span role="status" className="text-slate-600">
                 {bulkProgress}
@@ -477,7 +558,7 @@ export function PagesScreen() {
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-left">
               <tr>
-                {can('page.tag.manage') && (
+                {(can('page.tag.manage') || can('page.group.manage')) && (
                   <th className="p-3">
                     <input
                       aria-label="Chọn tất cả Page"
@@ -500,7 +581,7 @@ export function PagesScreen() {
             <tbody>
               {pages.map((page) => (
                 <tr className="border-t align-top" key={page.id}>
-                  {can('page.tag.manage') && (
+                  {(can('page.tag.manage') || can('page.group.manage')) && (
                     <td className="p-3">
                       <input
                         type="checkbox"
@@ -514,7 +595,10 @@ export function PagesScreen() {
                     <button
                       className="text-left font-medium underline"
                       type="button"
-                      onClick={() => setPageId(page.id)}
+                      onClick={() => {
+                        setPageId(page.id);
+                        setDetailsOpen(true);
+                      }}
                     >
                       {page.name}
                     </button>
@@ -564,7 +648,10 @@ export function PagesScreen() {
               ))}
               {pages.length === 0 && (
                 <tr>
-                  <td className="p-6 text-center text-slate-500" colSpan={can('page.tag.manage') ? 7 : 6}>
+                  <td
+                    className="p-6 text-center text-slate-500"
+                    colSpan={can('page.tag.manage') || can('page.group.manage') ? 7 : 6}
+                  >
                     Không có Page phù hợp bộ lọc.
                   </td>
                 </tr>
@@ -689,31 +776,119 @@ export function PagesScreen() {
           </section>
         </div>
 
-        <section className="mt-6 rounded-xl border bg-white p-4">
-          <h2 className="font-medium">Page grants</h2>
-          <p className="mt-1 text-xs text-slate-500">Dành cho Admin quản lý quyền theo membership.</p>
-          <form className="mt-3 space-y-3" onSubmit={saveGrants}>
-            <select
-              className="w-full rounded border p-2"
-              value={pageId}
-              onChange={(e) => setPageId(e.target.value)}
+        {detailsOpen && (
+          <div
+            className="fixed inset-0 z-40 flex justify-end bg-black/40"
+            role="presentation"
+            onClick={() => setDetailsOpen(false)}
+          >
+            <section
+              className="h-full w-full max-w-2xl overflow-y-auto bg-white p-5 shadow-xl"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Chi tiết Page"
+              onClick={(event) => event.stopPropagation()}
             >
-              {pages.map((page) => (
-                <option value={page.id} key={page.id}>
-                  {page.name}
-                </option>
-              ))}
-            </select>
-            <textarea
-              className="min-h-52 w-full rounded border p-2 font-mono text-xs"
-              value={grantsJson}
-              onChange={(e) => setGrantsJson(e.target.value)}
-            />
-            <button className="rounded border px-3 py-2" type="submit" disabled={!pageId || busy}>
-              Lưu toàn bộ grants
-            </button>
-          </form>
-        </section>
+              <div className="flex items-start justify-between gap-4">
+                <h2 className="font-medium">
+                  Chi tiết Page — {pages.find((page) => page.id === pageId)?.name}
+                </h2>
+                <button
+                  type="button"
+                  aria-label="Đóng chi tiết Page"
+                  className="rounded border px-3 py-1"
+                  onClick={() => setDetailsOpen(false)}
+                >
+                  Đóng
+                </button>
+              </div>
+              <p className="mt-3 text-sm text-slate-600">
+                Capabilities: {JSON.stringify(pages.find((page) => page.id === pageId)?.capabilities ?? {})}
+              </p>
+              <div className="mt-3 flex gap-3">
+                {pages.find((page) => page.id === pageId) && (
+                  <button
+                    type="button"
+                    className="rounded border px-3 py-2 text-sm"
+                    onClick={() => void recheck(pages.find((page) => page.id === pageId)!)}
+                  >
+                    Recheck quyền
+                  </button>
+                )}
+                <a href={exportUrl()} className="rounded border px-3 py-2 text-sm">
+                  Xuất CSV Pages
+                </a>
+              </div>
+              {can('page.grant.manage') && (
+                <>
+                  <h3 className="mt-6 font-medium">Quyền thành viên</h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Chọn Page và đánh dấu quyền theo từng thành viên.
+                  </p>
+                  <form className="mt-3 space-y-3" onSubmit={saveGrants}>
+                    <select
+                      className="w-full rounded border p-2"
+                      value={pageId}
+                      onChange={(e) => setPageId(e.target.value)}
+                    >
+                      {pages.map((page) => (
+                        <option value={page.id} key={page.id}>
+                          {page.name}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr>
+                            <th className="p-2">Thành viên</th>
+                            {grantPermissions.map((permission) => (
+                              <th key={permission} className="p-2">
+                                {permission}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {members.map((member) => (
+                            <tr key={member.id} className="border-t">
+                              <td className="p-2">
+                                {member.displayName}{' '}
+                                <span className="text-xs text-slate-500">
+                                  ({member.email}, {member.role})
+                                </span>
+                              </td>
+                              {grantPermissions.map((permission) => (
+                                <td className="p-2" key={permission}>
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`${member.displayName} ${permission}`}
+                                    checked={Boolean(
+                                      grants
+                                        .find((grant) => grant.membership_id === member.id)
+                                        ?.permissions.includes(permission),
+                                    )}
+                                    onChange={() => toggleGrant(member.id, permission)}
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {!members.length && (
+                        <p className="p-3 text-sm text-slate-500">Không có thành viên hoạt động.</p>
+                      )}
+                    </div>
+                    <button className="rounded border px-3 py-2" type="submit" disabled={!pageId || busy}>
+                      Lưu toàn bộ grants
+                    </button>
+                  </form>
+                </>
+              )}
+            </section>
+          </div>
+        )}
       </div>
     </main>
   );
