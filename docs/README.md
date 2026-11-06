@@ -33,6 +33,17 @@ Runbook production, Caddy, backup/restore và rollback: [`docs/DEPLOY.md`](./DEP
 - Mọi call Meta đi qua `packages/meta-adapter`; literal `facebook.com` ở nơi khác → lint fail.
 - Truy cập DB qua `createTenantClient(ctx)` với `TenantContext`; job hệ thống dùng `createSystemClient(reason)`.
 
+### RBAC đọc — API-BOUNDARIES v0.2.1 revision
+
+| Action         | Owner | Admin | Manager | Editor | Operator | Viewer |
+| -------------- | ----- | ----- | ------- | ------ | -------- | ------ |
+| `brand.view`   | ✓     | ✓     | ✓       | ✓      | ✓        | ✓      |
+| `member.view`  | ✓     | ✓     | ✓       | ✓      | –        | –      |
+| `content.view` | ✓     | ✓     | ✓       | ✓      | ✓        | ✓      |
+| `media.view`   | ✓     | ✓     | ✓       | ✓      | ✓        | ✓      |
+
+`GET /org/members` che email thành `a***@domain` cho Manager/Editor; Owner/Admin thấy email đầy đủ. Quyền ghi giữ nguyên theo ma trận cũ. Chi tiết xem `02-PRODUCT/API-BOUNDARIES-v0.2.1-REVISION.md` trong repo research.
+
 ## Convention code (bắt buộc)
 
 - NestJS DI: luôn `@Inject(Token)` tường minh ở constructor (`constructor(@Inject(HealthService) private readonly health: HealthService)`), vì tsx/vitest (esbuild) không emit decorator metadata — thiếu sẽ nhận `undefined` lúc test/dev.
