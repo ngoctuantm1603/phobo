@@ -48,6 +48,15 @@ function publication(status = 'scheduled'): PublicationRow {
 function setupApi(detail: PublicationRow) {
   mockedApiFetch.mockImplementation(async (input) => {
     const url = String(input);
+    if (url === '/api/v1/pages') return json({ data: [{ id: 'page-1', name: 'Page Hà Nội' }] });
+    if (url === '/api/v1/campaigns?limit=200')
+      return json({ data: [{ id: 'campaign-1', name: 'Black Friday' }] });
+    if (url === '/api/v1/content?status=approved')
+      return json({
+        data: [{ id: 'content-1', title: 'Bài đã duyệt', contentType: 'photo', status: 'approved' }],
+      });
+    if (url === '/api/v1/media?status=ready')
+      return json({ data: [{ id: 'media-1', original_name: 'hero.jpg', size_bytes: '2048' }] });
     if (url.includes('/api/v1/publications?')) return json({ data: [detail], next_cursor: null });
     if (url === '/api/v1/publications/pub-1') return json({ data: detail });
     if (url.startsWith('/api/v1/publications/pub-1/')) return json({ data: detail });
@@ -56,7 +65,7 @@ function setupApi(detail: PublicationRow) {
 }
 
 async function openDetail() {
-  const card = await screen.findByRole('button', { name: /Page: page-1/ });
+  const card = await screen.findByRole('button', { name: /Page: Page Hà Nội/ });
   fireEvent.click(card);
   await screen.findByText('Chi tiết publication');
 }
@@ -86,6 +95,12 @@ describe('WEB-02 publication actions', () => {
     render(<PublicationsScreen />);
     await openDetail();
     fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    expect(mockedApiFetch).not.toHaveBeenCalledWith(
+      '/api/v1/publications/pub-1/cancel',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(screen.getByRole('alertdialog', { name: 'Xác nhận hủy publication' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
     await waitFor(() =>
       expect(mockedApiFetch).toHaveBeenCalledWith(
         '/api/v1/publications/pub-1/cancel',
@@ -128,6 +143,21 @@ describe('WEB-02 publication actions', () => {
           media: [{ media_id: 'media-1' }],
           seed_comments: ['Bình luận đầu'],
         }}
+        mediaById={{
+          'media-1': {
+            id: 'media-1',
+            kind: 'image',
+            original_name: 'hero.jpg',
+            mime: 'image/jpeg',
+            size_bytes: '2048',
+            width: 1200,
+            height: 630,
+            duration_ms: null,
+            status: 'ready',
+            has_thumbnail: true,
+            created_at: '2026-11-06T00:00:00.000Z',
+          },
+        }}
       />,
     );
     expect(screen.getByText('Nội dung đã đóng băng')).toBeTruthy();
@@ -135,6 +165,19 @@ describe('WEB-02 publication actions', () => {
     expect(screen.getByRole('img', { name: 'Media 1' }).getAttribute('src')).toContain(
       '/media/media-1/thumbnail',
     );
+    expect(screen.getByText('hero.jpg')).toBeTruthy();
+    expect(screen.getByText('2.0 KB')).toBeTruthy();
+    expect(screen.queryByText('media-1')).toBeNull();
     expect(screen.getByText('Bình luận đầu')).toBeTruthy();
+  });
+
+  it('dùng select tên cho lịch lẻ và bộ lọc thay vì UUID thô', async () => {
+    setupApi(publication('scheduled'));
+    render(<PublicationsScreen />);
+    expect(await screen.findAllByRole('option', { name: 'Page Hà Nội' })).toHaveLength(2);
+    expect(screen.getByRole('option', { name: 'Bài đã duyệt' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Black Friday' })).toBeTruthy();
+    expect(screen.queryByPlaceholderText('Page ID')).toBeNull();
+    expect(screen.queryByPlaceholderText('Campaign ID')).toBeNull();
   });
 });

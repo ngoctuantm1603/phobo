@@ -1,9 +1,12 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type DragEvent, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import type { ContentTypeName, ContentListRow } from '../content/ContentScreens';
 import { toLocalDatetime } from '../publications/PublicationsScreen';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import type { PageRow, PageGroupRow, PageTagRow } from '../pages/PagesScreen';
+import { ConfirmDialog } from '../../components/ui';
+import { formatDateTime } from '../../lib/format';
 
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled';
 
@@ -92,6 +95,7 @@ export interface CampaignProgressView {
 }
 
 export function CampaignListScreen({ creationOnly = false }: { creationOnly?: boolean } = {}) {
+  const navigate = useNavigate();
   const [rows, setRows] = useState<CampaignRow[]>([]);
   const [brands, setBrands] = useState<Array<{ id: string; name: string }>>([]);
   const [name, setName] = useState('');
@@ -181,7 +185,7 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
       }
       setMessage('Đã tạo campaign draft.');
       await loadCampaigns();
-      window.location.href = '/campaigns/' + encodeURIComponent(body.data.id) + '?step=2';
+      navigate('/campaigns/' + encodeURIComponent(body.data.id) + '?step=2');
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Không tạo được campaign.');
     } finally {
@@ -362,11 +366,9 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
                       </a>
                     </td>
                     <td className="p-3">{row.status}</td>
-                    <td className="p-3 whitespace-nowrap">{new Date(row.startsAt).toLocaleString()}</td>
-                    <td className="p-3 whitespace-nowrap">
-                      {row.endsAt ? new Date(row.endsAt).toLocaleString() : '—'}
-                    </td>
-                    <td className="p-3 whitespace-nowrap">{new Date(row.updatedAt).toLocaleString()}</td>
+                    <td className="p-3 whitespace-nowrap">{formatDateTime(row.startsAt)}</td>
+                    <td className="p-3 whitespace-nowrap">{formatDateTime(row.endsAt)}</td>
+                    <td className="p-3 whitespace-nowrap">{formatDateTime(row.updatedAt)}</td>
                   </tr>
                 ))}
                 {rows.length === 0 && (
@@ -420,6 +422,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     campaignWizardStepFromSearch(window.location.search),
   );
   const [draggedContentId, setDraggedContentId] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   useEffect(() => {
     void Promise.all([loadCampaign(), loadPickers(), loadProgress()]);
@@ -643,7 +646,6 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   }
 
   async function changeStatus(action: 'pause' | 'resume' | 'cancel') {
-    if (action === 'cancel' && !window.confirm('Huỷ campaign và các publication còn scheduled?')) return;
     const result = await campaignMutation(
       `/api/v1/campaigns/${encodeURIComponent(campaignId)}/${action}`,
       { method: 'POST' },
@@ -708,7 +710,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
               <button
                 className="rounded border border-red-300 bg-white px-3 py-2 text-sm text-red-700"
                 disabled={busy}
-                onClick={() => void changeStatus('cancel')}
+                onClick={() => setConfirmCancel(true)}
               >
                 Cancel
               </button>
@@ -741,14 +743,12 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                 Tổng publication <b>{progress.total}</b>
               </div>
               <div className="rounded border p-3 text-sm">
-                Tiếp theo{' '}
-                <b>{progress.nextScheduledAt ? new Date(progress.nextScheduledAt).toLocaleString() : '—'}</b>
+                Tiếp theo <b>{formatDateTime(progress.nextScheduledAt)}</b>
               </div>
               <div className="rounded border p-3 text-sm">
-                Đăng gần nhất{' '}
-                <b>{progress.lastPublishedAt ? new Date(progress.lastPublishedAt).toLocaleString() : '—'}</b>
+                Đăng gần nhất <b>{formatDateTime(progress.lastPublishedAt)}</b>
               </div>
-              <div className="rounded border p-3 text-xs font-mono">{JSON.stringify(progress.counts)}</div>
+              <CampaignProgressBadges counts={progress.counts} />
             </div>
           ) : (
             <p className="mt-3 text-sm text-slate-500">Chưa có dữ liệu tiến độ.</p>
@@ -1057,9 +1057,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
               <tbody>
                 {campaign.generations.map((generation) => (
                   <tr className="border-b" key={generation.id}>
-                    <td className="p-2 whitespace-nowrap">
-                      {new Date(generation.createdAt).toLocaleString()}
-                    </td>
+                    <td className="p-2 whitespace-nowrap">{formatDateTime(generation.createdAt)}</td>
                     <td className="p-2">{generation.publicationCount}</td>
                     <td className="p-2 font-mono text-xs">{generation.planHash}</td>
                   </tr>
@@ -1075,6 +1073,16 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             </table>
           </div>
         </section>
+        <ConfirmDialog
+          open={confirmCancel}
+          title="Xác nhận hủy campaign"
+          message="Campaign và các publication còn scheduled sẽ bị hủy. Hành động này không thể hoàn tác."
+          onCancel={() => setConfirmCancel(false)}
+          onConfirm={() => {
+            setConfirmCancel(false);
+            void changeStatus('cancel');
+          }}
+        />
       </div>
     </main>
   );
@@ -1261,6 +1269,36 @@ export function CampaignMetric({ label, value }: { label: string; value: number 
   );
 }
 
+export function CampaignProgressBadges({ counts }: { counts: Record<string, number> }) {
+  const labels: Record<string, string> = {
+    scheduled: 'Đã lên lịch',
+    queued: 'Đang chờ',
+    processing: 'Đang đăng',
+    published: 'Đã đăng',
+    failed_retryable: 'Lỗi có thể thử lại',
+    failed_permanent: 'Lỗi vĩnh viễn',
+    needs_review: 'Cần kiểm tra',
+    cancelled: 'Đã hủy',
+  };
+  const entries = Object.entries(counts).filter(([, count]) => count > 0);
+  return (
+    <div className="rounded border p-3 text-sm">
+      <div className="text-xs text-slate-500">Theo trạng thái</div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {entries.map(([status, count]) => (
+          <span
+            className="rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700"
+            key={status}
+          >
+            {labels[status] ?? status}: {count}
+          </span>
+        ))}
+        {entries.length === 0 ? <span className="text-xs text-slate-500">Chưa có publication</span> : null}
+      </div>
+    </div>
+  );
+}
+
 export function CampaignPreviewTable({
   plan,
   warnings,
@@ -1288,7 +1326,7 @@ export function CampaignPreviewTable({
                 data-conflict={conflict ? 'true' : undefined}
                 key={`${item.pageId}:${item.contentItemId}:${item.scheduledAtUtc}`}
               >
-                <td className="p-2 whitespace-nowrap">{new Date(item.scheduledAtUtc).toLocaleString()}</td>
+                <td className="p-2 whitespace-nowrap">{formatDateTime(item.scheduledAtUtc)}</td>
                 <td className="p-2">{item.pageName}</td>
                 <td className="p-2">{item.contentTitle}</td>
                 <td className="p-2 font-mono text-xs">{item.versionId.slice(0, 8)}</td>
@@ -1330,7 +1368,7 @@ export function CampaignWarnings({
             key={`${row.code}:${row.pageId ?? ''}:${row.contentId ?? ''}:${row.scheduledAt ?? ''}:${index}`}
           >
             <span className="font-mono text-xs">{row.code}</span> — {row.message}
-            {row.scheduledAt ? ` · ${new Date(row.scheduledAt).toLocaleString()}` : ''}
+            {row.scheduledAt ? ` · ${formatDateTime(row.scheduledAt)}` : ''}
           </li>
         ))}
       </ul>

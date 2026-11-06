@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CampaignPreviewTable,
+  CampaignProgressBadges,
   CampaignWizardNav,
   campaignPreviewRowHasConflict,
   campaignSettingsFromForm,
@@ -76,6 +77,13 @@ describe('WEB-02 campaign wizard', () => {
   it('preview rỗng có empty state', () => {
     render(<CampaignPreviewTable plan={[]} warnings={[]} />);
     expect(screen.getByText('Không có item hợp lệ để generate.')).toBeTruthy();
+  });
+
+  it('progress hiển thị badge tiếng Việt thay JSON thô', () => {
+    render(<CampaignProgressBadges counts={{ scheduled: 2, published: 1, failed_retryable: 0 }} />);
+    expect(screen.getByText('Đã lên lịch: 2')).toBeTruthy();
+    expect(screen.getByText('Đã đăng: 1')).toBeTruthy();
+    expect(screen.queryByText(/\{"scheduled"/)).toBeNull();
   });
 
   it('fixed slots parse và giữ timezone', () => {

@@ -66,9 +66,19 @@ describe('WEB-02 publication week view', () => {
   it('render đúng 7 cột và click card mở publication', () => {
     const onSelect = vi.fn();
     const anchor = new Date('2026-11-06T12:00:00+07:00');
-    render(<PublicationWeekView rows={[row()]} anchor={anchor} onSelect={onSelect} />);
+    render(
+      <PublicationWeekView
+        rows={[row({ campaignId: 'campaign-1' })]}
+        anchor={anchor}
+        pageNames={{ 'page-1': 'Page Hà Nội' }}
+        campaignNames={{ 'campaign-1': 'Black Friday' }}
+        onSelect={onSelect}
+      />,
+    );
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(7);
-    fireEvent.click(screen.getByRole('button', { name: /Page: page-1/ }));
+    expect(screen.queryByText('page-1')).toBeNull();
+    expect(screen.getByText('Campaign: Black Friday')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Page: Page Hà Nội/ }));
     expect(onSelect).toHaveBeenCalledWith('pub-1');
   });
 });

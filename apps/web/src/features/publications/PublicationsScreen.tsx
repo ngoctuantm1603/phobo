@@ -3,6 +3,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import { useAuth } from '../../lib/auth';
 import { PublicationWeekView, mondayOf, weekDays, publicationStatusLabel } from './PublicationWeekView';
+import { ConfirmDialog } from '../../components/ui';
+import { formatDateTime } from '../../lib/format';
+import type { PageRow } from '../pages/PagesScreen';
+import type { ContentListRow } from '../content/ContentScreens';
+import type { MediaRow } from '../media/MediaScreen';
 
 export interface PublicationRow {
   id: string;
@@ -60,7 +65,16 @@ export function PublicationsScreen() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [confirmRetry, setConfirmRetry] = useState('');
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [pages, setPages] = useState<PageRow[]>([]);
+  const [campaigns, setCampaigns] = useState<Array<{ id: string; name: string }>>([]);
+  const [approvedContents, setApprovedContents] = useState<ContentListRow[]>([]);
+  const [media, setMedia] = useState<MediaRow[]>([]);
   const createKey = useRef(crypto.randomUUID());
+
+  useEffect(() => {
+    void loadLookups();
+  }, []);
 
   useEffect(() => {
     void loadRows();
@@ -71,6 +85,23 @@ export function PublicationsScreen() {
     const interval = window.setInterval(() => void loadRows(), 30_000);
     return () => window.clearInterval(interval);
   }, [rows, status, pageId, campaignId, weekAnchor, view]);
+
+  async function loadLookups() {
+    const [pagesResponse, campaignsResponse, contentResponse, mediaResponse] = await Promise.all([
+      apiFetch('/api/v1/pages', { credentials: 'include' }),
+      apiFetch('/api/v1/campaigns?limit=200', { credentials: 'include' }),
+      apiFetch('/api/v1/content?status=approved', { credentials: 'include' }),
+      apiFetch('/api/v1/media?status=ready', { credentials: 'include' }),
+    ]);
+    if (pagesResponse.ok) setPages(((await pagesResponse.json()) as { data?: PageRow[] }).data ?? []);
+    if (campaignsResponse.ok)
+      setCampaigns(
+        ((await campaignsResponse.json()) as { data?: Array<{ id: string; name: string }> }).data ?? [],
+      );
+    if (contentResponse.ok)
+      setApprovedContents(((await contentResponse.json()) as { data?: ContentListRow[] }).data ?? []);
+    if (mediaResponse.ok) setMedia(((await mediaResponse.json()) as { data?: MediaRow[] }).data ?? []);
+  }
 
   async function loadRows(nextCursor?: string) {
     setError(null);
@@ -191,6 +222,11 @@ export function PublicationsScreen() {
     }
   }
 
+  const pageNames = Object.fromEntries(pages.map((page) => [page.id, page.name]));
+  const campaignNames = Object.fromEntries(campaigns.map((campaign) => [campaign.id, campaign.name]));
+  const contentNames = Object.fromEntries(approvedContents.map((content) => [content.id, content.title]));
+  const mediaById = Object.fromEntries(media.map((item) => [item.id, item]));
+
   return (
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
       <div className="mx-auto max-w-7xl">
@@ -224,22 +260,36 @@ export function PublicationsScreen() {
           <h2 className="font-semibold">Lên lịch một bài</h2>
           <form className="mt-3 grid gap-3 md:grid-cols-2" onSubmit={createPublication}>
             <label className="text-sm">
-              Content item ID
-              <input
+              Nội dung đã duyệt
+              <select
                 className="mt-1 w-full rounded border p-2"
                 required
                 value={contentItemId}
                 onChange={(e) => setContentItemId(e.target.value)}
-              />
+              >
+                <option value="">Chọn nội dung</option>
+                {approvedContents.map((content) => (
+                  <option key={content.id} value={content.id}>
+                    {content.title}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="text-sm">
-              Facebook Page ID
-              <input
+              Page
+              <select
                 className="mt-1 w-full rounded border p-2"
                 required
                 value={newPageId}
                 onChange={(e) => setNewPageId(e.target.value)}
-              />
+              >
+                <option value="">Chọn Page</option>
+                {pages.map((page) => (
+                  <option key={page.id} value={page.id}>
+                    {page.name}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="text-sm">
               Thời gian đăng
@@ -300,18 +350,32 @@ export function PublicationsScreen() {
                 </option>
               ))}
             </select>
-            <input
+            <select
               className="rounded border p-2"
-              placeholder="Page ID"
+              aria-label="Page"
               value={pageId}
               onChange={(e) => setPageId(e.target.value)}
-            />
-            <input
+            >
+              <option value="">Tất cả Page</option>
+              {pages.map((page) => (
+                <option key={page.id} value={page.id}>
+                  {page.name}
+                </option>
+              ))}
+            </select>
+            <select
               className="rounded border p-2"
-              placeholder="Campaign ID"
+              aria-label="Campaign"
               value={campaignId}
               onChange={(e) => setCampaignId(e.target.value)}
-            />
+            >
+              <option value="">Tất cả campaign</option>
+              {campaigns.map((campaign) => (
+                <option key={campaign.id} value={campaign.id}>
+                  {campaign.name}
+                </option>
+              ))}
+            </select>
             <button className="rounded border p-2" type="submit">
               Lọc
             </button>
@@ -385,7 +449,13 @@ export function PublicationsScreen() {
           </div>
           {view === 'week' && (
             <div className="mt-4">
-              <PublicationWeekView rows={rows} anchor={weekAnchor} onSelect={(id) => void loadDetail(id)} />
+              <PublicationWeekView
+                rows={rows}
+                anchor={weekAnchor}
+                pageNames={pageNames}
+                campaignNames={campaignNames}
+                onSelect={(id) => void loadDetail(id)}
+              />
             </div>
           )}
           {view === 'table' && (
@@ -402,8 +472,8 @@ export function PublicationsScreen() {
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id} className="border-b">
-                      <td className="p-3 whitespace-nowrap">{new Date(row.scheduledAt).toLocaleString()}</td>
-                      <td className="p-3 font-mono text-xs">{row.facebookPageId}</td>
+                      <td className="p-3 whitespace-nowrap">{formatDateTime(row.scheduledAt)}</td>
+                      <td className="p-3">{pageNames[row.facebookPageId] ?? 'Page không xác định'}</td>
                       <td className="p-3">{publicationStatusLabel(row)}</td>
                       <td className="p-3">
                         <button className="underline" onClick={() => void loadDetail(row.id)}>
@@ -443,6 +513,18 @@ export function PublicationsScreen() {
             <p className="mt-3 text-sm">
               Trạng thái: <strong>{publicationStatusLabel(selected)}</strong> · Generation{' '}
               {selected.generation}
+            </p>
+            <p className="mt-1 text-sm text-slate-600">
+              Page: <strong>{pageNames[selected.facebookPageId] ?? 'Page không xác định'}</strong>
+              {selected.campaignId ? (
+                <>
+                  {' '}
+                  · Campaign:{' '}
+                  <strong>{campaignNames[selected.campaignId] ?? 'Campaign không xác định'}</strong>
+                </>
+              ) : null}
+              {' · '}Nội dung:{' '}
+              <strong>{contentNames[selected.contentItemId] ?? 'Nội dung không xác định'}</strong>
             </p>
             {selected.needsReviewReason && (
               <p className="mt-2 text-sm text-amber-700">Cần kiểm tra: {selected.needsReviewReason}</p>
@@ -490,7 +572,7 @@ export function PublicationsScreen() {
                   <button
                     disabled={busy}
                     className="rounded border p-2"
-                    onClick={() => void mutate(selected.id, 'cancel')}
+                    onClick={() => setConfirmCancelId(selected.id)}
                   >
                     Hủy
                   </button>
@@ -540,7 +622,7 @@ export function PublicationsScreen() {
               </form>
             )}
             <h3 className="mt-5 font-medium">Payload đóng băng</h3>
-            <FrozenPublicationPayload payload={selected.renderedPayload} />
+            <FrozenPublicationPayload payload={selected.renderedPayload} mediaById={mediaById} />
             <h3 className="mt-5 font-medium">Các lần thử đăng</h3>
             <div className="mt-2 overflow-auto">
               <table className="min-w-full text-left text-sm">
@@ -561,9 +643,7 @@ export function PublicationsScreen() {
                       <td className="p-2 font-mono text-xs">
                         {attemptErrorCode(attempt.responseSummary) ?? '—'}
                       </td>
-                      <td className="p-2 whitespace-nowrap">
-                        {attempt.createdAt ? new Date(attempt.createdAt).toLocaleString() : '—'}
-                      </td>
+                      <td className="p-2 whitespace-nowrap">{formatDateTime(attempt.createdAt)}</td>
                       <td className="p-2 font-mono text-xs">
                         {JSON.stringify(attempt.responseSummary ?? {})}
                       </td>
@@ -620,6 +700,17 @@ export function PublicationsScreen() {
             </div>
           </div>
         )}
+        <ConfirmDialog
+          open={Boolean(confirmCancelId)}
+          title="Xác nhận hủy publication"
+          message="Publication sẽ bị hủy và không còn được đăng theo lịch hiện tại."
+          onCancel={() => setConfirmCancelId(null)}
+          onConfirm={() => {
+            const id = confirmCancelId;
+            setConfirmCancelId(null);
+            if (id) void mutate(id, 'cancel');
+          }}
+        />
       </div>
     </main>
   );
@@ -641,7 +732,13 @@ export function attemptErrorCode(summary: unknown): string | null {
   return null;
 }
 
-export function FrozenPublicationPayload({ payload }: { payload?: PublicationRow['renderedPayload'] }) {
+export function FrozenPublicationPayload({
+  payload,
+  mediaById = {},
+}: {
+  payload?: PublicationRow['renderedPayload'];
+  mediaById?: Record<string, MediaRow>;
+}) {
   if (!payload) return <p className="mt-2 text-sm text-slate-500">Không có payload.</p>;
   const media = payload.media ?? [];
   return (
@@ -659,6 +756,7 @@ export function FrozenPublicationPayload({ payload }: { payload?: PublicationRow
         <div className="grid gap-2 sm:grid-cols-3">
           {media.map((item, index) => {
             const mediaId = item.media_id ?? item.id;
+            const mediaInfo = mediaId ? mediaById[mediaId] : undefined;
             return (
               <div
                 className="rounded border bg-white p-2"
@@ -672,9 +770,14 @@ export function FrozenPublicationPayload({ payload }: { payload?: PublicationRow
                     loading="lazy"
                   />
                 ) : null}
-                <div className="mt-1 truncate font-mono text-[11px]">
-                  {mediaId ?? item.storage_key ?? 'media'}
+                <div className="mt-1 truncate text-xs font-medium">
+                  {mediaInfo?.original_name ?? `Media ${index + 1}`}
                 </div>
+                {mediaInfo ? (
+                  <div className="text-[11px] text-slate-500">
+                    {formatPublicationBytes(Number(mediaInfo.size_bytes))}
+                  </div>
+                ) : null}
               </div>
             );
           })}
@@ -692,6 +795,13 @@ export function FrozenPublicationPayload({ payload }: { payload?: PublicationRow
       )}
     </div>
   );
+}
+
+export function formatPublicationBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export default PublicationsScreen;

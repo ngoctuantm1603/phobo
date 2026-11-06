@@ -67,10 +67,14 @@ export function publicationStatusLabel(item: PublicationRow): string {
 export function PublicationWeekView({
   rows,
   anchor,
+  pageNames,
+  campaignNames = {},
   onSelect,
 }: {
   rows: PublicationRow[];
   anchor: Date;
+  pageNames: Record<string, string>;
+  campaignNames?: Record<string, string>;
   onSelect: (id: string) => void;
 }) {
   const days = weekDays(anchor);
@@ -90,29 +94,34 @@ export function PublicationWeekView({
                 }).format(day)}
               </h3>
               <div className="space-y-2">
-                {items.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onSelect(item.id)}
-                    className={`w-full rounded-lg border p-2 text-left text-xs ${item.pausedAt ? 'border-slate-300 bg-slate-100 text-slate-600' : (COLOR[item.status] ?? 'border-slate-200 bg-slate-50')}`}
-                  >
-                    <time
-                      dateTime={item.scheduledAt}
-                      title={new Date(item.scheduledAt).toISOString()}
-                      className="block font-bold"
+                {items.map((item) => {
+                  const pageName = pageNames[item.facebookPageId] ?? 'Page không xác định';
+                  const campaignName = item.campaignId ? campaignNames[item.campaignId] : null;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onSelect(item.id)}
+                      className={`w-full rounded-lg border p-2 text-left text-xs ${item.pausedAt ? 'border-slate-300 bg-slate-100 text-slate-600' : (COLOR[item.status] ?? 'border-slate-200 bg-slate-50')}`}
                     >
-                      {new Date(item.scheduledAt).toLocaleTimeString('vi-VN', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </time>
-                    <span className="mt-1 block truncate" title={item.facebookPageId}>
-                      Page: {item.facebookPageId}
-                    </span>
-                    <span className="mt-1 block">{publicationStatusLabel(item)}</span>
-                  </button>
-                ))}
+                      <time
+                        dateTime={item.scheduledAt}
+                        title={new Date(item.scheduledAt).toISOString()}
+                        className="block font-bold"
+                      >
+                        {new Date(item.scheduledAt).toLocaleTimeString('vi-VN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </time>
+                      <span className="mt-1 block truncate">Page: {pageName}</span>
+                      {campaignName ? (
+                        <span className="mt-1 block truncate">Campaign: {campaignName}</span>
+                      ) : null}
+                      <span className="mt-1 block">{publicationStatusLabel(item)}</span>
+                    </button>
+                  );
+                })}
                 {!items.length && <p className="text-center text-xs text-slate-400">Trống</p>}
               </div>
             </div>
