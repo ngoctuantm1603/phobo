@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   NOTIFICATION_EVENT_OPTIONS,
   OPERATIONAL_ALERT_EVENTS,
+  notificationEventLabel,
   toggleOperationalEvents,
 } from './NotificationsScreen';
 
@@ -23,5 +24,10 @@ describe('notification operational presets', () => {
       'Báo cáo hằng tuần',
       'Tóm tắt followers, Page tăng/giảm, kết quả đăng bài và kết nối mỗi tuần.',
     ]);
+  });
+
+  it('hiển thị nhãn tiếng Việt cùng event code và giữ fallback', () => {
+    expect(notificationEventLabel('publication.failed')).toBe('Đăng bài thất bại · publication.failed');
+    expect(notificationEventLabel('custom.event')).toBe('custom.event');
   });
 });

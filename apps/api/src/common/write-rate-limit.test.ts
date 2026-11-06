@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
+import { hashSessionToken } from '@phobo/auth';
 import { describe, expect, it } from 'vitest';
-import { classifyWriteRoute, WriteRateLimiter } from './write-rate-limit.js';
+import { classifyWriteRoute, writeRateLimitSubject, WriteRateLimiter } from './write-rate-limit.js';
 
 describe('general write-route limiter', () => {
   it('limits writes, excludes GET and separately throttled auth/invitation endpoints', () => {
@@ -28,12 +29,28 @@ describe('general write-route limiter', () => {
     limiter.close();
   });
 
+  it('keys authenticated writes by the session cookie hash without exposing the cookie', () => {
+    const rawSession = 'opaque-session-token';
+    expect(writeRateLimitSubject('127.0.0.1', rawSession)).toBe(`session:${hashSessionToken(rawSession)}`);
+    expect(writeRateLimitSubject('127.0.0.1')).toBe('ip:127.0.0.1');
+  });
+
+  it('isolates counters between test app limiter instances', async () => {
+    const first = new WriteRateLimiter();
+    const second = new WriteRateLimiter();
+    expect((await first.consume('api:write:write:session:same', 1)).allowed).toBe(true);
+    expect((await first.consume('api:write:write:session:same', 1)).allowed).toBe(false);
+    expect((await second.consume('api:write:write:session:same', 1)).allowed).toBe(true);
+    first.close();
+    second.close();
+  });
+
   it.runIf(Boolean(process.env.REDIS_URL))(
     'uses Redis for the 120/minute boundary and limit 0 bypass',
     async () => {
       const redisUrl = process.env.REDIS_URL!;
       const key = `test:api:write:${randomUUID()}`;
-      const limiter = new WriteRateLimiter(redisUrl);
+      const limiter = new WriteRateLimiter(redisUrl, '');
       const redis = new Redis(redisUrl, {
         lazyConnect: true,
         maxRetriesPerRequest: 0,

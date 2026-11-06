@@ -59,7 +59,6 @@ done
 require_cmd docker
 require_cmd python3
 require_cmd sha256sum
-require_cmd rsync
 
 verify_manifest_artifacts "$manifest" "$dump_override" "$media_override"
 dump="$RESOLVED_DUMP"
@@ -74,7 +73,14 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-rsync -a -- "$media/" "$restored_media/"
+if command -v rsync >/dev/null 2>&1; then
+  log "restoring media fixture with rsync -a"
+  rsync -a -- "$media/" "$restored_media/"
+else
+  require_cmd cp
+  log "rsync unavailable; restoring media fixture with cp -a fallback"
+  cp -a -- "$media/." "$restored_media/"
+fi
 verify_manifest_media "$manifest" "$restored_media"
 
 log "starting isolated PostgreSQL restore container"

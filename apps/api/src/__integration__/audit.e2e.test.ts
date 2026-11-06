@@ -202,7 +202,8 @@ describe('GET /api/v1/audit', () => {
     const failed = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      remoteAddress: '203.0.113.77',
+      // Unique per integration run so Redis login-failure counters cannot leak across reruns.
+      remoteAddress: `198.51.100.${(stamp % 254) + 1}`,
       payload: { email: emails.ownerA, password: 'wrong-once' },
     });
     expect(failed.statusCode).toBe(401);

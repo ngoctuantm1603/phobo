@@ -93,6 +93,7 @@ describe('WEB-04 cảnh báo Insights trên Tổng quan', () => {
     );
     expect(await screen.findByRole('region', { name: 'Cần chú ý' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Page giảm.*Giảm mạnh/ }).getAttribute('href')).toBe('/insights');
+    expect(mockedApi.mock.calls.some(([path]) => String(path).includes('only=needs_attention'))).toBe(true);
   });
 
   it('không hiển thị cảnh báo khi Page ổn định', async () => {
@@ -110,8 +111,7 @@ describe('WEB-04 cảnh báo Insights trên Tổng quan', () => {
     mockedApi.mockImplementation((async (path: string) => {
       if (path.startsWith('/pages')) return { data: [{ id: 'p1', status: 'active' }] };
       if (path.startsWith('/publications')) return { data: [] };
-      if (path.startsWith('/insights/pages'))
-        return { pages: [{ pageId: 'p1', name: 'Ổn định', needs_attention: false }] };
+      if (path.startsWith('/insights/pages')) return { pages: [] };
       throw new Error(`Unexpected API ${path}`);
     }) as typeof api);
     render(

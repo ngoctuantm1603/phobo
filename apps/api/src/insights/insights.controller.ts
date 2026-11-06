@@ -129,6 +129,7 @@ function parsePageQuery(raw: Record<string, unknown>): InsightPageQuery {
     to: parse(dateOnly, raw.to),
     granularity: raw.granularity ? parse(granularitySchema, raw.granularity) : 'day',
     compare: raw.compare === undefined ? undefined : parse(z.literal('previous_period'), raw.compare),
+    only: raw.only === undefined ? undefined : parse(z.literal('needs_attention'), raw.only),
   };
 }
 

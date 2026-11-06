@@ -46,6 +46,12 @@ export function toggleOperationalEvents(current: string[]): string[] {
   return [...new Set([...current, ...OPERATIONAL_ALERT_EVENTS])];
 }
 
+export function notificationEventLabel(eventType?: string): string {
+  if (!eventType) return 'Không rõ sự kiện';
+  const option = NOTIFICATION_EVENT_OPTIONS.find(([event]) => event === eventType);
+  return option ? `${option[1]} · ${eventType}` : eventType;
+}
+
 export interface NotificationChannelView {
   id: string;
   kind: string;
@@ -501,7 +507,9 @@ export function NotificationsScreen() {
                       <td className="p-2 whitespace-nowrap" title={row.createdAt}>
                         {formatDateTime(row.createdAt)}
                       </td>
-                      <td className="p-2 font-mono text-xs">{row.eventId}</td>
+                      <td className="p-2 text-xs" title={`Event ID: ${row.eventId}`}>
+                        {notificationEventLabel(row.eventType ?? row.event_type)}
+                      </td>
                       <td className="p-2">
                         {row.sentAt ? 'Đã gửi' : row.error ? 'Lỗi: ' + row.error : 'Đang xử lý'}
                       </td>

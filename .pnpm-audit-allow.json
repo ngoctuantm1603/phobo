@@ -2,23 +2,13 @@
   "exceptions": [
     {
       "cve": "CVE-2026-40345",
-      "reason": "deepmerge-ts 7.1.5 is indirect via Prisma config; isolate from untrusted recursive objects; upgrade Prisma dependency tree",
-      "expires": "2026-11-20"
-    },
-    {
-      "cve": "CVE-2026-104848",
-      "reason": "tinypool 1.1.1 is Vitest development dependency; upgrade Vitest/tinypool",
-      "expires": "2026-11-20"
-    },
-    {
-      "cve": "CVE-2026-104849",
-      "reason": "tinypool 1.1.1 is Vitest development dependency; upgrade Vitest/tinypool",
-      "expires": "2026-11-20"
+      "reason": "deepmerge-ts 7.1.5 is pinned indirectly by Prisma 6.19.3, the latest Prisma 6.x; overriding to deepmerge-ts 8 is unsupported, so defer until a compatible Prisma release",
+      "expires": "2026-12-05"
     },
     {
       "cve": "CVE-2023-54404",
-      "reason": "Zod 3.25.76 is in API dependency tree; enforce body limits and upgrade Zod after compatibility tests",
-      "expires": "2026-11-20"
+      "reason": "Zod 3.25.76 is the latest Zod 3.x used by API/shared; Zod 4 is a major migration, while API body limits bound untrusted payload size until compatibility work is scheduled",
+      "expires": "2026-12-05"
     }
   ]
 }

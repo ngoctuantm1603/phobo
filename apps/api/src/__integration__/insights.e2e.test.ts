@@ -126,6 +126,11 @@ beforeAll(async () => {
       metric(page1, 'post_engagements', 'day', '2026-11-01', 20),
       metric(page1, 'post_engagements', 'day', '2026-11-02', 30),
       metric(page1, 'post_engagements', 'day', '2026-11-03', 40),
+      metric(page1, 'post_engagements', 'day', '2026-11-04', 100),
+      metric(page1, 'post_engagements', 'day', '2026-11-05', 100),
+      metric(page1, 'post_engagements', 'day', '2026-11-06', 100),
+      metric(page1, 'post_engagements', 'day', '2026-11-07', 100),
+      metric(page1, 'post_engagements', 'day', '2026-11-08', 10),
       metric(page1, 'media_views', 'day', '2026-11-02', 100),
       metric(page1, 'media_views', 'day', '2026-11-03', 200),
       metric(page1, 'followers_count', 'lifetime', '2026-11-03', 1234),
@@ -191,6 +196,23 @@ describe('INSIGHTS-01 API integration', () => {
       { date: '2026-10-01', value: 10 },
       { date: '2026-11-01', value: 90 },
     ]);
+  });
+
+  it('only=needs_attention returns only anomalous pages and omits series payload', async () => {
+    const owner = await login(emails.owner, orgSlugA);
+    const response = await app.inject({
+      method: 'GET',
+      url:
+        `/api/v1/insights/pages?metric[]=post_engagements&from=2026-11-08&to=2026-11-08` +
+        '&granularity=day&only=needs_attention',
+      headers: { cookie: owner.cookies },
+    });
+    expect(response.statusCode).toBe(200);
+    const pages = response.json<{ pages: Array<Record<string, unknown>> }>().pages;
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toMatchObject({ pageId: page1, name: '=Formula Page', needs_attention: true });
+    expect(pages[0]).not.toHaveProperty('series');
+    expect(pages[0]).not.toHaveProperty('totals');
   });
 
   it('compare previous_period returns percentage change and respects view grants', async () => {

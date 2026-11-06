@@ -41,6 +41,7 @@ export interface InsightPageQuery extends InsightPageFilters {
   to: string;
   granularity: Granularity;
   compare?: 'previous_period';
+  only?: 'needs_attention';
 }
 
 export interface InsightCompareQuery extends InsightPageFilters {
@@ -105,31 +106,43 @@ export class InsightsService {
         .filter((row) => row.metric === 'followers_count')
         .map((row) => [row.facebookPageId, metricNumber(row.value)] as const),
     );
-    return {
-      pages: pages.map((page) => ({
-        pageId: page.id,
-        name: page.name,
-        followers: followers.get(page.id) ?? null,
-        series: buildSeriesForPage(rows, page.id, query.metrics, query.granularity),
-        totals: buildTotalsForPage(rows, page.id, query.metrics),
-        ...(query.compare
-          ? {
-              previous: {
-                totals: buildTotalsForPage(previousRows, page.id, query.metrics),
-                series: buildSeriesForPage(previousRows, page.id, query.metrics, query.granularity),
-              },
-              delta_pct: Object.fromEntries(
-                query.metrics.map((metric) => [
-                  metric,
-                  comparePercent(sumRows(rows, page.id, metric), sumRows(previousRows, page.id, metric)),
-                ]),
-              ),
-            }
-          : {}),
-        anomaly: detectPageAnomaly(anomalyRows, page.id, range.to, getConfig().INSIGHTS_DROP_PCT),
-        needs_attention: hasAnomaly(anomalyRows, page.id, range.to, getConfig().INSIGHTS_DROP_PCT),
-      })),
-    };
+    const resultPages = pages.map((page) => ({
+      pageId: page.id,
+      name: page.name,
+      followers: followers.get(page.id) ?? null,
+      series: buildSeriesForPage(rows, page.id, query.metrics, query.granularity),
+      totals: buildTotalsForPage(rows, page.id, query.metrics),
+      ...(query.compare
+        ? {
+            previous: {
+              totals: buildTotalsForPage(previousRows, page.id, query.metrics),
+              series: buildSeriesForPage(previousRows, page.id, query.metrics, query.granularity),
+            },
+            delta_pct: Object.fromEntries(
+              query.metrics.map((metric) => [
+                metric,
+                comparePercent(sumRows(rows, page.id, metric), sumRows(previousRows, page.id, metric)),
+              ]),
+            ),
+          }
+        : {}),
+      anomaly: detectPageAnomaly(anomalyRows, page.id, range.to, getConfig().INSIGHTS_DROP_PCT),
+      needs_attention: hasAnomaly(anomalyRows, page.id, range.to, getConfig().INSIGHTS_DROP_PCT),
+    }));
+    if (query.only === 'needs_attention') {
+      return {
+        pages: resultPages
+          .filter((page) => page.needs_attention)
+          .map(({ pageId, name, followers, anomaly, needs_attention }) => ({
+            pageId,
+            name,
+            followers,
+            anomaly,
+            needs_attention,
+          })),
+      };
+    }
+    return { pages: resultPages };
   }
 
   async compare(ctx: TenantContext, actor: RequestActor, query: InsightCompareQuery) {
@@ -509,8 +522,8 @@ export function detectPageAnomaly(rows: MetricRows, pageId: string, to: Date, th
     const baseline = samples.filter(
       (row) => dateKey(row.metricDate) < day && row.metricDate >= addUtcDays(to, -7),
     );
-    if (!latest || baseline.length !== 7) continue;
-    const average = baseline.reduce((sum, row) => sum + metricNumber(row.value), 0) / 7;
+    if (!latest || baseline.length < 5) continue;
+    const average = baseline.reduce((sum, row) => sum + metricNumber(row.value), 0) / baseline.length;
     if (average <= 0) continue;
     const drop = ((average - metricNumber(latest.value)) / average) * 100;
     if (drop >= threshold) drops.push({ metric, drop_pct: drop });

@@ -24,7 +24,7 @@ Tài liệu dành cho nhân viên TDH sử dụng PhoBo hằng ngày. Ảnh đư
 
 ### 3. Thành viên, mật khẩu và 6 vai trò
 
-Hiện web chưa có form đổi mật khẩu; khi cần đổi, báo Owner/Admin thực hiện theo quy trình tài khoản của TDH. Kỹ thuật có thể dùng `POST /auth/password/change`; sau khi đổi, API thu hồi ngay các phiên đăng nhập khác để tránh giữ phiên cũ. Owner/Admin mời thành viên ở **Thành viên & Brand**.
+Ngay tại **Phiên đăng nhập**, dùng form **Đổi mật khẩu**: nhập mật khẩu hiện tại, mật khẩu mới tối thiểu 12 ký tự và xác nhận lại. Sau khi đổi thành công, web hiển thị số phiên khác đã bị thu hồi; phiên hiện tại vẫn dùng được. Owner/Admin mời thành viên ở **Thành viên & Brand**.
 
 | Vai trò  | Quyền chính                                           |
 | -------- | ----------------------------------------------------- |
@@ -102,6 +102,7 @@ Hiện web chưa có form đổi mật khẩu; khi cần đổi, báo Owner/Admi
 3. Export chỉ chứa các Page người dùng có quyền xem/phân tích.
 
 ![Insights](img/11-insights.png)
+![Tổng quan có cảnh báo Cần chú ý](img/15-overview-attention.png)
 
 ### 2. Báo cáo tuần Telegram
 
@@ -139,6 +140,12 @@ Owner/Admin vào **Thông báo**, cấu hình bot/Chat ID, bật sự kiện c�
 10. **Báo cáo Telegram không về:** kiểm tra channel bật, Chat ID, `digest.weekly`, thử gửi và xem log.
 11. **429 Too Many Requests:** chờ theo `Retry-After` rồi thao tác lại.
 12. **Outbox pending lâu:** xem Quản trị; nếu pending/stale không giảm thì báo kỹ thuật.
+
+## Trợ giúp trong ứng dụng
+
+Mở **Trợ giúp** để xem mục lục hướng dẫn và các câu hỏi thường gặp ngay trong PhoBo; nút tải Markdown luôn dùng chính tài liệu này làm nguồn.
+
+![Trợ giúp PhoBo](img/16-help.png)
 
 ## Tạo lại ảnh tài liệu
 

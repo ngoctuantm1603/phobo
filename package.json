@@ -27,7 +27,8 @@
   },
   "pnpm": {
     "overrides": {
-      "fastify": "5.12.8"
+      "fastify": "5.12.8",
+      "vitest": "5.1.0"
     },
     "onlyBuiltDependencies": [
       "@node-rs/argon2",
@@ -36,15 +37,7 @@
       "prisma",
       "esbuild",
       "sharp"
-    ],
-    "auditConfig": {
-      "ignoreCves": [
-        "CVE-2026-40345",
-        "CVE-2026-104848",
-        "CVE-2026-104849",
-        "CVE-2023-54404"
-      ]
-    }
+    ]
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -55,7 +48,7 @@
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.0",
-    "vitest": "^3.0.0"
+    "vitest": "5.1.0"
   },
   "dependencies": {
     "exceljs": "^4.4.0"

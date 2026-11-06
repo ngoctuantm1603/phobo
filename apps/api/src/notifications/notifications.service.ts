@@ -354,10 +354,9 @@ async function weeklyPreviewPayload(ctx: TenantContext, now: Date): Promise<Reco
   const previousDate = new Date(currentDate);
   previousDate.setUTCDate(previousDate.getUTCDate() - 7);
   const since = new Date(now.getTime() - 7 * 24 * 60 * 60_000);
-  const metrics = new WeeklyPageMetricRepository(ctx);
   const [currentRows, previousRows, publications, reconnectConnections] = await Promise.all([
-    metrics.latestLifetimeAt(pageIds, currentDate),
-    metrics.latestLifetimeAt(pageIds, previousDate),
+    PageMetricSnapshotRepository.latestLifetimeAt(ctx, pageIds, currentDate),
+    PageMetricSnapshotRepository.latestLifetimeAt(ctx, pageIds, previousDate),
     new PublicationSystemRepository(systemContext('notification-weekly-preview')).dailyDigestCounts(
       ctx.organizationId,
       since,
@@ -394,32 +393,6 @@ async function weeklyPreviewPayload(ctx: TenantContext, now: Date): Promise<Reco
     publications_failed: publications.failed,
     pages_needs_reconnect: pages.filter((page) => reconnectIds.has(page.metaConnectionId)).length,
   };
-}
-
-class WeeklyPageMetricRepository extends PageMetricSnapshotRepository {
-  async latestLifetimeAt(
-    pageIds: string[],
-    cutoff: Date,
-  ): Promise<Array<{ facebookPageId: string; value: bigint }>> {
-    if (!pageIds.length) return [];
-    const rows = await this.db.pageMetricSnapshot.findMany({
-      where: {
-        facebookPageId: { in: pageIds },
-        metric: 'followers_count',
-        period: 'lifetime',
-        metricDate: { lte: cutoff },
-      },
-      select: { id: true, facebookPageId: true, value: true, metricDate: true, fetchedAt: true },
-      orderBy: [{ facebookPageId: 'asc' }, { metricDate: 'desc' }, { fetchedAt: 'desc' }, { id: 'desc' }],
-    });
-    const latest = new Map<string, { facebookPageId: string; value: bigint }>();
-    for (const row of rows) {
-      if (!latest.has(row.facebookPageId)) {
-        latest.set(row.facebookPageId, { facebookPageId: row.facebookPageId, value: row.value });
-      }
-    }
-    return [...latest.values()];
-  }
 }
 
 function latestFollowers(rows: Array<{ facebookPageId: string; value: bigint }>): Map<string, number> {
