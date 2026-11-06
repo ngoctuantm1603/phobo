@@ -16,9 +16,9 @@ import {
   SessionRepository,
   SessionSystemRepository,
   UserRepository,
+  asSystemTx,
   withSystemTx,
   withTenantTx,
-  type SystemTx,
 } from '@phobo/database';
 import type { Role } from '@phobo/permissions';
 import { AppError, ErrorCodes, systemContext, tenantContext, type TenantContext } from '@phobo/shared';
@@ -373,7 +373,7 @@ export class OrgService {
 
     // Invitation đã xác định tenant: dùng tenant UoW để mọi model tenant-scoped bị ép organization_id.
     const result = await withTenantTx(ctx, async (tx) => {
-      const systemDb = tx as unknown as SystemTx;
+      const systemDb = asSystemTx(tx);
       const users = new UserRepository(sys, systemDb);
       const user =
         existingUser ??
