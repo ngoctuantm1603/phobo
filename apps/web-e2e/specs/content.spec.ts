@@ -6,9 +6,10 @@ test('upload image, create photo content, submit and approve', async ({ page }) 
   await test.step('open content creator and upload a 64x64 image through media picker', async () => {
     await page.goto('/content');
     await expect(page.getByRole('heading', { name: 'Nội dung', exact: true })).toBeVisible();
-    createSection = page
-      .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'Tạo nội dung' }) });
+    await page.getByRole('link', { name: 'Tạo nội dung' }).click();
+    await expect(page).toHaveURL(/\/content\/new$/);
+    await expect(page.getByRole('heading', { name: 'Tạo nội dung', exact: true })).toBeVisible();
+    createSection = page.locator('section').first();
     await createSection.getByPlaceholder('Tiêu đề').fill(CONTENT_TITLE);
     await createSection.locator('select').first().selectOption('photo');
     await createSection.getByPlaceholder('Body').fill('Nội dung ảnh QA-01');
@@ -29,9 +30,9 @@ test('upload image, create photo content, submit and approve', async ({ page }) 
 
   await test.step('submit and approve the current version', async () => {
     await page.getByRole('button', { name: 'Gửi duyệt' }).click();
-    await expect(page.getByText('Đã gửi duyệt.')).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Đã gửi duyệt.');
     await page.getByRole('button', { name: 'Duyệt', exact: true }).click();
-    await expect(page.getByText('Đã duyệt current version.')).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Đã duyệt current version.');
     await expect(page.getByText(/photo · approved · current v1/)).toBeVisible();
   });
 });

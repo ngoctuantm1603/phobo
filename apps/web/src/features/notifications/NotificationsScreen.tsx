@@ -2,6 +2,8 @@ import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AuthMeResponse } from '../../lib/models';
 import { readCookie } from '../admin/AdminScreen';
+import { formatDateTime } from '../../lib/format';
+import { showToast } from '../../components/Toast';
 
 export const NOTIFICATION_EVENT_OPTIONS = [
   ['worker.heartbeat_missed', 'Worker mất kết nối', 'Không nhận được nhịp hoạt động của worker.'],
@@ -20,6 +22,24 @@ export const NOTIFICATION_EVENT_OPTIONS = [
   ['publication.needs_review', 'Bài đăng cần kiểm tra', 'Cần người vận hành xác minh kết quả đăng.'],
   ['digest.daily', 'Báo cáo hằng ngày', 'Tổng hợp hoạt động 24 giờ qua.'],
 ] as const;
+
+export const OPERATIONAL_ALERT_EVENTS = [
+  'worker.heartbeat_missed',
+  'worker.job_failed',
+  'jobs.failure_rate',
+  'outbox.backlog',
+  'connection.needs_reconnect',
+  'page.capability_changed',
+  'media.disk_low',
+  'publication.failed',
+  'publication.needs_review',
+] as const;
+
+export function toggleOperationalEvents(current: string[]): string[] {
+  const allSelected = OPERATIONAL_ALERT_EVENTS.every((event) => current.includes(event));
+  if (allSelected) return current.filter((event) => !OPERATIONAL_ALERT_EVENTS.includes(event as never));
+  return [...new Set([...current, ...OPERATIONAL_ALERT_EVENTS])];
+}
 
 export interface NotificationChannelView {
   id: string;
@@ -124,13 +144,16 @@ export function NotificationsScreen() {
         error?: { message?: string };
       };
       if (!response.ok) {
-        setMessage(body.error?.message ?? 'Không lưu được cấu hình Telegram.');
+        const failure = body.error?.message ?? 'Không lưu được cấu hình Telegram.';
+        setMessage(failure);
+        showToast(failure, 'error');
         return;
       }
       setChannel(body.data ?? null);
       setBotToken('');
       setChatId('');
       setMessage('Đã lưu kênh Telegram.');
+      showToast('Đã lưu kênh Telegram.', 'success');
       await loadNotifications();
     } finally {
       setBusy(false);
@@ -147,7 +170,9 @@ export function NotificationsScreen() {
         headers: { 'x-csrf-token': readCookie('phobo_csrf') ?? '' },
       });
       const body = (await response.json()) as { error?: { message?: string } };
-      setMessage(response.ok ? 'Đã gửi tin nhắn kiểm tra.' : (body.error?.message ?? 'Gửi thử thất bại.'));
+      const result = response.ok ? 'Đã gửi tin nhắn kiểm tra.' : (body.error?.message ?? 'Gửi thử thất bại.');
+      setMessage(result);
+      showToast(result, response.ok ? 'success' : 'error');
       if (response.ok) await loadNotifications();
     } finally {
       setBusy(false);
@@ -170,7 +195,9 @@ export function NotificationsScreen() {
         error?: { message?: string };
       };
       if (!response.ok) {
-        setMessage(body.error?.message ?? 'Không lấy được Chat ID.');
+        const failure = body.error?.message ?? 'Không lấy được Chat ID.';
+        setMessage(failure);
+        showToast(failure, 'error');
         return;
       }
       const chats = body.data?.chats ?? body.chats ?? [];
@@ -182,6 +209,7 @@ export function NotificationsScreen() {
       );
     } catch {
       setMessage('Không kết nối được API Telegram.');
+      showToast('Không kết nối được API Telegram.', 'error');
     } finally {
       setBusy(false);
     }
@@ -199,16 +227,17 @@ export function NotificationsScreen() {
         headers: { 'x-csrf-token': readCookie('phobo_csrf') ?? '' },
       });
       const body = (await response.json()) as { error?: { message?: string } };
-      setMessage(
-        response.ok
-          ? 'Đã yêu cầu gửi lại thông báo.'
-          : response.status === 404
-            ? 'Thông báo không còn ở trạng thái lỗi hoặc đã được gửi lại. Hãy tải lại lịch sử.'
-            : (body.error?.message ?? 'Không gửi lại được.'),
-      );
+      const result = response.ok
+        ? 'Đã yêu cầu gửi lại thông báo.'
+        : response.status === 404
+          ? 'Thông báo không còn ở trạng thái lỗi hoặc đã được gửi lại. Hãy tải lại lịch sử.'
+          : (body.error?.message ?? 'Không gửi lại được.');
+      setMessage(result);
+      showToast(result, response.ok ? 'success' : 'error');
       if (response.ok) await loadNotifications();
     } catch {
       setMessage('Không kết nối được API.');
+      showToast('Không kết nối được API.', 'error');
     } finally {
       setRetryingLogId(null);
       setBusy(false);
@@ -222,7 +251,7 @@ export function NotificationsScreen() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-8 text-slate-900">
+    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
       <div className="mx-auto max-w-5xl">
         <div className="flex items-center justify-between">
           <div>
@@ -325,7 +354,17 @@ export function NotificationsScreen() {
               </select>
             </label>
             <div>
-              <div className="text-sm font-medium">Sự kiện nhận thông báo</div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm font-medium">Sự kiện nhận thông báo</div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={OPERATIONAL_ALERT_EVENTS.every((event) => events.includes(event))}
+                    onChange={() => setEvents((current) => toggleOperationalEvents(current))}
+                  />
+                  Chọn tất cả cảnh báo vận hành
+                </label>
+              </div>
               <div className="mt-2 grid gap-2 md:grid-cols-2">
                 {NOTIFICATION_EVENT_OPTIONS.map(([event, title, description]) => (
                   <label className="flex items-start gap-2 rounded border p-2 text-sm" key={event}>
@@ -353,7 +392,7 @@ export function NotificationsScreen() {
           </form>
         </section>
 
-        <section className="mt-6 overflow-auto rounded-xl border bg-white p-5">
+        <section className="mt-6 rounded-xl border bg-white p-5">
           <div className="flex items-center justify-between">
             <h2 className="font-medium">Lịch sử gửi gần nhất</h2>
             <button
@@ -402,54 +441,58 @@ export function NotificationsScreen() {
               Lọc
             </button>
           </div>
-          <table className="mt-3 min-w-full text-sm">
-            <thead>
-              <tr className="border-b text-left">
-                <th className="p-2">Thời gian</th>
-                <th className="p-2">Event</th>
-                <th className="p-2">Trạng thái</th>
-                <th className="p-2">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs
-                .filter(
-                  (row) =>
-                    (!eventFilter || (row.eventType ?? row.event_type ?? row.eventId) === eventFilter) &&
-                    (!statusFilter ||
-                      (row.status ?? (row.sentAt ? 'sent' : row.error ? 'error' : 'pending')) ===
-                        statusFilter),
-                )
-                .map((row) => (
-                  <tr className="border-b" key={row.id}>
-                    <td className="p-2 whitespace-nowrap">{new Date(row.createdAt).toLocaleString()}</td>
-                    <td className="p-2 font-mono text-xs">{row.eventId}</td>
-                    <td className="p-2">
-                      {row.sentAt ? 'Đã gửi' : row.error ? 'Lỗi: ' + row.error : 'Đang xử lý'}
-                    </td>
-                    <td className="p-2">
-                      {canManage && (row.status === 'error' || (!row.status && !!row.error)) && (
-                        <button
-                          type="button"
-                          className="rounded border px-2 py-1"
-                          disabled={busy || retryingLogId !== null}
-                          onClick={() => void retryLog(row.id)}
-                        >
-                          Gửi lại
-                        </button>
-                      )}
+          <div className="mt-3 overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b text-left">
+                  <th className="p-2">Thời gian</th>
+                  <th className="p-2">Event</th>
+                  <th className="p-2">Trạng thái</th>
+                  <th className="p-2">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs
+                  .filter(
+                    (row) =>
+                      (!eventFilter || (row.eventType ?? row.event_type ?? row.eventId) === eventFilter) &&
+                      (!statusFilter ||
+                        (row.status ?? (row.sentAt ? 'sent' : row.error ? 'error' : 'pending')) ===
+                          statusFilter),
+                  )
+                  .map((row) => (
+                    <tr className="border-b" key={row.id}>
+                      <td className="p-2 whitespace-nowrap" title={row.createdAt}>
+                        {formatDateTime(row.createdAt)}
+                      </td>
+                      <td className="p-2 font-mono text-xs">{row.eventId}</td>
+                      <td className="p-2">
+                        {row.sentAt ? 'Đã gửi' : row.error ? 'Lỗi: ' + row.error : 'Đang xử lý'}
+                      </td>
+                      <td className="p-2">
+                        {canManage && (row.status === 'error' || (!row.status && !!row.error)) && (
+                          <button
+                            type="button"
+                            className="rounded border px-2 py-1"
+                            disabled={busy || retryingLogId !== null}
+                            onClick={() => void retryLog(row.id)}
+                          >
+                            Gửi lại
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                {logs.length === 0 && (
+                  <tr>
+                    <td className="p-3 text-slate-500" colSpan={4}>
+                      Chưa có lịch sử gửi.
                     </td>
                   </tr>
-                ))}
-              {logs.length === 0 && (
-                <tr>
-                  <td className="p-3 text-slate-500" colSpan={4}>
-                    Chưa có lịch sử gửi.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
       </div>
     </main>

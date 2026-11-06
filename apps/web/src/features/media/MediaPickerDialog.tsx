@@ -2,6 +2,8 @@ import { useEffect, useState, type ChangeEvent, type DragEvent } from 'react';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import type { MediaListResponse, MediaRow } from './MediaScreen';
+import { MediaFilters, MediaGrid } from './MediaGrid';
+import { showToast } from '../../components/Toast';
 
 export interface MediaPickerDialogProps {
   open: boolean;
@@ -81,11 +83,11 @@ export function MediaPickerDialog({
         setUploading((value) => value - 1);
       }
     }
-    setMessage(
-      errors.length
-        ? errors.join('; ')
-        : 'Upload thành công. File có thể cần thời gian xử lý trước khi ở trạng thái ready.',
-    );
+    const result = errors.length
+      ? errors.join('; ')
+      : 'Upload thành công. File có thể cần thời gian xử lý trước khi ở trạng thái ready.';
+    setMessage(result);
+    showToast(result, errors.length ? 'error' : 'success');
     await load();
   }
 
@@ -125,34 +127,14 @@ export function MediaPickerDialog({
             Đóng
           </button>
         </header>
-        <div className="mt-3 flex flex-wrap gap-3">
-          <label className="text-sm">
-            Loại file{' '}
-            <select
-              aria-label="Lọc loại media"
-              disabled={Boolean(kind)}
-              className="ml-2 rounded border p-2"
-              value={filterKind}
-              onChange={(event) => setFilterKind(event.target.value as typeof filterKind)}
-            >
-              <option value="">Tất cả</option>
-              <option value="image">Ảnh</option>
-              <option value="video">Video</option>
-            </select>
-          </label>
-          <label className="text-sm">
-            Trạng thái{' '}
-            <select
-              aria-label="Lọc trạng thái"
-              className="ml-2 rounded border p-2"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-            >
-              <option value="ready">Đã sẵn sàng</option>
-              <option value="processing">Đang xử lý</option>
-              <option value="invalid">Không hợp lệ</option>
-            </select>
-          </label>
+        <div className="mt-3">
+          <MediaFilters
+            kind={filterKind}
+            status={status}
+            kindLocked={Boolean(kind)}
+            onKindChange={setFilterKind}
+            onStatusChange={setStatus}
+          />
         </div>
         {can('media.upload') && (
           <div
@@ -183,42 +165,13 @@ export function MediaPickerDialog({
         )}
         <div className="mt-3 min-h-32 flex-1 overflow-y-auto">
           {loading && !rows.length && <p className="p-3 text-slate-500">Đang tải thư viện…</p>}
-          {!loading && !rows.length && <p className="p-3 text-slate-500">Không có file phù hợp.</p>}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {rows.map((row) => (
-              <button
-                type="button"
-                key={row.id}
-                disabled={row.status !== 'ready'}
-                onClick={() => onChange(toggleMediaSelection(selected, row.id, single))}
-                aria-pressed={selected.includes(row.id)}
-                className={`overflow-hidden rounded-lg border p-2 text-left text-xs ${selected.includes(row.id) ? 'border-blue-700 ring-2 ring-blue-600' : 'border-slate-200'} disabled:opacity-50`}
-              >
-                {row.kind === 'image' ? (
-                  <img
-                    className="aspect-video w-full rounded bg-slate-100 object-cover"
-                    loading="lazy"
-                    alt={row.original_name}
-                    src={`/api/v1/media/${encodeURIComponent(row.id)}/thumbnail`}
-                  />
-                ) : (
-                  <video
-                    className="aspect-video w-full rounded bg-black object-contain"
-                    controls
-                    preload="metadata"
-                    src={`/api/v1/media/${encodeURIComponent(row.id)}/file`}
-                  />
-                )}
-                <p className="mt-2 truncate" title={row.original_name}>
-                  {row.original_name}
-                </p>
-                <p className="text-slate-500">
-                  {row.width && row.height ? `${row.width}×${row.height} · ` : ''}
-                  {row.status}
-                </p>
-              </button>
-            ))}
-          </div>
+          {!loading && (
+            <MediaGrid
+              rows={rows}
+              selected={selected}
+              onSelect={(row) => onChange(toggleMediaSelection(selected, row.id, single))}
+            />
+          )}
           {cursor && (
             <button
               type="button"

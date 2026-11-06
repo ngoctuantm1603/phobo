@@ -2,6 +2,8 @@ import { apiFetch } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import * as QRCode from 'qrcode';
+import { ConfirmDialog } from '../../components/ui';
+import { showToast } from '../../components/Toast';
 
 interface ApiErrorBody {
   error?: { code?: string; message?: string };
@@ -211,6 +213,7 @@ export function AuthSessionsScreen() {
   const [rows, setRows] = useState<SessionRow[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<SessionRow | null>(null);
 
   useEffect(() => {
     void loadSessions();
@@ -239,9 +242,12 @@ export function AuthSessionsScreen() {
       });
       const body = (await response.json()) as ApiErrorBody;
       if (!response.ok) {
-        setMessage(body.error?.message ?? 'Không thu hồi được phiên.');
+        const failure = body.error?.message ?? 'Không thu hồi được phiên.';
+        setMessage(failure);
+        showToast(failure, 'error');
         return;
       }
+      showToast('Đã thu hồi phiên đăng nhập.', 'success');
       await loadSessions();
     } finally {
       setBusyId(null);
@@ -249,7 +255,7 @@ export function AuthSessionsScreen() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-8 text-slate-900">
+    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
       <div className="mx-auto max-w-5xl">
         <div className="flex items-center justify-between gap-4">
           <div>
@@ -263,7 +269,7 @@ export function AuthSessionsScreen() {
           </a>
         </div>
         {message && <p className="mt-4 text-sm text-red-600">{message}</p>}
-        <div className="mt-6 overflow-auto rounded-lg border bg-white">
+        <div className="mt-6 overflow-x-auto rounded-lg border bg-white">
           <table className="min-w-full text-sm">
             <thead>
               <tr className="border-b text-left">
@@ -300,7 +306,7 @@ export function AuthSessionsScreen() {
                       className="rounded border px-3 py-1 text-xs"
                       type="button"
                       disabled={busyId === row.id}
-                      onClick={() => void revoke(row.id)}
+                      onClick={() => setRevokeTarget(row)}
                     >
                       {busyId === row.id ? 'Đang thu hồi…' : 'Thu hồi'}
                     </button>
@@ -317,6 +323,21 @@ export function AuthSessionsScreen() {
             </tbody>
           </table>
         </div>
+        <ConfirmDialog
+          open={Boolean(revokeTarget)}
+          title="Thu hồi phiên đăng nhập?"
+          message={
+            revokeTarget
+              ? `Phiên ${revokeTarget.userAgent ?? 'không rõ thiết bị'} sẽ bị đăng xuất và phải xác thực lại.`
+              : ''
+          }
+          onCancel={() => setRevokeTarget(null)}
+          onConfirm={() => {
+            const target = revokeTarget;
+            setRevokeTarget(null);
+            if (target) void revoke(target.id);
+          }}
+        />
       </div>
     </main>
   );

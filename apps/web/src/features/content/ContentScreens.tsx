@@ -1,6 +1,6 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
-import { useBlocker, useNavigate } from 'react-router-dom';
+import { Link, useBlocker, useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 import { validateContentPayload } from '@phobo/shared/content';
@@ -9,6 +9,7 @@ import { useAuth } from '../../lib/auth';
 import type { MediaRow, MediaListResponse } from '../media/MediaScreen';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import type { PageRow } from '../pages/PagesScreen';
+import { showToast } from '../../components/Toast';
 
 export type ContentTypeName = 'text' | 'photo' | 'multi_photo' | 'link' | 'video' | 'reel' | 'story';
 
@@ -72,14 +73,10 @@ export interface ContentDetailRow extends ContentListRow {
   approvals: ApprovalRow[];
 }
 
-export function ContentListScreen() {
+export function ContentCreateScreen() {
   const { can } = useAuth();
   const navigate = useNavigate();
-  const [rows, setRows] = useState<ContentListRow[]>([]);
   const [media, setMedia] = useState<MediaRow[]>([]);
-  const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
-  const [contentType, setContentType] = useState('');
   const [title, setTitle] = useState('');
   const [newType, setNewType] = useState<ContentTypeName>('text');
   const [body, setBody] = useState('');
@@ -87,7 +84,6 @@ export function ContentListScreen() {
   const [seedComments, setSeedComments] = useState('');
   const [mediaIds, setMediaIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const isDraftDirty = Boolean(
     title.trim() || body.trim() || linkUrl.trim() || seedComments.trim() || mediaIds.length,
@@ -98,6 +94,10 @@ export function ContentListScreen() {
   );
 
   useEffect(() => {
+    void loadReadyMedia();
+  }, []);
+
+  useEffect(() => {
     if (!isDraftDirty || busy) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -106,25 +106,6 @@ export function ContentListScreen() {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [isDraftDirty, busy]);
-
-  useEffect(() => {
-    void Promise.all([loadContent(), loadReadyMedia()]);
-  }, []);
-
-  async function loadContent(e?: FormEvent) {
-    e?.preventDefault();
-    setError(null);
-    const query = new URLSearchParams();
-    if (q.trim()) query.set('q', q.trim());
-    if (status) query.set('status', status);
-    if (contentType) query.set('content_type', contentType);
-    const response = await apiFetch('/api/v1/content' + (query.size ? '?' + query.toString() : ''), {
-      credentials: 'include',
-    });
-    const result = (await response.json()) as { data?: ContentListRow[]; error?: { message?: string } };
-    if (!response.ok) return setError(result.error?.message ?? 'Không tải được danh sách nội dung.');
-    setRows(result.data ?? []);
-  }
 
   async function loadReadyMedia() {
     const response = await apiFetch('/api/v1/media?status=ready', { credentials: 'include' });
@@ -141,11 +122,7 @@ export function ContentListScreen() {
       seedComments: splitLines(seedComments),
       media: media
         .filter((item) => mediaIds.includes(item.id))
-        .map((item) => ({
-          id: item.id,
-          kind: item.kind,
-          status: item.status,
-        })),
+        .map((item) => ({ id: item.id, kind: item.kind, status: item.status })),
     });
     if (issues.length) {
       setError(issues.map((issue) => issue.message).join(' · '));
@@ -168,7 +145,6 @@ export function ContentListScreen() {
     if (!csrf) return;
     setBusy(true);
     setError(null);
-    setMessage(null);
     try {
       const response = await apiFetch('/api/v1/content', {
         method: 'POST',
@@ -183,21 +159,14 @@ export function ContentListScreen() {
           media_ids: mediaIds,
         }),
       });
-      const result = (await response.json()) as {
-        data?: ContentListRow;
-        error?: { message?: string; details?: unknown };
-      };
+      const result = (await response.json()) as { data?: ContentListRow; error?: { message?: string } };
       if (!response.ok) {
-        setError(result.error?.message ?? 'Không tạo được nội dung.');
+        const failure = result.error?.message ?? 'Không tạo được nội dung.';
+        setError(failure);
+        showToast(failure, 'error');
         return;
       }
-      setMessage('Đã tạo nội dung và version 1.');
-      setTitle('');
-      setBody('');
-      setLinkUrl('');
-      setSeedComments('');
-      setMediaIds([]);
-      await loadContent();
+      showToast('Đã tạo nội dung và version 1.', 'success');
       if (result.data?.id) navigate('/content/' + encodeURIComponent(result.data.id));
     } finally {
       setBusy(false);
@@ -231,34 +200,21 @@ export function ContentListScreen() {
           </div>
         </div>
       )}
-      <div className="mx-auto max-w-7xl">
+      <div className="mx-auto max-w-5xl">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold">Nội dung</h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Version bất biến, duyệt đúng version và variant theo Page.
-            </p>
+            <h1 className="text-2xl font-semibold">Tạo nội dung</h1>
+            <p className="mt-1 text-sm text-slate-600">Tạo bản nháp mới rồi chuyển sang quy trình duyệt.</p>
           </div>
-          <div className="flex gap-3 text-sm">
-            <a className="underline" href="/media">
-              Kho media
-            </a>
-            <a className="underline" href="/">
-              Về trang chính
-            </a>
-          </div>
+          <Link className="text-sm underline" to="/content">
+            ← Danh sách nội dung
+          </Link>
         </div>
-
         {error && (
           <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
         )}
-        {message && (
-          <p className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm">{message}</p>
-        )}
-
         <section className="mt-6 rounded-xl border bg-white p-5">
-          <h2 className="font-medium">Tạo nội dung</h2>
-          <form className="mt-4 space-y-4" onSubmit={createContent}>
+          <form className="space-y-4" onSubmit={createContent}>
             <div className="grid gap-3 md:grid-cols-2">
               <input
                 className="rounded border p-2"
@@ -268,6 +224,7 @@ export function ContentListScreen() {
                 required
               />
               <select
+                aria-label="Loại nội dung"
                 className="rounded border p-2"
                 value={newType}
                 onChange={(e) => {
@@ -305,7 +262,7 @@ export function ContentListScreen() {
               <p className="text-sm text-slate-600">
                 {newType === 'story'
                   ? 'Story: chọn đúng một video hoặc ảnh. File phải được xử lý xong (ready).'
-                  : 'Video/Reel: chọn đúng một video ready. Reel tối đa 90 giây theo giới hạn kiểm tra trong ứng dụng; định dạng dọc 9:16 được khuyến nghị.'}
+                  : 'Video/Reel: chọn đúng một video ready. Reel tối đa 90 giây; định dạng dọc 9:16 được khuyến nghị.'}
               </p>
             )}
             <MediaPicker
@@ -337,7 +294,66 @@ export function ContentListScreen() {
             </button>
           </form>
         </section>
+      </div>
+    </main>
+  );
+}
 
+export function ContentListScreen() {
+  const { can } = useAuth();
+  const [rows, setRows] = useState<ContentListRow[]>([]);
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
+  const [contentType, setContentType] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadContent();
+  }, []);
+
+  async function loadContent(e?: FormEvent) {
+    e?.preventDefault();
+    setError(null);
+    const query = new URLSearchParams();
+    if (q.trim()) query.set('q', q.trim());
+    if (status) query.set('status', status);
+    if (contentType) query.set('content_type', contentType);
+    const response = await apiFetch('/api/v1/content' + (query.size ? '?' + query.toString() : ''), {
+      credentials: 'include',
+    });
+    const result = (await response.json()) as { data?: ContentListRow[]; error?: { message?: string } };
+    if (!response.ok) return setError(result.error?.message ?? 'Không tải được danh sách nội dung.');
+    setRows(result.data ?? []);
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+      <div className="mx-auto max-w-7xl">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold">Nội dung</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Version bất biến, duyệt đúng version và variant theo Page.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 text-sm">
+            {can('content.create') && (
+              <Link className="rounded bg-slate-900 px-4 py-2 font-medium text-white" to="/content/new">
+                Tạo nội dung
+              </Link>
+            )}
+            <Link className="underline" to="/media">
+              Kho media
+            </Link>
+            <Link className="underline" to="/">
+              Về trang chính
+            </Link>
+          </div>
+        </div>
+
+        {error && (
+          <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
+        )}
         <section className="mt-6 rounded-xl border bg-white p-5">
           <form className="grid gap-3 md:grid-cols-4" onSubmit={loadContent}>
             <input
@@ -366,13 +382,13 @@ export function ContentListScreen() {
               Lọc
             </button>
           </form>
-          <div className="mt-4 overflow-auto">
+          <div className="mt-4 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b text-left">
                   <th className="p-3">Tiêu đề</th>
                   <th className="p-3">Loại</th>
-                  <th className="p-3">Trạng thái</th>
+                  <th className="p-3">Version / Trạng thái duyệt</th>
                   <th className="p-3">Cập nhật</th>
                 </tr>
               </thead>
@@ -385,7 +401,12 @@ export function ContentListScreen() {
                       </a>
                     </td>
                     <td className="p-3">{row.contentType}</td>
-                    <td className="p-3">{row.status}</td>
+                    <td className="p-3">
+                      <span className="block text-sm">
+                        {row.currentVersionId ? 'Version hiện tại' : 'Chưa có version'}
+                      </span>
+                      <span className="text-xs text-slate-500">{contentApprovalLabel(row.status)}</span>
+                    </td>
                     <td className="p-3 whitespace-nowrap" title={row.updatedAt}>
                       {formatDateTime(row.updatedAt)}
                     </td>
@@ -405,6 +426,17 @@ export function ContentListScreen() {
       </div>
     </main>
   );
+}
+
+export function contentApprovalLabel(status: string): string {
+  const labels: Record<string, string> = {
+    draft: 'Bản nháp',
+    pending_approval: 'Chờ duyệt',
+    approved: 'Đã duyệt',
+    rejected: 'Đã từ chối',
+    archived: 'Đã lưu trữ',
+  };
+  return labels[status] ?? status;
 }
 
 export function ContentDetailScreen({ itemId }: { itemId: string }) {
@@ -493,13 +525,15 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
       });
       const result = (await response.json()) as { error?: { code?: string; message?: string } };
       if (!response.ok) {
-        setError(
+        const failure =
           (result.error?.code ? result.error.code + ': ' : '') +
-            (result.error?.message ?? 'Yêu cầu thất bại.'),
-        );
+          (result.error?.message ?? 'Yêu cầu thất bại.');
+        setError(failure);
+        showToast(failure, 'error');
         return false;
       }
       setMessage(success);
+      showToast(success, 'success');
       await loadAll();
       return true;
     } finally {
@@ -559,9 +593,9 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
               {item.contentType} · {item.status} · current v{item.currentVersion?.versionNo ?? '-'}
             </p>
           </div>
-          <a className="text-sm underline" href="/content">
+          <Link className="text-sm underline" to="/content">
             Về danh sách
-          </a>
+          </Link>
         </div>
         {error && (
           <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>

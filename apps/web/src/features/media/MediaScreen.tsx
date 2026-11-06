@@ -1,6 +1,9 @@
 import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type ChangeEvent, type DragEvent } from 'react';
-import { formatBytes, readCookie } from '../admin/AdminScreen';
+import { readCookie } from '../admin/AdminScreen';
+import { ConfirmDialog } from '../../components/ui';
+import { showToast } from '../../components/Toast';
+import { MediaFilters, MediaGrid } from './MediaGrid';
 
 export interface MediaRow {
   id: string;
@@ -30,16 +33,22 @@ export function MediaScreen() {
   const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MediaRow | null>(null);
+  const [kind, setKind] = useState('');
+  const [status, setStatus] = useState('');
 
   useEffect(() => {
     void loadMedia();
-  }, []);
+  }, [kind, status]);
 
   async function loadMedia(cursor?: string) {
     setError(null);
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const params = new URLSearchParams({ limit: '50' });
+    if (kind) params.set('kind', kind);
+    if (status) params.set('status', status);
+    if (cursor) params.set('cursor', cursor);
     try {
-      const response = await apiFetch(`/api/v1/media${query}`, { credentials: 'include' });
+      const response = await apiFetch(`/api/v1/media?${params.toString()}`, { credentials: 'include' });
       const body = (await response.json()) as MediaListResponse;
       if (!response.ok) {
         setError(
@@ -101,10 +110,16 @@ export function MediaScreen() {
 
     if (uploaded > 0) {
       const duplicateNote = deduplicated > 0 ? ` (${deduplicated} file đã có sẵn)` : '';
-      setMessage(`Đã xử lý ${uploaded}/${files.length} file${duplicateNote}.`);
+      const success = `Đã xử lý ${uploaded}/${files.length} file${duplicateNote}.`;
+      setMessage(success);
+      showToast(success, 'success');
       await loadMedia();
     }
-    if (failures.length > 0) setError(failures.join(' · '));
+    if (failures.length > 0) {
+      const failure = failures.join(' · ');
+      setError(failure);
+      showToast(failure, 'error');
+    }
   }
 
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -126,7 +141,6 @@ export function MediaScreen() {
   }
 
   async function deleteMedia(row: MediaRow) {
-    if (!window.confirm(`Xóa ${row.original_name}?`)) return;
     const csrf = readCookie('phobo_csrf');
     if (!csrf) {
       setError('Thiếu CSRF token. Hãy đăng nhập lại rồi thử xóa.');
@@ -142,15 +156,24 @@ export function MediaScreen() {
         credentials: 'include',
         headers: { 'x-csrf-token': csrf },
       });
-      const body = (await response.json()) as { error?: { message?: string } };
+      const body = (await response.json()) as { error?: { code?: string; message?: string } };
       if (!response.ok) {
-        setError(body.error?.message ?? 'Không xóa được media.');
+        const failure =
+          response.status === 409 || body.error?.code === 'MEDIA_IN_USE'
+            ? 'Media đang được sử dụng trong nội dung nên chưa thể xóa.'
+            : (body.error?.message ?? 'Không xóa được media.');
+        setError(failure);
+        showToast(failure, 'error');
         return;
       }
       setRows((current) => current.filter((item) => item.id !== row.id));
-      setMessage(`Đã xóa ${row.original_name}.`);
+      const success = `Đã xóa ${row.original_name}.`;
+      setMessage(success);
+      showToast(success, 'success');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Không xóa được media.');
+      const failure = caught instanceof Error ? caught.message : 'Không xóa được media.';
+      setError(failure);
+      showToast(failure, 'error');
     } finally {
       setDeletingId(null);
     }
@@ -212,72 +235,22 @@ export function MediaScreen() {
           <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
         )}
 
+        <section className="mt-6 rounded-xl border bg-white p-4">
+          <MediaFilters kind={kind} status={status} onKindChange={setKind} onStatusChange={setStatus} />
+        </section>
+
         {rows.length === 0 && !error ? (
           <section className="mt-6 rounded-xl border bg-white p-8 text-center text-sm text-slate-500">
             Chưa có media nào trong organization này.
           </section>
         ) : (
-          <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {rows.map((row) => (
-              <article key={row.id} className="overflow-hidden rounded-xl border bg-white shadow-sm">
-                <div className="aspect-square bg-slate-100">
-                  {row.kind === 'image' && row.has_thumbnail ? (
-                    <img
-                      className="h-full w-full object-cover"
-                      src={`/api/v1/media/${encodeURIComponent(row.id)}/thumbnail`}
-                      alt={row.original_name}
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center px-4 text-center text-sm text-slate-500">
-                      {row.kind === 'video'
-                        ? `VIDEO · ${row.status === 'processing' ? 'đang xử lý' : row.mime}`
-                        : row.status === 'invalid'
-                          ? 'Ảnh không hợp lệ'
-                          : 'Chưa có thumbnail'}
-                    </div>
-                  )}
-                </div>
-                <div className="p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium" title={row.original_name}>
-                        {row.original_name}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {formatBytes(Number(row.size_bytes))}
-                        {row.width && row.height ? ` · ${row.width}×${row.height}` : ''}
-                        {row.duration_ms ? ` · ${formatDuration(row.duration_ms)}` : ''}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-1 text-xs ${mediaStatusClass(row.status)}`}
-                    >
-                      {row.status}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-slate-400">{new Date(row.created_at).toLocaleString()}</p>
-                  <div className="mt-4 flex items-center justify-between gap-3">
-                    <a
-                      className="text-sm underline"
-                      href={`/api/v1/media/${encodeURIComponent(row.id)}/file`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Mở file
-                    </a>
-                    <button
-                      className="rounded border px-3 py-1.5 text-sm text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-                      type="button"
-                      disabled={deletingId === row.id}
-                      onClick={() => void deleteMedia(row)}
-                    >
-                      {deletingId === row.id ? 'Đang xóa…' : 'Xóa'}
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
+          <section className="mt-6">
+            <MediaGrid
+              rows={rows}
+              deletingId={deletingId}
+              showCreatedAt
+              onDelete={(row) => setDeleteTarget(row)}
+            />
           </section>
         )}
 
@@ -292,22 +265,24 @@ export function MediaScreen() {
             </button>
           </div>
         )}
+        <ConfirmDialog
+          open={Boolean(deleteTarget)}
+          title="Xóa media?"
+          message={
+            deleteTarget
+              ? `Xóa “${deleteTarget.original_name}” khỏi kho media? Hành động này không thể hoàn tác.`
+              : ''
+          }
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            const target = deleteTarget;
+            setDeleteTarget(null);
+            if (target) void deleteMedia(target);
+          }}
+        />
       </div>
     </main>
   );
-}
-
-export function mediaStatusClass(status: MediaRow['status']): string {
-  if (status === 'ready') return 'bg-green-100 text-green-800';
-  if (status === 'invalid') return 'bg-red-100 text-red-700';
-  return 'bg-amber-100 text-amber-800';
-}
-
-export function formatDuration(value: number): string {
-  const totalSeconds = Math.max(0, Math.round(value / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
 export default MediaScreen;

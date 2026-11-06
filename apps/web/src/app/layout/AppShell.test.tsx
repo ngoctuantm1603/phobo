@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { Role } from '@phobo/permissions';
@@ -59,5 +59,13 @@ describe('sidebar theo vai trò', () => {
     expect(screen.getByRole('link', { name: 'Nhật ký' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Kết nối Meta' })).toBeTruthy();
     expect(screen.getByText('Tổ chức TDH')).toBeTruthy();
+  });
+
+  it('menu nhỏ gọn có thể mở và đóng trên màn hình hẹp', () => {
+    show('owner');
+    const menuButton = screen.getByRole('button', { name: 'Menu' });
+    expect(menuButton.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(menuButton);
+    expect(screen.getByRole('button', { name: 'Đóng menu' }).getAttribute('aria-expanded')).toBe('true');
   });
 });
