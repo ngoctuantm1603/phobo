@@ -5,6 +5,7 @@ export interface RequestActor {
   userId: string;
   membershipId: string;
   role: Role;
+  mfaEnabled: boolean;
   pageGrants?: ReadonlyMap<string, ReadonlySet<PageGrantPermission>>;
 }
 

@@ -41,6 +41,7 @@ export class SessionGuard implements CanActivate {
       userId: user.id,
       membershipId: membership.membershipId,
       role: membership.role as Role,
+      mfaEnabled: user.mfaEnabled,
     };
     request.authSession = { id: session.id, userId: user.id, organizationId: session.organizationId };
 

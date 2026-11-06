@@ -35,6 +35,12 @@ export class SessionSystemRepository extends SystemRepository {
       .then((r) => r.count);
   }
 
+  markMfaVerified(id: string, now: Date = new Date()): Promise<number> {
+    return this.db.session
+      .updateMany({ where: { id, revokedAt: null }, data: { mfaVerifiedAt: now } })
+      .then((r) => r.count);
+  }
+
   /** Mọi session của user ở mọi org (user bị disable / đổi mật khẩu). */
   revokeAllForUser(userId: string, exceptSessionId?: string, now: Date = new Date()): Promise<number> {
     return this.db.session
