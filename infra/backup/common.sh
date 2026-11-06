@@ -105,7 +105,7 @@ db_query() {
 
   compose exec -T postgres sh -eu -c '
     export PGPASSWORD="${POSTGRES_PASSWORD:?}"
-    exec psql -XAt -v ON_ERROR_STOP=1 +      -U "${POSTGRES_USER:?}" -d "${POSTGRES_DB:?}" -c "$1"
+    exec psql -XAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:?}" -d "${POSTGRES_DB:?}" -c "$1"
   ' sh "$sql"
 }
 
@@ -118,7 +118,7 @@ db_dump_custom() {
 
   compose exec -T postgres sh -eu -c '
     export PGPASSWORD="${POSTGRES_PASSWORD:?}"
-    exec pg_dump -Fc --no-owner --no-privileges +      -U "${POSTGRES_USER:?}" -d "${POSTGRES_DB:?}"
+    exec pg_dump -Fc --no-owner --no-privileges -U "${POSTGRES_USER:?}" -d "${POSTGRES_DB:?}"
   ' >"$output"
 }
 
@@ -188,9 +188,7 @@ resolve_media_volume() {
   for service in api worker; do
     container_id="$(compose ps -q "$service" 2>/dev/null || true)"
     [[ -n "$container_id" ]] || continue
-    volume="$(
-      docker inspect --format +        "{{range .Mounts}}{{if eq .Destination \"$MEDIA_MOUNT_PATH\"}}{{println .Name}}{{end}}{{end}}" +        "$container_id" | head -n 1
-    )"
+    volume="$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"$MEDIA_MOUNT_PATH\"}}{{println .Name}}{{end}}{{end}}" "$container_id" | head -n 1)"
     if [[ -n "$volume" ]]; then
       printf '%s\n' "$volume"
       return
@@ -223,7 +221,7 @@ snapshot_media() {
   local destination_name
   destination_name="$(basename -- "$destination")"
 
-  docker run --rm +    -v "$volume:/source:ro" +    -v "$backup_abs:/backup" +    "$RSYNC_HELPER_IMAGE" sh -eu -c '
+  docker run --rm -v "$volume:/source:ro" -v "$backup_abs:/backup" "$RSYNC_HELPER_IMAGE" sh -eu -c '
       apk add --no-cache rsync >/dev/null
       destination="$1"
       previous="$2"
@@ -245,7 +243,7 @@ write_manifest() {
   local media_files="$8"
   local media_bytes="$9"
 
-  python3 - "$output" "$created_at" "$git_sha" "$db_file" "$db_sha" "$counts_file" +    "$media_dir" "$media_files" "$media_bytes" <<'PY'
+  python3 - "$output" "$created_at" "$git_sha" "$db_file" "$db_sha" "$counts_file" "$media_dir" "$media_files" "$media_bytes" <<'PY'
 import json
 import sys
 
@@ -354,21 +352,48 @@ verify_manifest_artifacts() {
   [[ -f "$RESOLVED_DUMP" ]] || die "dump not found: $RESOLVED_DUMP"
   [[ -d "$RESOLVED_MEDIA" ]] || die "media snapshot not found: $RESOLVED_MEDIA"
 
+  verify_manifest_dump "$manifest" "$RESOLVED_DUMP"
+  verify_manifest_media "$manifest" "$RESOLVED_MEDIA"
+}
+
+verify_manifest_dump() {
+  local manifest="$1"
+  local dump="$2"
+  [[ -f "$manifest" ]] || die "manifest not found: $manifest"
+  [[ -f "$dump" ]] || die "dump not found: $dump"
   local expected_sha
   local actual_sha
   expected_sha="$(manifest_get "$manifest" db sha256)"
-  actual_sha="$(sha256_file "$RESOLVED_DUMP")"
+  actual_sha="$(sha256_file "$dump")"
   [[ "$actual_sha" == "$expected_sha" ]] || die "dump SHA-256 does not match manifest"
+}
 
+verify_manifest_media() {
+  local manifest="$1"
+  local media="$2"
+  [[ -f "$manifest" ]] || die "manifest not found: $manifest"
+  [[ -d "$media" ]] || die "media snapshot not found: $media"
   local expected_files
   local expected_bytes
   local actual_files
   local actual_bytes
   expected_files="$(manifest_get "$manifest" media files)"
   expected_bytes="$(manifest_get "$manifest" media bytes)"
-  IFS=$'\t' read -r actual_files actual_bytes < <(media_stats "$RESOLVED_MEDIA")
+  IFS=$'\t' read -r actual_files actual_bytes < <(media_stats "$media")
   [[ "$actual_files" == "$expected_files" ]] || die "media file count does not match manifest"
   [[ "$actual_bytes" == "$expected_bytes" ]] || die "media byte count does not match manifest"
+}
+
+restore_media_to_volume() {
+  local source="$1"
+  local volume="$2"
+  [[ -d "$source" ]] || die "media restore source does not exist: $source"
+  local source_abs
+  source_abs="$(absolute_path "$source")"
+  docker run --rm -v "$source_abs:/source:ro" -v "$volume:/target" "$RSYNC_HELPER_IMAGE" sh -eu -c '
+      apk add --no-cache rsync >/dev/null
+      exec rsync -a --delete /source/ /target/
+    '
 }
 
 prune_retention() {

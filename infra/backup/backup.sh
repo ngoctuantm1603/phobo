@@ -41,7 +41,7 @@ complete=0
   die "backup timestamp collision: $timestamp"
 
 cleanup() {
-  rm -f -- "$dump_tmp" "$manifest_tmp" "$counts_tmp" "$BACKUP_ROOT/.manifest.json.tmp" +    "$BACKUP_ROOT/.last-ok.tmp"
+  rm -f -- "$dump_tmp" "$manifest_tmp" "$counts_tmp" "$BACKUP_ROOT/.manifest.json.tmp" "$BACKUP_ROOT/.last-ok.tmp"
   rm -rf -- "$media_tmp"
   if [[ "$complete" != "1" ]]; then
     rm -f -- "$dump_final" "$manifest_final"
@@ -71,7 +71,7 @@ git_sha="$(git -C "$PHOBO_REPO_ROOT" rev-parse HEAD 2>/dev/null || printf 'unkno
 mv -- "$dump_tmp" "$dump_final"
 mv -- "$media_tmp" "$media_final"
 
-write_manifest +  "$manifest_tmp" +  "$created_at" +  "$git_sha" +  "$dump_rel" +  "$dump_sha" +  "$counts_tmp" +  "$media_rel" +  "$media_files" +  "$media_bytes"
+write_manifest "$manifest_tmp" "$created_at" "$git_sha" "$dump_rel" "$dump_sha" "$counts_tmp" "$media_rel" "$media_files" "$media_bytes"
 mv -- "$manifest_tmp" "$manifest_final"
 
 cp -- "$manifest_final" "$BACKUP_ROOT/.manifest.json.tmp"
