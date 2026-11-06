@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type FrozenPayload, type PublishHooks } from '@phobo/meta-adapter';
 import { FakeMetaAdapter } from '@phobo/meta-adapter/testing';
 import { publicationFingerprint } from '@phobo/shared';
 import { processPublish } from './publish.js';
@@ -395,6 +397,96 @@ describe('PUBLISH-01 processor acceptance', () => {
     expect(isProcessingStale(memory.touchTimes.at(-1)!, new Date())).toBe(false);
   });
 
+  it('streams video integrity, touches every upload chunk and queues permalink reconciliation', async () => {
+    const bytes = Buffer.from('0123456789');
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    memory.publication = publication({
+      content_type: 'video',
+      media: [{ media_id: 'video-1', storage_key: 'org/video.mp4', sha256: hash }],
+    });
+    const adapter = chunkingVideoAdapter(3);
+    const ctx = processorContext(adapter, bytes);
+
+    await processPublish(publishJob(1), ctx);
+
+    expect(memory.publication!.status).toBe('published');
+    expect(memory.publication!.providerPermalink).toBeNull();
+    expect(memory.touchTimes).toHaveLength(3);
+    expect(memory.attempts[0]).toMatchObject({
+      outcome: 'ok',
+      requestSummary: { type: 'video', file_size: bytes.length, chunks: 3 },
+    });
+    expect(memory.outbox.at(-1)).toMatchObject({
+      kind: 'reconcile',
+      generation: 1,
+      availableAt: new Date(NOW.getTime() + 60_000),
+    });
+    expect(ctx.storage.get).not.toHaveBeenCalled();
+    expect(ctx.storage.streamGet).toHaveBeenCalledWith('org/video.mp4');
+  });
+
+  it('retries a published video permalink at 1/5/15 minute generations without changing published status', async () => {
+    const hash = createHash('sha256').update('video').digest('hex');
+    memory.publication = publication({
+      content_type: 'video',
+      media: [{ media_id: 'video-1', storage_key: 'org/video.mp4', sha256: hash }],
+    });
+    memory.publication!.status = 'published';
+    memory.publication!.providerPostId = 'provider-video';
+    memory.publication!.publishedAt = NOW;
+    const adapter = adapterWithPage();
+    adapter.setPostStatus('provider-video', { permalink: null, videoStatus: 'processing' });
+    const ctx = processorContext(adapter);
+
+    await processReconcile(reconcileJob(1), ctx);
+    expect(memory.publication!.status).toBe('published');
+    expect(memory.outbox.at(-1)).toMatchObject({
+      kind: 'reconcile',
+      generation: 2,
+      availableAt: new Date(NOW.getTime() + 5 * 60_000),
+    });
+
+    await processReconcile(reconcileJob(2), ctx);
+    expect(memory.publication!.status).toBe('published');
+    expect(memory.outbox.at(-1)).toMatchObject({
+      kind: 'reconcile',
+      generation: 3,
+      availableAt: new Date(NOW.getTime() + 15 * 60_000),
+    });
+
+    adapter.setPostStatus('provider-video', {
+      permalink: 'https://facebook.test/provider-video',
+      videoStatus: 'ready',
+    });
+    await processReconcile(reconcileJob(3), ctx);
+    expect(memory.publication!.status).toBe('published');
+    expect(memory.publication!.providerPermalink).toBe('https://facebook.test/provider-video');
+    expect(adapter.callCount('getPostPermalink')).toBe(3);
+  });
+
+  it('emits processing-failed review event while leaving a failed provider video published', async () => {
+    const hash = createHash('sha256').update('video').digest('hex');
+    memory.publication = publication({
+      content_type: 'video',
+      media: [{ media_id: 'video-1', storage_key: 'org/video.mp4', sha256: hash }],
+    });
+    memory.publication!.status = 'published';
+    memory.publication!.providerPostId = 'provider-video';
+    memory.publication!.publishedAt = NOW;
+    const adapter = adapterWithPage();
+    adapter.setPostStatus('provider-video', { permalink: null, videoStatus: 'error' });
+
+    await processReconcile(reconcileJob(1), processorContext(adapter));
+
+    expect(memory.publication!.status).toBe('published');
+    expect(memory.publication!.needsReviewReason).toBe('PROVIDER_PROCESSING_FAILED');
+    expect(memory.events.at(-1)).toMatchObject({
+      type: 'publication.needs_review',
+      payload: { reason: 'PROVIDER_PROCESSING_FAILED' },
+    });
+    expect(memory.outbox).toHaveLength(0);
+  });
+
   it('never resends a seed comment after provider success becomes DB-uncertain', async () => {
     memory.publication = publication({ seed_comments: ['uncertain comment'] });
     memory.failSeedPostedTransitionOnce = true;
@@ -451,16 +543,47 @@ function adapterWithPage(publishedPosts: Parameters<FakeMetaAdapter['addPage']>[
   return adapter;
 }
 
-function processorContext(adapter: FakeMetaAdapter) {
+function processorContext(adapter: FakeMetaAdapter, storageBytes = Buffer.alloc(0)) {
   return {
     adapter,
-    storage: { get: vi.fn(async () => Buffer.alloc(0)) },
+    storage: {
+      get: vi.fn(async () => storageBytes),
+      streamGet: vi.fn(async () => Readable.from([storageBytes])),
+    },
     secrets: { reveal: vi.fn(async () => 'plain-token') },
     tenant: () => ({ pages: { findById: vi.fn(async () => memory.page) } }),
     logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() },
     systemDb: {},
     events: {},
   } as unknown as ProcessorContext;
+}
+
+function chunkingVideoAdapter(chunks: number): FakeMetaAdapter {
+  class ChunkingVideoAdapter extends FakeMetaAdapter {
+    override async publish(
+      pageToken: string,
+      pageId: string,
+      payload: FrozenPayload,
+      signal?: AbortSignal,
+      hooks?: PublishHooks,
+    ): Promise<{ providerPostId: string; permalink?: string }> {
+      if (payload.type !== 'video' && payload.type !== 'reel' && payload.type !== 'story') {
+        return super.publish(pageToken, pageId, payload, signal, hooks);
+      }
+      for (let index = 0; index < chunks; index += 1) {
+        await hooks?.beforeMediaUpload?.({ storageKey: payload.media.storageKey, index, total: chunks });
+      }
+      return { providerPostId: 'provider-video' };
+    }
+  }
+  const adapter = new ChunkingVideoAdapter({ now: () => new Date() });
+  adapter.addPage({
+    id: 'provider-page',
+    name: 'Provider page',
+    pageToken: 'plain-token',
+    capabilities: { canPublish: true, canManageEngagement: true },
+  });
+  return adapter;
 }
 
 function publishJob(generation: number) {
