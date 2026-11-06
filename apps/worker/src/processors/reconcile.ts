@@ -11,6 +11,7 @@ import type { OutboxJob } from '../dispatcher/dispatcher.js';
 import type { ProcessorContext } from './registry.js';
 import {
   ensureAndDeliverSeedComments,
+  isVideoPublication,
   parseRenderedPublication,
   type RenderedPublication,
 } from './publish.js';
@@ -45,8 +46,8 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
   const row = await publications.findById(job.aggregateId);
   if (!row) return;
   if (row.status === 'published' && row.providerPostId) {
+    const providerPostId = row.providerPostId;
     const payload = parseRenderedPublication(row.renderedPayload);
-    if ((payload.seed_comments ?? []).length === 0) return;
     const page = await ctx.tenant(row.organizationId).pages.findById(row.facebookPageId);
     if (!page) return;
     const token = await ctx.secrets.reveal(page.pageTokenEnc, {
@@ -56,15 +57,20 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
       resourceId: page.id,
       aadField: 'page_token',
     });
-    await ensureAndDeliverSeedComments(
-      ctx,
-      row.organizationId,
-      row.id,
-      payload,
-      page,
-      token,
-      row.providerPostId,
-    );
+    if (isVideoPublication(payload.content_type) && !row.providerPermalink) {
+      await reconcilePublishedVideoPermalink(job, ctx, row, providerPostId, token);
+    }
+    if ((payload.seed_comments ?? []).length > 0) {
+      await ensureAndDeliverSeedComments(
+        ctx,
+        row.organizationId,
+        row.id,
+        payload,
+        page,
+        token,
+        providerPostId,
+      );
+    }
     return;
   }
   if (!['unknown', 'reconciling'].includes(row.status)) return;
@@ -202,6 +208,79 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
     );
   }
   if (row.campaignId) await completeCampaignIfReady(org, row.campaignId);
+}
+
+async function reconcilePublishedVideoPermalink(
+  job: OutboxJob,
+  ctx: ProcessorContext,
+  row: {
+    id: string;
+    organizationId: string;
+    needsReviewReason: string | null;
+  },
+  providerPostId: string,
+  token: string,
+): Promise<void> {
+  if (row.needsReviewReason === 'PROVIDER_PROCESSING_FAILED') return;
+
+  let permalink: string | null = null;
+  let videoStatus: 'processing' | 'ready' | 'error' | null = null;
+  try {
+    if (!ctx.adapter) throw new MetaApiError('NOT_SENT', 'ADAPTER_UNAVAILABLE');
+    const provider = await ctx.adapter.getPostPermalink(token, providerPostId);
+    permalink = provider.permalink;
+    videoStatus = provider.videoStatus;
+  } catch (error) {
+    ctx.logger.warn(
+      {
+        publicationId: row.id,
+        errorClass: error instanceof MetaApiError ? error.kind : 'RECONCILE_ERROR',
+      },
+      'published video permalink reconciliation unavailable',
+    );
+  }
+
+  const org = tenantContext(row.organizationId, null);
+  if (videoStatus === 'error') {
+    await withTenantTx(org, async (tx) => {
+      const repo = new PublicationRepository(org, tx);
+      if (
+        await repo.transition(row.id, ['published'], 'published', {
+          needsReviewReason: 'PROVIDER_PROCESSING_FAILED',
+        })
+      ) {
+        await new DomainEventRepository(org, tx).append(
+          {
+            type: 'publication.needs_review',
+            aggregateType: 'publication',
+            aggregateId: row.id,
+            payload: { reason: 'PROVIDER_PROCESSING_FAILED' },
+          },
+          ['notify'],
+        );
+      }
+    });
+    return;
+  }
+
+  if (permalink) {
+    await new PublicationRepository(org).transition(row.id, ['published'], 'published', {
+      providerPermalink: permalink,
+      needsReviewReason: null,
+    });
+    return;
+  }
+
+  if (job.generation >= 3) return;
+  const nextGeneration = job.generation + 1;
+  const retryMs = reconcileRetryDelayMs(nextGeneration);
+  if (retryMs === null) return;
+  await new JobOutboxRepository(org).enqueue({
+    kind: 'reconcile',
+    aggregateId: row.id,
+    generation: nextGeneration,
+    availableAt: new Date(Date.now() + retryMs),
+  });
 }
 
 function validPublishedAt(value: string): Date {

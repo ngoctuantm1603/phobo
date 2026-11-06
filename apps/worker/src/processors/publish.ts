@@ -9,7 +9,7 @@ import {
   withTenantTx,
 } from '@phobo/database';
 import { MetaApiError, type FrozenPayload } from '@phobo/meta-adapter';
-import { publicationRetryDelayMs, tenantContext } from '@phobo/shared';
+import { publicationRetryDelayMs, reconcileRetryDelayMs, tenantContext } from '@phobo/shared';
 import type { StorageAdapter } from '@phobo/storage';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
 import { markConnectionNeedsReconnect } from '../meta-connection.js';
@@ -17,7 +17,7 @@ import { isProcessingStale, recoverProcessingPublication } from '../scheduler/pr
 import type { ProcessorContext } from './registry.js';
 
 export interface RenderedPublication {
-  content_type: 'text' | 'photo' | 'multi_photo' | 'link';
+  content_type: 'text' | 'photo' | 'multi_photo' | 'link' | 'video' | 'reel' | 'story';
   body?: string;
   link?: string;
   media?: { media_id: string; storage_key: string; sha256: string }[];
@@ -29,7 +29,7 @@ export function parseRenderedPublication(raw: unknown): RenderedPublication {
     throw new MetaApiError('FATAL', 'INVALID_PAYLOAD');
   const value = raw as Record<string, unknown>;
   const type = value.content_type;
-  if (!['text', 'photo', 'multi_photo', 'link'].includes(String(type)))
+  if (!['text', 'photo', 'multi_photo', 'link', 'video', 'reel', 'story'].includes(String(type)))
     throw new MetaApiError('FATAL', 'UNSUPPORTED_IN_V1');
   const media = value.media === undefined ? [] : value.media;
   if (
@@ -55,6 +55,15 @@ export function toMetaPayload(payload: RenderedPublication): FrozenPayload {
   const message = payload.body ?? '';
   if (payload.content_type === 'text') return { type: 'text', message };
   if (payload.content_type === 'link') return { type: 'link', message, link: payload.link ?? '' };
+  if (isVideoPublication(payload.content_type)) {
+    const media = payload.media ?? [];
+    if (media.length !== 1) throw new MetaApiError('FATAL', 'MEDIA_SHAPE');
+    return {
+      type: payload.content_type,
+      message,
+      media: { storageKey: media[0]!.storage_key, sha256: media[0]!.sha256 },
+    };
+  }
   return {
     type: 'photo',
     message,
@@ -64,18 +73,50 @@ export function toMetaPayload(payload: RenderedPublication): FrozenPayload {
 
 export async function verifyMediaIntegrity(
   payload: RenderedPublication,
-  storage: Pick<StorageAdapter, 'get'>,
-): Promise<void> {
+  storage: Pick<StorageAdapter, 'get' | 'streamGet'>,
+): Promise<{ fileSize: number | null }> {
+  let fileSize: number | null = null;
   for (const media of payload.media ?? []) {
-    let bytes: Buffer;
-    try {
-      bytes = await storage.get(media.storage_key);
-    } catch {
-      throw new MetaApiError('FATAL', 'MEDIA_UNAVAILABLE');
-    }
-    if (createHash('sha256').update(bytes).digest('hex') !== media.sha256.toLowerCase()) {
+    const actual = isVideoPublication(payload.content_type)
+      ? await hashStorageStream(storage, media.storage_key)
+      : await hashStorageBuffer(storage, media.storage_key);
+    if (actual.sha256 !== media.sha256.toLowerCase()) {
       throw new MetaApiError('FATAL', 'MEDIA_CHANGED');
     }
+    if (isVideoPublication(payload.content_type)) fileSize = actual.size;
+  }
+  return { fileSize };
+}
+
+async function hashStorageBuffer(
+  storage: Pick<StorageAdapter, 'get'>,
+  storageKey: string,
+): Promise<{ sha256: string; size: number }> {
+  try {
+    const bytes = await storage.get(storageKey);
+    return { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
+  } catch {
+    throw new MetaApiError('FATAL', 'MEDIA_UNAVAILABLE');
+  }
+}
+
+async function hashStorageStream(
+  storage: Pick<StorageAdapter, 'streamGet'>,
+  storageKey: string,
+): Promise<{ sha256: string; size: number }> {
+  try {
+    const stream = await storage.streamGet(storageKey);
+    const hash = createHash('sha256');
+    let size = 0;
+    for await (const value of stream) {
+      const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value);
+      hash.update(chunk);
+      size += chunk.length;
+    }
+    return { sha256: hash.digest('hex'), size };
+  } catch (error) {
+    if (error instanceof MetaApiError) throw error;
+    throw new MetaApiError('FATAL', 'MEDIA_UNAVAILABLE');
   }
 }
 
@@ -111,13 +152,15 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
   let page: Awaited<ReturnType<ReturnType<ProcessorContext['tenant']>['pages']['findById']>> = null;
   let token: string | null = null;
   let providerCallStarted = false;
+  let uploadChunks = 0;
+  let mediaFileSize: number | null = null;
 
   try {
     payload = parseRenderedPublication(row.renderedPayload);
     page = await ctx.tenant(row.organizationId).pages.findById(row.facebookPageId);
     if (!page || page.status !== 'active') throw new MetaApiError('PERMISSION', 'PAGE_NOT_ACTIVE');
     if (!ctx.adapter) throw new MetaApiError('NOT_SENT', 'META_ADAPTER_UNAVAILABLE');
-    await verifyMediaIntegrity(payload, ctx.storage);
+    mediaFileSize = (await verifyMediaIntegrity(payload, ctx.storage)).fileSize;
     token = await ctx.secrets.reveal(page.pageTokenEnc, {
       organizationId: row.organizationId,
       capability: 'publish',
@@ -128,6 +171,7 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
     providerCallStarted = true;
     provider = await ctx.adapter.publish(token, page.providerPageId, toMetaPayload(payload), undefined, {
       beforeMediaUpload: async () => {
+        uploadChunks += 1;
         if (!(await publications.touch(row.id))) {
           throw new MetaApiError('SENT_UNKNOWN', 'PUBLICATION_PROCESSING_LOST');
         }
@@ -198,8 +242,14 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
         type: payload?.content_type ?? 'invalid',
         bodyLength: payload?.body?.length ?? 0,
         mediaCount: payload?.media?.length ?? 0,
+        ...(payload && isVideoPublication(payload.content_type)
+          ? { file_size: mediaFileSize, chunks: uploadChunks }
+          : {}),
       },
-      responseSummary: { class: errorClass, providerIdPresent: Boolean(provider?.providerPostId) },
+      responseSummary:
+        payload && isVideoPublication(payload.content_type)
+          ? { class: errorClass, post_id: provider?.providerPostId ?? null }
+          : { class: errorClass, providerIdPresent: Boolean(provider?.providerPostId) },
       providerErrorCode:
         failure instanceof MetaApiError && failure.code !== undefined ? String(failure.code) : null,
       providerErrorSubcode:
@@ -218,6 +268,14 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
         },
         ['notify'],
       );
+      if (payload && isVideoPublication(payload.content_type) && !provider?.permalink) {
+        await outbox.enqueue({
+          kind: 'reconcile',
+          aggregateId: row.id,
+          generation: 1,
+          availableAt: new Date(now.getTime() + (reconcileRetryDelayMs(1) ?? 60_000)),
+        });
+      }
     } else if (outcome === 'sent_unknown') {
       await outbox.enqueue({
         kind: 'reconcile',
@@ -268,6 +326,12 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
       provider.providerPostId,
     );
   }
+}
+
+export function isVideoPublication(
+  type: RenderedPublication['content_type'],
+): type is 'video' | 'reel' | 'story' {
+  return type === 'video' || type === 'reel' || type === 'story';
 }
 
 async function resumeSeedCommentsForPublished(
