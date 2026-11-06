@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_META_CONFIG,
@@ -24,6 +25,11 @@ function queuedFetch(...responses: Array<Response | Error>) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(input), init });
+    if (init?.body instanceof Readable) {
+      for await (const _chunk of init.body) {
+        /* consume stream as native fetch does */
+      }
+    }
     const next = responses.shift();
     if (!next) throw new Error('test fetch queue empty');
     if (next instanceof Error) throw next;
@@ -194,12 +200,34 @@ describe('GraphMetaAdapter', () => {
     const beforeMediaUpload = vi.fn(async () => undefined);
     const adapter = new GraphMetaAdapter(config, {
       fetch: mock.fetch,
-      openMedia: async () => ({ size: 8, contentType: 'video/mp4', filename: 'video.mp4', stream: () => { throw Error('unused'); }, slice }),
+      openMedia: async () => ({
+        size: 8,
+        contentType: 'video/mp4',
+        filename: 'video.mp4',
+        stream: () => {
+          throw Error('unused');
+        },
+        slice,
+      }),
     });
-    await expect(adapter.publish('secret-token', 'page', {
-      type: 'video', message: 'My caption', media: { storageKey: 'media/1', sha256: 'sha' },
-    }, undefined, { beforeMediaUpload })).resolves.toEqual({ providerPostId: 'page_1' });
-    expect(slice.mock.calls).toEqual([[0, 3], [3, 6], [6, 8]]);
+    await expect(
+      adapter.publish(
+        'secret-token',
+        'page',
+        {
+          type: 'video',
+          message: 'My caption',
+          media: { storageKey: 'media/1', sha256: 'sha' },
+        },
+        undefined,
+        { beforeMediaUpload },
+      ),
+    ).resolves.toEqual({ providerPostId: 'page_1' });
+    expect(slice.mock.calls).toEqual([
+      [0, 3],
+      [3, 6],
+      [6, 8],
+    ]);
     expect(beforeMediaUpload).toHaveBeenCalledTimes(3);
     expect((mock.calls[0]!.init?.body as FormData).get('upload_phase')).toBe('start');
     expect((mock.calls[1]!.init?.body as FormData).get('upload_phase')).toBe('transfer');
@@ -215,40 +243,124 @@ describe('GraphMetaAdapter', () => {
       response({ start_offset: '4', end_offset: '4' }),
       response({ post_id: 'p' }),
     ];
-    const mock = queuedFetch(...responses.map((item, i) => i === failAt ? new Error('network down') : item));
+    const mock = queuedFetch(
+      ...responses.map((item, i) => (i === failAt ? new Error('network down') : item)),
+    );
     const adapter = new GraphMetaAdapter(config, {
       fetch: mock.fetch,
-      openMedia: async () => ({ size: 4, contentType: 'video/mp4', filename: 'clip.mp4', stream: () => { throw Error('unused'); }, slice: async () => Buffer.alloc(4) }),
+      openMedia: async () => ({
+        size: 4,
+        contentType: 'video/mp4',
+        filename: 'clip.mp4',
+        stream: () => {
+          throw Error('unused');
+        },
+        slice: async () => Buffer.alloc(4),
+      }),
     });
-    await expect(adapter.publish('token', 'page', { type: 'video', message: 'm', media: { storageKey: 'key', sha256: 'sha' } })).rejects.toMatchObject({ kind });
+    await expect(
+      adapter.publish('token', 'page', {
+        type: 'video',
+        message: 'm',
+        media: { storageKey: 'key', sha256: 'sha' },
+      }),
+    ).rejects.toMatchObject({ kind });
   });
 
   it('reel sends rupload chunks with OAuth and offsets, then publishes; status lookup returns permalink', async () => {
     const mock = queuedFetch(
-      response({ video_id: 'video-1', upload_url: 'https://rupload.facebook.com/video-upload/v26.0/video-1' }),
-      response({ success: true }), response({ video_id: 'video-1' }),
+      response({
+        video_id: 'video-1',
+        upload_url: 'https://rupload.facebook.com/video-upload/v26.0/video-1',
+      }),
+      response({ success: true }),
+      response({ video_id: 'video-1' }),
       response({ permalink_url: 'https://facebook.com/reel/1', status: { video_status: 'ready' } }),
     );
+    const beforeMediaUpload = vi.fn(async () => undefined);
+    const size = 4 * 1024 * 1024 + 2;
     const adapter = new GraphMetaAdapter(config, {
       fetch: mock.fetch,
-      openMedia: async () => ({ size: 5, contentType: 'video/mp4', filename: 'reel.mp4', stream: () => { throw Error('unused'); }, slice: async (start, end) => Buffer.alloc(end - start) }),
+      openMedia: async () => ({
+        size,
+        contentType: 'video/mp4',
+        filename: 'reel.mp4',
+        stream: () => Readable.from([Buffer.alloc(size)]),
+        slice: async (start, end) => Buffer.alloc(end - start),
+      }),
     });
-    await expect(adapter.publish('private-token', 'page', { type: 'reel', message: 'reel', media: { storageKey: 'key', sha256: 'sha' } })).resolves.toEqual({ providerPostId: 'video-1' });
+    await expect(
+      adapter.publish(
+        'private-token',
+        'page',
+        {
+          type: 'reel',
+          message: 'reel',
+          media: { storageKey: 'key', sha256: 'sha' },
+        },
+        undefined,
+        { beforeMediaUpload },
+      ),
+    ).resolves.toEqual({ providerPostId: 'video-1' });
     expect(mock.calls[1]!.url).toContain('rupload.facebook.com');
     expect((mock.calls[1]!.init?.headers as Headers).get('authorization')).toBe('OAuth private-token');
     expect((mock.calls[1]!.init?.headers as Headers).get('offset')).toBe('0');
+    expect((mock.calls[1]!.init?.headers as Headers).get('file_size')).toBe(String(size));
+    expect(beforeMediaUpload).toHaveBeenCalledTimes(2);
+    expect(beforeMediaUpload).toHaveBeenNthCalledWith(1, { storageKey: 'key', index: 0, total: 2 });
+    expect(beforeMediaUpload).toHaveBeenNthCalledWith(2, { storageKey: 'key', index: 1, total: 2 });
     expect((mock.calls[2]!.init?.body as FormData).get('video_state')).toBe('PUBLISHED');
-    await expect(adapter.getPostPermalink('private-token', 'video-1')).resolves.toEqual({ permalink: 'https://facebook.com/reel/1', videoStatus: 'ready' });
+    await expect(adapter.getPostPermalink('private-token', 'video-1')).resolves.toEqual({
+      permalink: 'https://facebook.com/reel/1',
+      videoStatus: 'ready',
+    });
+  });
+
+  it('rupload network error is NOT_SENT; finish network error is SENT_UNKNOWN', async () => {
+    const data = { type: 'story' as const, message: '', media: { storageKey: 'story.mp4', sha256: 'sha' } };
+    const openMedia = async () => ({
+      size: 4,
+      contentType: 'video/mp4',
+      filename: 'story.mp4',
+      stream: () => Readable.from([Buffer.alloc(4)]),
+      slice: async () => Buffer.alloc(4),
+    });
+    const mid = queuedFetch(response({ video_id: 'v' }), new Error('lost connection'));
+    await expect(
+      new GraphMetaAdapter(config, { fetch: mid.fetch, openMedia }).publish('token', 'page', data),
+    ).rejects.toMatchObject({ kind: 'NOT_SENT' });
+    const finish = queuedFetch(
+      response({ video_id: 'v' }),
+      response({ success: true }),
+      new Error('lost connection'),
+    );
+    await expect(
+      new GraphMetaAdapter(config, { fetch: finish.fetch, openMedia }).publish('token', 'page', data),
+    ).rejects.toMatchObject({ kind: 'SENT_UNKNOWN' });
   });
 
   it('image story stages unpublished photo then finishes photo_stories', async () => {
     const mock = queuedFetch(response({ id: 'photo-1' }), response({ id: 'story-1' }));
     const adapter = new GraphMetaAdapter(config, {
       fetch: mock.fetch,
-      openMedia: async () => ({ size: 4, contentType: 'image/jpeg', filename: 'pic.jpg', stream: () => { throw Error('unused'); }, slice: async () => Buffer.alloc(4) }),
+      openMedia: async () => ({
+        size: 4,
+        contentType: 'image/jpeg',
+        filename: 'pic.jpg',
+        stream: () => {
+          throw Error('unused');
+        },
+        slice: async () => Buffer.alloc(4),
+      }),
       loadMedia: async () => ({ data: Buffer.from('abcd'), contentType: 'image/jpeg', filename: 'pic.jpg' }),
     });
-    await expect(adapter.publish('token', 'page', { type: 'story', message: '', media: { storageKey: 'pic.jpg', sha256: 'sha' } })).resolves.toEqual({ providerPostId: 'story-1' });
+    await expect(
+      adapter.publish('token', 'page', {
+        type: 'story',
+        message: '',
+        media: { storageKey: 'pic.jpg', sha256: 'sha' },
+      }),
+    ).resolves.toEqual({ providerPostId: 'story-1' });
     expect((mock.calls[0]!.init?.body as FormData).get('published')).toBe('false');
     expect(mock.calls[1]!.url).toContain('/photo_stories');
     expect((mock.calls[1]!.init?.body as FormData).get('photo_id')).toBe('photo-1');
