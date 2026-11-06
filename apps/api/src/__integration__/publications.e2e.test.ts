@@ -400,6 +400,166 @@ describe('PUBLISH-01 API', () => {
     });
   });
 
+  it('freeze video/story, chặn reel quá 90s/link và trả provider_processing', async () => {
+    const auth = await login(emailA, orgSlugA);
+    const [video, longVideo, storyImage, processingVideo] = await Promise.all([
+      sys.mediaAsset.create({
+        data: {
+          organizationId: orgA,
+          uploadedBy: userA,
+          kind: 'video',
+          storageKey: orgA + '/publish-video-' + stamp + '.mp4',
+          originalName: 'publish-video.mp4',
+          mime: 'video/mp4',
+          sizeBytes: 2048n,
+          sha256: 'publish-video-' + stamp,
+          durationMs: 60_000,
+          probe: { format: 'mp4', codec: 'h264' },
+          status: 'ready',
+        },
+      }),
+      sys.mediaAsset.create({
+        data: {
+          organizationId: orgA,
+          uploadedBy: userA,
+          kind: 'video',
+          storageKey: orgA + '/publish-long-reel-' + stamp + '.mp4',
+          originalName: 'long-reel.mp4',
+          mime: 'video/mp4',
+          sizeBytes: 4096n,
+          sha256: 'publish-long-reel-' + stamp,
+          durationMs: 120_000,
+          probe: { format: 'mp4', codec: 'h264' },
+          status: 'ready',
+        },
+      }),
+      sys.mediaAsset.create({
+        data: {
+          organizationId: orgA,
+          uploadedBy: userA,
+          kind: 'image',
+          storageKey: orgA + '/publish-story-' + stamp + '.png',
+          originalName: 'story.png',
+          mime: 'image/png',
+          sizeBytes: 512n,
+          sha256: 'publish-story-' + stamp,
+          status: 'ready',
+        },
+      }),
+      sys.mediaAsset.create({
+        data: {
+          organizationId: orgA,
+          uploadedBy: userA,
+          kind: 'video',
+          storageKey: orgA + '/publish-processing-' + stamp + '.mp4',
+          originalName: 'processing.mp4',
+          mime: 'video/mp4',
+          sizeBytes: 1024n,
+          sha256: 'publish-processing-' + stamp,
+          status: 'processing',
+        },
+      }),
+    ]);
+
+    const videoContent = await createApprovedMediaContent('video', video.id);
+    const storyContent = await createApprovedMediaContent('story', storyImage.id);
+    const longReelContent = await createApprovedMediaContent('reel', longVideo.id);
+    const linkedVideoContent = await createApprovedMediaContent(
+      'video',
+      video.id,
+      'https://example.test/not-supported-for-video',
+    );
+    const processingContent = await createApprovedMediaContent('video', processingVideo.id);
+
+    const create = (contentItemId: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/publications',
+        headers: { ...authHeaders(auth), 'idempotency-key': randomUUID() },
+        payload: {
+          page_id: pageA,
+          content_item_id: contentItemId,
+          scheduled_at: new Date(Date.now() + 240_000).toISOString(),
+          timezone: 'Asia/Ho_Chi_Minh',
+        },
+      });
+
+    const videoCreate = await create(videoContent);
+    expect(videoCreate.statusCode).toBe(201);
+    const videoPublication = videoCreate.json<{
+      data: {
+        id: string;
+        renderedPayload: {
+          content_type: string;
+          media: Array<{ media_id: string; storage_key: string; sha256: string }>;
+        };
+      };
+    }>().data;
+    expect(videoPublication.renderedPayload).toMatchObject({
+      content_type: 'video',
+      media: [
+        {
+          media_id: video.id,
+          storage_key: video.storageKey,
+          sha256: video.sha256,
+        },
+      ],
+    });
+    expect(Object.keys(videoPublication.renderedPayload.media[0]!).sort()).toEqual([
+      'media_id',
+      'sha256',
+      'storage_key',
+    ]);
+
+    const storyCreate = await create(storyContent);
+    expect(storyCreate.statusCode).toBe(201);
+    expect(
+      storyCreate.json<{ data: { renderedPayload: { content_type: string } } }>().data.renderedPayload.content_type,
+    ).toBe('story');
+
+    const longReel = await create(longReelContent);
+    expect(longReel.statusCode).toBe(422);
+    expect(
+      longReel.json<{ error: { code: string; details: { fields: Array<{ field: string }> } } }>().error,
+    ).toMatchObject({ code: 'VALIDATION', details: { fields: [{ field: 'media' }] } });
+
+    const linkedVideo = await create(linkedVideoContent);
+    expect(linkedVideo.statusCode).toBe(422);
+    expect(
+      linkedVideo.json<{ error: { code: string; details: { fields: Array<{ field: string }> } } }>().error,
+    ).toMatchObject({ code: 'VALIDATION', details: { fields: [{ field: 'link' }] } });
+
+    const processing = await create(processingContent);
+    expect(processing.statusCode).toBe(422);
+    expect(
+      processing.json<{ error: { code: string; details: { fields: Array<{ field: string }> } } }>().error,
+    ).toMatchObject({ code: 'VALIDATION', details: { fields: [{ field: 'media' }] } });
+
+    await sys.publication.update({
+      where: { id: videoPublication.id },
+      data: { status: 'published', providerPostId: 'video-' + stamp, providerPermalink: null },
+    });
+    const processingDetail = await app.inject({
+      method: 'GET',
+      url: '/api/v1/publications/' + videoPublication.id,
+      headers: { cookie: auth.cookies },
+    });
+    expect(processingDetail.statusCode).toBe(200);
+    expect(processingDetail.json<{ data: { provider_processing: boolean } }>().data.provider_processing).toBe(true);
+
+    await sys.publication.update({
+      where: { id: videoPublication.id },
+      data: { providerPermalink: 'https://facebook.test/posts/video-' + stamp },
+    });
+    const readyDetail = await app.inject({
+      method: 'GET',
+      url: '/api/v1/publications/' + videoPublication.id,
+      headers: { cookie: auth.cookies },
+    });
+    expect(readyDetail.statusCode).toBe(200);
+    expect(readyDetail.json<{ data: { provider_processing: boolean } }>().data.provider_processing).toBe(false);
+  });
+
   it('DELETE media trả MEDIA_IN_USE khi content version còn tham chiếu', async () => {
     const auth = await login(mediaEditorEmail, orgSlugA);
     const media = await sys.mediaAsset.create({
@@ -434,6 +594,54 @@ describe('PUBLISH-01 API', () => {
     expect((await sys.mediaAsset.findUniqueOrThrow({ where: { id: media.id } })).deletedAt).toBeNull();
   });
 });
+
+async function createApprovedMediaContent(
+  contentType: 'video' | 'reel' | 'story',
+  mediaAssetId: string,
+  linkUrl: string | null = null,
+): Promise<string> {
+  const item = await sys.contentItem.create({
+    data: {
+      organizationId: orgA,
+      title: contentType + '-' + mediaAssetId,
+      contentType,
+      status: 'draft',
+      createdBy: userA,
+    },
+  });
+  const version = await sys.contentVersion.create({
+    data: {
+      organizationId: orgA,
+      contentItemId: item.id,
+      versionNo: 1,
+      body: contentType + ' body',
+      linkUrl,
+      createdBy: userA,
+    },
+  });
+  await sys.contentVersionMedia.create({
+    data: {
+      organizationId: orgA,
+      contentVersionId: version.id,
+      mediaAssetId,
+      sortOrder: 0,
+    },
+  });
+  await sys.contentItem.update({
+    where: { id: item.id },
+    data: { currentVersionId: version.id, status: 'approved' },
+  });
+  await sys.approval.create({
+    data: {
+      organizationId: orgA,
+      contentItemId: item.id,
+      contentVersionId: version.id,
+      decision: 'approved',
+      decidedBy: userA,
+    },
+  });
+  return item.id;
+}
 
 async function login(email: string, organizationSlug: string) {
   const response = await app.inject({
