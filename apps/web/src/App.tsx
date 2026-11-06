@@ -546,11 +546,13 @@ function NotificationsScreen() {
         headers: { 'x-csrf-token': readCookie('phobo_csrf') ?? '' },
       });
       const body = (await response.json()) as { error?: { message?: string } };
-      setMessage(response.ok
-        ? 'Đã yêu cầu gửi lại thông báo.'
-        : response.status === 404
-          ? 'Thông báo không còn ở trạng thái lỗi hoặc đã được gửi lại. Hãy tải lại lịch sử.'
-          : (body.error?.message ?? 'Không gửi lại được.'));
+      setMessage(
+        response.ok
+          ? 'Đã yêu cầu gửi lại thông báo.'
+          : response.status === 404
+            ? 'Thông báo không còn ở trạng thái lỗi hoặc đã được gửi lại. Hãy tải lại lịch sử.'
+            : (body.error?.message ?? 'Không gửi lại được.'),
+      );
       if (response.ok) await loadNotifications();
     } catch {
       setMessage('Không kết nối được API.');

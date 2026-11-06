@@ -1,8 +1,19 @@
 import { Controller, Get, RequestMethod } from '@nestjs/common';
-import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
-import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AppModule } from '../app.module.js';
+import { MetadataScanner, Reflector } from '@nestjs/core';
+import { describe, expect, it } from 'vitest';
+import { AdminController } from '../admin/admin.controller.js';
+import { AuditController } from '../audit/audit.controller.js';
+import { AuthController } from '../auth/auth.controller.js';
+import { CampaignsController } from '../campaigns/campaigns.controller.js';
+import { ContentController } from '../content/content.controller.js';
+import { InsightsController } from '../insights/insights.controller.js';
+import { MediaController } from '../media/media.controller.js';
+import { MetaController } from '../meta/meta.controller.js';
+import { NotificationsController } from '../notifications/notifications.controller.js';
+import { OrgController } from '../org/org.controller.js';
+import { PageGroupsController, PageTagsController } from '../pages/page-organize.controller.js';
+import { PagesController } from '../pages/pages.controller.js';
+import { PublicationsController } from '../publications/publications.controller.js';
 import { PUBLIC_ROUTE } from '../auth/auth.constants.js';
 import { AUTHENTICATED_ROUTE, CAN_ROUTE } from './rbac.constants.js';
 import type { CanMetadata } from './rbac.decorators.js';
@@ -18,29 +29,28 @@ const PUBLIC_WHITELIST = new Set([
 
 type ControllerLike = { metatype?: { name: string; prototype?: object } | null };
 
-let moduleRef: Awaited<ReturnType<typeof Test.createTestingModule>['compile']> | null = null;
-
-beforeAll(async () => {
-  process.env.NODE_ENV = 'test';
-  process.env.DATABASE_URL ??= 'postgresql://u:p@localhost:5432/db';
-  process.env.PHOBO_MASTER_KEYS ??= `k1:${Buffer.alloc(32, 7).toString('base64')}`;
-  process.env.SESSION_SECRET ??= 'x'.repeat(40);
-  process.env.MFA_ENFORCE ??= 'false';
-  moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-});
-
-afterAll(async () => {
-  await moduleRef?.close();
-});
+// Keep this list synchronized with controllers: [] in the feature modules.
+// Metadata inspection needs neither AppModule compilation nor DB/Redis initialization.
+const controllers: ControllerLike[] = [
+  AdminController,
+  AuditController,
+  AuthController,
+  CampaignsController,
+  ContentController,
+  InsightsController,
+  MediaController,
+  MetaController,
+  NotificationsController,
+  OrgController,
+  PagesController,
+  PageGroupsController,
+  PageTagsController,
+  PublicationsController,
+].map((metatype) => ({ metatype }));
 
 describe('API route guard declarations', () => {
   it('mọi route có đúng một trong @Public/@Authenticated/@Can và public whitelist cố định', () => {
-    if (!moduleRef) throw new Error('test module chưa khởi tạo');
-    const discovery = moduleRef.get(DiscoveryService);
-    const scanner = moduleRef.get(MetadataScanner);
-    const reflector = moduleRef.get(Reflector);
-
-    const result = inspectRoutes(discovery.getControllers(), scanner, reflector);
+    const result = inspectRoutes(controllers, new MetadataScanner(), new Reflector());
     expect(result.issues).toEqual([]);
     expect(new Set(result.publicRoutes)).toEqual(PUBLIC_WHITELIST);
   });
