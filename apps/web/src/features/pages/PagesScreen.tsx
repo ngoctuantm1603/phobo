@@ -329,21 +329,36 @@ export function PagesScreen() {
 
   async function addGroupToSelected() {
     if (!bulkGroupId || !selectedPageIds.length || !can('page.group.manage')) return;
-    const current = pages
-      .filter((page) => page.groups.some((group) => group.id === bulkGroupId))
-      .map((page) => page.id);
-    const pageIds = addUniqueIds(current, selectedPageIds);
     setBulkProgress(`Đang gán ${selectedPageIds.length} Page vào nhóm…`);
-    if (
-      await mutate(
-        `/api/v1/page-groups/${encodeURIComponent(bulkGroupId)}/members`,
-        { method: 'PUT', body: JSON.stringify({ page_ids: pageIds }) },
-        `Đã gán nhóm cho ${selectedPageIds.length} Page.`,
-      )
-    ) {
-      setBulkProgress(`${selectedPageIds.length}/${selectedPageIds.length} Page`);
-      setSelectedPageIds([]);
-      await loadPages();
+    try {
+      // PUT replaces the complete group membership, not only the currently filtered table.
+      // Fetch all existing members first so bulk addition cannot silently remove hidden pages.
+      const existing: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const query = new URLSearchParams({ group_id: bulkGroupId, limit: '200' });
+        if (cursor) query.set('cursor', cursor);
+        const response = await apiFetch(`/api/v1/pages?${query.toString()}`);
+        if (!response.ok) throw new Error('Không tải đủ thành viên nhóm hiện tại. Chưa thay đổi dữ liệu.');
+        const page = (await response.json()) as { data?: PageRow[]; next_cursor?: string | null };
+        existing.push(...(page.data ?? []).map((item) => item.id));
+        cursor = page.next_cursor ?? null;
+      } while (cursor);
+      const pageIds = addUniqueIds(existing, selectedPageIds);
+      if (
+        await mutate(
+          `/api/v1/page-groups/${encodeURIComponent(bulkGroupId)}/members`,
+          { method: 'PUT', body: JSON.stringify({ page_ids: pageIds }) },
+          `Đã gán nhóm cho ${selectedPageIds.length} Page.`,
+        )
+      ) {
+        setBulkProgress(`${selectedPageIds.length}/${selectedPageIds.length} Page`);
+        setSelectedPageIds([]);
+        await loadPages();
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Không thể gán nhóm.');
+      setBulkProgress('');
     }
   }
 
