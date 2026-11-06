@@ -4,7 +4,7 @@ import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import { useAuth } from '../../lib/auth';
 import { PublicationWeekView, mondayOf, weekDays, publicationStatusLabel } from './PublicationWeekView';
 import { ConfirmDialog } from '../../components/ui';
-import { formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import type { PageRow } from '../pages/PagesScreen';
 import type { ContentListRow } from '../content/ContentScreens';
 import type { MediaRow } from '../media/MediaScreen';
@@ -43,11 +43,26 @@ export interface PublicationAttemptRow {
   responseSummary?: unknown;
 }
 
+const publicationStatuses = [
+  'scheduled',
+  'queued',
+  'processing',
+  'published',
+  'failed_retryable',
+  'failed_permanent',
+  'unknown',
+  'reconciling',
+  'needs_review',
+  'cancelled',
+] as const;
+
+const needsAttentionFilter = 'needs_review,failed_retryable';
+
 export function PublicationsScreen() {
   const { can } = useAuth();
   const [rows, setRows] = useState<PublicationRow[]>([]);
   const [selected, setSelected] = useState<PublicationRow | null>(null);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(() => publicationStatusFilterFromSearch(window.location.search));
   const [pageId, setPageId] = useState('');
   const [campaignId, setCampaignId] = useState('');
   const [cursor, setCursor] = useState<string | null>(null);
@@ -58,7 +73,7 @@ export function PublicationsScreen() {
   const [contentItemId, setContentItemId] = useState('');
   const [newPageId, setNewPageId] = useState('');
   const [scheduledAt, setScheduledAt] = useState('');
-  const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [timezone, setTimezone] = useState('');
   const [newScheduleAt, setNewScheduleAt] = useState('');
   const [view, setView] = useState<'week' | 'table'>('week');
   const [weekAnchor, setWeekAnchor] = useState(() => mondayOf(new Date()));
@@ -87,12 +102,14 @@ export function PublicationsScreen() {
   }, [rows, status, pageId, campaignId, weekAnchor, view]);
 
   async function loadLookups() {
-    const [pagesResponse, campaignsResponse, contentResponse, mediaResponse] = await Promise.all([
-      apiFetch('/api/v1/pages', { credentials: 'include' }),
-      apiFetch('/api/v1/campaigns?limit=200', { credentials: 'include' }),
-      apiFetch('/api/v1/content?status=approved', { credentials: 'include' }),
-      apiFetch('/api/v1/media?status=ready', { credentials: 'include' }),
-    ]);
+    const [pagesResponse, campaignsResponse, contentResponse, mediaResponse, organizationResponse] =
+      await Promise.all([
+        apiFetch('/api/v1/pages', { credentials: 'include' }),
+        apiFetch('/api/v1/campaigns?limit=200', { credentials: 'include' }),
+        apiFetch('/api/v1/content?status=approved', { credentials: 'include' }),
+        apiFetch('/api/v1/media?status=ready', { credentials: 'include' }),
+        apiFetch('/api/v1/org', { credentials: 'include' }),
+      ]);
     if (pagesResponse.ok) setPages(((await pagesResponse.json()) as { data?: PageRow[] }).data ?? []);
     if (campaignsResponse.ok)
       setCampaigns(
@@ -101,34 +118,52 @@ export function PublicationsScreen() {
     if (contentResponse.ok)
       setApprovedContents(((await contentResponse.json()) as { data?: ContentListRow[] }).data ?? []);
     if (mediaResponse.ok) setMedia(((await mediaResponse.json()) as { data?: MediaRow[] }).data ?? []);
+    if (organizationResponse.ok) {
+      const organization = (await organizationResponse.json()) as { timezone?: string };
+      if (organization.timezone) setTimezone(organization.timezone);
+    }
   }
 
   async function loadRows(nextCursor?: string) {
     setError(null);
-    const query = new URLSearchParams();
-    if (status) query.set('status', status);
-    if (pageId.trim()) query.set('page_id', pageId.trim());
-    if (campaignId.trim()) query.set('campaign_id', campaignId.trim());
+    const baseQuery = new URLSearchParams();
+    if (pageId.trim()) baseQuery.set('page_id', pageId.trim());
+    if (campaignId.trim()) baseQuery.set('campaign_id', campaignId.trim());
     if (view === 'week') {
       const days = weekDays(weekAnchor);
-      query.set('from', days[0]!.toISOString());
+      baseQuery.set('from', days[0]!.toISOString());
       const until = new Date(days[6]!);
       until.setDate(until.getDate() + 1);
-      query.set('to', until.toISOString());
+      baseQuery.set('to', until.toISOString());
     } else {
-      if (from) query.set('from', new Date(from).toISOString());
-      if (to) query.set('to', new Date(to + 'T23:59:59').toISOString());
+      if (from) baseQuery.set('from', new Date(from).toISOString());
+      if (to) baseQuery.set('to', new Date(to + 'T23:59:59').toISOString());
     }
-    if (nextCursor) query.set('cursor', nextCursor);
-    const response = await apiFetch('/api/v1/publications?' + query.toString(), { credentials: 'include' });
-    const result = (await response.json()) as {
-      data?: PublicationRow[];
-      next_cursor?: string | null;
-      error?: { message?: string };
-    };
-    if (!response.ok) return setError(result.error?.message ?? 'Không tải được lịch đăng.');
-    setRows((current) => (nextCursor ? [...current, ...(result.data ?? [])] : (result.data ?? [])));
-    setCursor(result.next_cursor ?? null);
+    const statuses = publicationStatusValues(status);
+    const requestedStatuses = statuses.length > 1 ? statuses : [statuses[0] ?? ''];
+    const results = await Promise.all(
+      requestedStatuses.map(async (statusValue) => {
+        const query = new URLSearchParams(baseQuery);
+        if (statusValue) query.set('status', statusValue);
+        if (nextCursor && requestedStatuses.length === 1) query.set('cursor', nextCursor);
+        const response = await apiFetch('/api/v1/publications?' + query.toString(), {
+          credentials: 'include',
+        });
+        const result = (await response.json()) as {
+          data?: PublicationRow[];
+          next_cursor?: string | null;
+          error?: { message?: string };
+        };
+        return { response, result };
+      }),
+    );
+    const failed = results.find(({ response }) => !response.ok);
+    if (failed) return setError(failed.result.error?.message ?? 'Không tải được lịch đăng.');
+    const merged = Array.from(
+      new Map(results.flatMap(({ result }) => result.data ?? []).map((row) => [row.id, row])).values(),
+    ).sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+    setRows((current) => (nextCursor && requestedStatuses.length === 1 ? [...current, ...merged] : merged));
+    setCursor(requestedStatuses.length === 1 ? (results[0]?.result.next_cursor ?? null) : null);
   }
 
   async function loadDetail(id: string) {
@@ -307,11 +342,12 @@ export function PublicationsScreen() {
                 className="mt-1 w-full rounded border p-2"
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
+                required
               />
             </label>
             <button
               className="rounded border px-4 py-2 md:col-span-2"
-              disabled={busy || !can('publication.schedule')}
+              disabled={busy || !timezone || !can('publication.schedule')}
               type="submit"
             >
               Tạo publication
@@ -333,18 +369,8 @@ export function PublicationsScreen() {
               onChange={(e) => setStatus(e.target.value)}
             >
               <option value="">Tất cả trạng thái</option>
-              {[
-                'scheduled',
-                'queued',
-                'processing',
-                'published',
-                'failed_retryable',
-                'failed_permanent',
-                'unknown',
-                'reconciling',
-                'needs_review',
-                'cancelled',
-              ].map((s) => (
+              <option value={needsAttentionFilter}>Cần xử lý</option>
+              {publicationStatuses.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -411,8 +437,7 @@ export function PublicationsScreen() {
                   Tuần trước
                 </button>
                 <span>
-                  {weekDays(weekAnchor)[0]?.toLocaleDateString('vi-VN')} –{' '}
-                  {weekDays(weekAnchor)[6]?.toLocaleDateString('vi-VN')}
+                  {formatDate(weekDays(weekAnchor)[0])} – {formatDate(weekDays(weekAnchor)[6])}
                 </span>
                 <button
                   type="button"
@@ -761,12 +786,13 @@ export function FrozenPublicationPayload({
               <div
                 className="rounded border bg-white p-2"
                 key={mediaId ?? `${item.storage_key ?? 'media'}:${index}`}
+                title={mediaId ? `Media ID: ${mediaId}` : undefined}
               >
                 {mediaId ? (
                   <img
                     className="h-24 w-full rounded object-cover"
                     src={`/api/v1/media/${encodeURIComponent(mediaId)}/thumbnail`}
-                    alt={`Media ${index + 1}`}
+                    alt={mediaInfo?.original_name ?? `Media ${index + 1}`}
                     loading="lazy"
                   />
                 ) : null}
@@ -802,6 +828,24 @@ export function formatPublicationBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function publicationStatusFilterFromSearch(search: string): string {
+  const raw = new URLSearchParams(search).get('status') ?? '';
+  const valid = publicationStatusValues(raw);
+  return valid.join(',');
+}
+
+export function publicationStatusValues(value: string): string[] {
+  const allowed = new Set<string>(publicationStatuses);
+  return [
+    ...new Set(
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => allowed.has(item)),
+    ),
+  ];
 }
 
 export default PublicationsScreen;

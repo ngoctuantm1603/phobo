@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { formatDate, formatDateTime } from '../../lib/format';
 
 interface Page {
   id: string;
@@ -17,6 +18,10 @@ interface Notification {
   event_type?: string;
   createdAt: string;
 }
+interface MetaConnection {
+  id: string;
+  status: string;
+}
 interface Paged<T> {
   data: T[];
 }
@@ -26,6 +31,7 @@ export default function OverviewScreen() {
   const [pages, setPages] = useState<Page[]>([]);
   const [publications, setPublications] = useState<Publication[]>([]);
   const [alerts, setAlerts] = useState<Notification[]>([]);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
@@ -51,6 +57,14 @@ export default function OverviewScreen() {
             }),
           ]
         : []),
+      ...(can('meta.connect')
+        ? [
+            api<Paged<MetaConnection>>('/meta/connections').then((response) => {
+              if (alive)
+                setNeedsReconnect((response.data ?? []).some((item) => item.status === 'needs_reconnect'));
+            }),
+          ]
+        : []),
     ];
     void Promise.allSettled(requests).then((results) => {
       if (!alive) return;
@@ -64,13 +78,17 @@ export default function OverviewScreen() {
   }, [revision, can]);
 
   const metrics = [
-    { label: 'Pages hoạt động', value: pages.filter((page) => page.status === 'active').length },
+    {
+      label: 'Pages hoạt động',
+      value: pages.filter((page) => page.status === 'active').length,
+      to: '/pages',
+    },
     { label: 'Bài đăng hôm nay', value: publications.length },
     { label: 'Đã đăng', value: publications.filter((item) => item.status === 'published').length },
     {
       label: 'Cần xử lý',
-      value: publications.filter((item) => item.status === 'needs_review' || item.status.startsWith('failed'))
-        .length,
+      value: publications.filter((item) => ['needs_review', 'failed_retryable'].includes(item.status)).length,
+      to: '/publications?status=needs_review,failed_retryable',
     },
   ];
   return (
@@ -79,7 +97,7 @@ export default function OverviewScreen() {
         <div>
           <h1 className="text-2xl font-semibold">Tổng quan</h1>
           <p className="text-sm text-slate-600">
-            {me?.organization.name} · {new Date().toLocaleDateString('vi-VN')}
+            {me?.organization.name} · {formatDate(new Date())}
           </p>
         </div>
         <button
@@ -98,13 +116,36 @@ export default function OverviewScreen() {
           {error}
         </p>
       )}
+      {needsReconnect && (
+        <Link
+          to="/meta/connections"
+          className="block rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 underline"
+        >
+          Có kết nối Meta cần xác thực lại. Mở kết nối Meta để xử lý.
+        </Link>
+      )}
       <section aria-label="Chỉ số hôm nay" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {metrics.map((metric) => (
-          <div key={metric.label} className="rounded-xl border bg-white p-5">
-            <p className="text-sm text-slate-600">{metric.label}</p>
-            <p className="mt-2 text-3xl font-semibold">{loading ? '…' : metric.value}</p>
-          </div>
-        ))}
+        {metrics.map((metric) => {
+          const body = (
+            <>
+              <p className="text-sm text-slate-600">{metric.label}</p>
+              <p className="mt-2 text-3xl font-semibold">{loading ? '…' : metric.value}</p>
+            </>
+          );
+          return metric.to ? (
+            <Link
+              key={metric.label}
+              className="rounded-xl border bg-white p-5 hover:border-slate-400"
+              to={metric.to}
+            >
+              {body}
+            </Link>
+          ) : (
+            <div key={metric.label} className="rounded-xl border bg-white p-5">
+              {body}
+            </div>
+          );
+        })}
       </section>
       <section className="rounded-xl border bg-white p-5">
         <h2 className="font-semibold">Truy cập nhanh</h2>
@@ -127,8 +168,7 @@ export default function OverviewScreen() {
             <ul className="mt-3 space-y-2 text-sm">
               {alerts.map((item) => (
                 <li key={item.id} className="border-b pb-2">
-                  {item.eventType ?? item.event_type ?? 'Thông báo'} ·{' '}
-                  {new Date(item.createdAt).toLocaleString('vi-VN')}
+                  {item.eventType ?? item.event_type ?? 'Thông báo'} · {formatDateTime(item.createdAt)}
                 </li>
               ))}
             </ul>

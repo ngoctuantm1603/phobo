@@ -1,6 +1,9 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiFetch } from '../../lib/api';
 import {
+  CampaignCreateScreen,
   CampaignPreviewTable,
   CampaignProgressBadges,
   CampaignWizardNav,
@@ -12,7 +15,18 @@ import {
   type CampaignWarning,
 } from './CampaignScreens';
 
-afterEach(() => cleanup());
+vi.mock('../../lib/api', () => ({ apiFetch: vi.fn() }));
+
+const mockedApiFetch = vi.mocked(apiFetch);
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+function json(body: unknown): Response {
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+}
 
 const previewRow: CampaignPreviewRow = {
   pageId: 'page-1',
@@ -116,5 +130,40 @@ describe('WEB-02 campaign wizard', () => {
         jitterMinutes: 0,
       }),
     ).toThrow('intervalMinutes >= 15');
+  });
+
+  it('form tạo campaign lấy timezone mặc định từ organization', async () => {
+    mockedApiFetch.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/org/brands') return json({ data: [] });
+      if (url === '/api/v1/org') return json({ timezone: 'Asia/Tokyo' });
+      throw new Error(`Unexpected API call: ${url}`);
+    });
+
+    render(
+      <MemoryRouter>
+        <CampaignCreateScreen />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect((screen.getByLabelText('Timezone') as HTMLInputElement).value).toBe('Asia/Tokyo'),
+    );
+  });
+
+  it('không tự chèn timezone cứng khi form thiếu timezone', () => {
+    expect(() =>
+      campaignSettingsFromForm({
+        timezone: '',
+        mode: 'fixed_slots',
+        slots: '09:00',
+        intervalMinutes: '120',
+        daysOfWeek: [1],
+        startIso: '2026-11-07T02:00:00.000Z',
+        endIso: '2026-11-14T02:00:00.000Z',
+        distribution: 'round_robin',
+        jitterMinutes: 0,
+      }),
+    ).toThrow('timezone');
   });
 });

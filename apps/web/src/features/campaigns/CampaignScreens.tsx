@@ -100,7 +100,7 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
   const [brands, setBrands] = useState<Array<{ id: string; name: string }>>([]);
   const [name, setName] = useState('');
   const [brandId, setBrandId] = useState('');
-  const [timezone, setTimezone] = useState('Asia/Ho_Chi_Minh');
+  const [timezone, setTimezone] = useState('');
   const [mode, setMode] = useState<CampaignScheduleMode>('fixed_slots');
   const [slots, setSlots] = useState('09:00,14:00');
   const [intervalMinutes, setIntervalMinutes] = useState('120');
@@ -112,15 +112,23 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (creationOnly) void loadBrands();
+    if (creationOnly) void loadCreationLookups();
     else void loadCampaigns();
   }, [creationOnly]);
 
-  async function loadBrands() {
-    const response = await apiFetch('/api/v1/org/brands', { credentials: 'include' });
-    if (!response.ok) return;
-    const body = (await response.json()) as { data?: Array<{ id: string; name: string }> };
-    setBrands(body.data ?? []);
+  async function loadCreationLookups() {
+    const [brandsResponse, organizationResponse] = await Promise.all([
+      apiFetch('/api/v1/org/brands', { credentials: 'include' }),
+      apiFetch('/api/v1/org', { credentials: 'include' }),
+    ]);
+    if (brandsResponse.ok) {
+      const body = (await brandsResponse.json()) as { data?: Array<{ id: string; name: string }> };
+      setBrands(body.data ?? []);
+    }
+    if (organizationResponse.ok) {
+      const organization = (await organizationResponse.json()) as { timezone?: string };
+      if (organization.timezone) setTimezone(organization.timezone);
+    }
   }
 
   async function loadCampaigns() {
@@ -259,6 +267,7 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
                     className="mt-1 w-full rounded border p-2"
                     value={timezone}
                     onChange={(event) => setTimezone(event.target.value)}
+                    required
                   />
                 </label>
               </div>
@@ -328,7 +337,11 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
                   />
                 </label>
               )}
-              <button className="rounded border px-4 py-2" disabled={busy || !name.trim()} type="submit">
+              <button
+                className="rounded border px-4 py-2"
+                disabled={busy || !name.trim() || !timezone}
+                type="submit"
+              >
                 {busy ? 'Đang tạo...' : 'Tạo và mở wizard'}
               </button>
             </form>
@@ -402,7 +415,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [contentIds, setContentIds] = useState<string[]>([]);
   const [name, setName] = useState('');
-  const [timezone, setTimezone] = useState('Asia/Ho_Chi_Minh');
+  const [timezone, setTimezone] = useState('');
   const [mode, setMode] = useState<CampaignScheduleMode>('fixed_slots');
   const [slots, setSlots] = useState('09:00,14:00');
   const [intervalMinutes, setIntervalMinutes] = useState('120');
@@ -438,7 +451,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
     setGroupIds([]);
     setTagIds([]);
     const settings = row.settings;
-    setTimezone(settings.timezone || 'Asia/Ho_Chi_Minh');
+    setTimezone((current) => settings.timezone || current);
     setMode(settings.schedule.mode);
     setSlots((settings.schedule.slots ?? ['09:00', '14:00']).join(','));
     setIntervalMinutes(String(settings.schedule.intervalMinutes ?? 120));
@@ -470,17 +483,23 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   }
 
   async function loadPickers() {
-    const [pagesResponse, groupsResponse, tagsResponse, contentResponse] = await Promise.all([
-      apiFetch('/api/v1/pages', { credentials: 'include' }),
-      apiFetch('/api/v1/page-groups', { credentials: 'include' }),
-      apiFetch('/api/v1/page-tags', { credentials: 'include' }),
-      apiFetch('/api/v1/content?status=approved', { credentials: 'include' }),
-    ]);
+    const [pagesResponse, groupsResponse, tagsResponse, contentResponse, organizationResponse] =
+      await Promise.all([
+        apiFetch('/api/v1/pages', { credentials: 'include' }),
+        apiFetch('/api/v1/page-groups', { credentials: 'include' }),
+        apiFetch('/api/v1/page-tags', { credentials: 'include' }),
+        apiFetch('/api/v1/content?status=approved', { credentials: 'include' }),
+        apiFetch('/api/v1/org', { credentials: 'include' }),
+      ]);
     if (pagesResponse.ok) setPages(((await pagesResponse.json()) as { data?: PageRow[] }).data ?? []);
     if (groupsResponse.ok) setGroups(((await groupsResponse.json()) as { data?: PageGroupRow[] }).data ?? []);
     if (tagsResponse.ok) setTags(((await tagsResponse.json()) as { data?: PageTagRow[] }).data ?? []);
     if (contentResponse.ok)
       setContents(((await contentResponse.json()) as { data?: ContentListRow[] }).data ?? []);
+    if (organizationResponse.ok) {
+      const organization = (await organizationResponse.json()) as { timezone?: string };
+      if (organization.timezone) setTimezone((current) => current || organization.timezone || '');
+    }
   }
 
   async function loadProgress(silent = false) {
@@ -855,6 +874,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
                   disabled={!editable}
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value)}
+                  required
                 />
               </label>
             </div>
@@ -1403,8 +1423,10 @@ export function campaignSettingsFromForm(input: {
     throw new Error('Interval cần endAt và intervalMinutes >= 15.');
   }
   if (input.daysOfWeek.length === 0) throw new Error('Cần chọn ít nhất một ngày trong tuần.');
+  const timezone = input.timezone.trim();
+  if (!timezone) throw new Error('Cần timezone của tổ chức.');
   return {
-    timezone: input.timezone.trim() || 'Asia/Ho_Chi_Minh',
+    timezone,
     schedule: {
       mode: input.mode,
       ...(input.mode === 'fixed_slots' ? { slots: parsedSlots } : { intervalMinutes: interval }),

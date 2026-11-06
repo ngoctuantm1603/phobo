@@ -7,6 +7,7 @@ import {
   PublicationsScreen,
   attemptErrorCode,
   FrozenPublicationPayload,
+  publicationStatusFilterFromSearch,
   type PublicationRow,
 } from './PublicationsScreen';
 
@@ -57,6 +58,7 @@ function setupApi(detail: PublicationRow) {
       });
     if (url === '/api/v1/media?status=ready')
       return json({ data: [{ id: 'media-1', original_name: 'hero.jpg', size_bytes: '2048' }] });
+    if (url === '/api/v1/org') return json({ timezone: 'Asia/Tokyo' });
     if (url.includes('/api/v1/publications?')) return json({ data: [detail], next_cursor: null });
     if (url === '/api/v1/publications/pub-1') return json({ data: detail });
     if (url.startsWith('/api/v1/publications/pub-1/')) return json({ data: detail });
@@ -87,6 +89,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.history.pushState({}, '', '/');
 });
 
 describe('WEB-02 publication actions', () => {
@@ -162,12 +165,13 @@ describe('WEB-02 publication actions', () => {
     );
     expect(screen.getByText('Nội dung đã đóng băng')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'https://example.com' })).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Media 1' }).getAttribute('src')).toContain(
+    expect(screen.getByRole('img', { name: 'hero.jpg' }).getAttribute('src')).toContain(
       '/media/media-1/thumbnail',
     );
     expect(screen.getByText('hero.jpg')).toBeTruthy();
     expect(screen.getByText('2.0 KB')).toBeTruthy();
     expect(screen.queryByText('media-1')).toBeNull();
+    expect(screen.getByTitle('Media ID: media-1')).toBeTruthy();
     expect(screen.getByText('Bình luận đầu')).toBeTruthy();
   });
 
@@ -179,5 +183,27 @@ describe('WEB-02 publication actions', () => {
     expect(screen.getByRole('option', { name: 'Black Friday' })).toBeTruthy();
     expect(screen.queryByPlaceholderText('Page ID')).toBeNull();
     expect(screen.queryByPlaceholderText('Campaign ID')).toBeNull();
+  });
+
+  it('lấy timezone mặc định từ organization', async () => {
+    setupApi(publication('scheduled'));
+    render(<PublicationsScreen />);
+    await waitFor(() =>
+      expect((screen.getByLabelText('Timezone') as HTMLInputElement).value).toBe('Asia/Tokyo'),
+    );
+  });
+
+  it('parse deep link nhiều status và gọi API riêng cho từng status', async () => {
+    window.history.pushState({}, '', '/publications?status=needs_review,failed_retryable');
+    setupApi(publication('needs_review'));
+    render(<PublicationsScreen />);
+
+    expect(publicationStatusFilterFromSearch(window.location.search)).toBe('needs_review,failed_retryable');
+    await waitFor(() => {
+      const urls = mockedApiFetch.mock.calls.map(([input]) => String(input));
+      expect(urls.some((url) => url.includes('status=needs_review'))).toBe(true);
+      expect(urls.some((url) => url.includes('status=failed_retryable'))).toBe(true);
+    });
+    expect((screen.getByRole('option', { name: 'Cần xử lý' }) as HTMLOptionElement).selected).toBe(true);
   });
 });

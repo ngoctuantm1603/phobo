@@ -2,6 +2,7 @@ import { apiFetch } from '../../lib/api';
 import { useEffect, useState, type FormEvent } from 'react';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import { useAuth } from '../../lib/auth';
+import { formatDateTime } from '../../lib/format';
 
 export interface PageRelation {
   id: string;
@@ -46,6 +47,30 @@ export interface BrandRow {
 export interface GrantRow {
   membership_id: string;
   permissions: string[];
+}
+
+export function PageCapabilityBadges({ capabilities }: { capabilities: PageCapabilities }) {
+  const rows = [
+    ['Đăng bài', Boolean(capabilities?.canPublish)],
+    ['Insights', Boolean(capabilities?.canReadInsights)],
+    ['Tương tác', Boolean(capabilities?.canManageEngagement)],
+  ] as const;
+  return (
+    <div className="flex flex-wrap gap-1.5" aria-label="Capabilities Page">
+      {rows.map(([label, enabled]) => (
+        <span
+          key={label}
+          className={`rounded-full border px-2 py-0.5 text-xs ${
+            enabled
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-slate-200 bg-slate-50 text-slate-500'
+          }`}
+        >
+          {label}: {enabled ? 'Có' : 'Không'}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export function addUniqueIds(existing: string[], added: string[]): string[] {
@@ -639,13 +664,9 @@ export function PagesScreen() {
                     <div className="mt-1">Nhãn: {page.tags.map((tag) => tag.name).join(', ') || '—'}</div>
                   </td>
                   <td className="p-3 text-xs">
-                    <div>publish: {page.capabilities?.canPublish ? 'có' : 'không'}</div>
-                    <div>insights: {page.capabilities?.canReadInsights ? 'có' : 'không'}</div>
-                    <div>engagement: {page.capabilities?.canManageEngagement ? 'có' : 'không'}</div>
+                    <PageCapabilityBadges capabilities={page.capabilities ?? {}} />
                     {page.capability_checked_at && (
-                      <div className="mt-1 text-slate-400">
-                        {new Date(page.capability_checked_at).toLocaleString()}
-                      </div>
+                      <div className="mt-1 text-slate-400">{formatDateTime(page.capability_checked_at)}</div>
                     )}
                   </td>
                   <td className="p-3">{page.status}</td>
@@ -817,9 +838,11 @@ export function PagesScreen() {
                   Đóng
                 </button>
               </div>
-              <p className="mt-3 text-sm text-slate-600">
-                Capabilities: {JSON.stringify(pages.find((page) => page.id === pageId)?.capabilities ?? {})}
-              </p>
+              <div className="mt-3">
+                <PageCapabilityBadges
+                  capabilities={pages.find((page) => page.id === pageId)?.capabilities ?? {}}
+                />
+              </div>
               <div className="mt-3 flex gap-3">
                 {pages.find((page) => page.id === pageId) && (
                   <button
