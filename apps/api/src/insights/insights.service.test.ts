@@ -26,7 +26,7 @@ describe('INSIGHTS-01 helpers', () => {
     expect(comparePercent(42, 0)).toBeNull();
   });
 
-  it('detects a 30% decrease against seven complete preceding days', () => {
+  it('detects a 30% decrease with at least five preceding days and uses actual baseline count', () => {
     const page = 'page-1';
     const rows = Array.from({ length: 8 }, (_, index) => ({
       facebookPageId: page,
@@ -36,7 +36,8 @@ describe('INSIGHTS-01 helpers', () => {
     }));
     const anomaly = detectPageAnomaly(rows as never, page, new Date('2026-11-08'));
     expect(anomaly).toMatchObject({ drop: true, metric: 'post_engagements', drop_pct: 30 });
-    expect(detectPageAnomaly(rows.slice(1) as never, page, new Date('2026-11-08')).drop).toBe(false);
+    expect(detectPageAnomaly(rows.slice(2) as never, page, new Date('2026-11-08')).drop).toBe(true);
+    expect(detectPageAnomaly(rows.slice(3) as never, page, new Date('2026-11-08')).drop).toBe(false);
   });
 
   it('flags falling daily followers even without engagement metrics', () => {

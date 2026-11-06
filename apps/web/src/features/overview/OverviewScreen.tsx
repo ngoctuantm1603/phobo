@@ -55,14 +55,9 @@ export default function OverviewScreen() {
       ...(can('insights.view')
         ? [
             api<{ pages?: InsightAttentionPage[]; data?: { pages?: InsightAttentionPage[] } }>(
-              `/insights/pages?metric[]=post_engagements&from=${new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)}&to=${new Date().toISOString().slice(0, 10)}&granularity=day`,
+              `/insights/pages?metric[]=post_engagements&from=${new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)}&to=${new Date().toISOString().slice(0, 10)}&granularity=day&only=needs_attention`,
             ).then((response) => {
-              if (alive)
-                setAttentionPages(
-                  (response.pages ?? response.data?.pages ?? []).filter(
-                    (item) => item.needs_attention || item.anomaly?.drop || item.anomaly?.followers_decrease,
-                  ),
-                );
+              if (alive) setAttentionPages(response.pages ?? response.data?.pages ?? []);
             }),
           ]
         : []),

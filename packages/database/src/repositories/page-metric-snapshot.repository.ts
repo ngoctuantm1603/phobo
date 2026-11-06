@@ -1,4 +1,5 @@
 import type { InsightMetric, InsightPeriod, PageMetricSnapshot } from '@prisma/client';
+import type { TenantContext } from '@phobo/shared';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 
 export interface UpsertPageMetricSnapshotInput {
@@ -85,9 +86,60 @@ export class PageMetricSnapshotRepository extends TenantRepository {
     }
     return assertTenantRows([...latest.values()], this.ctx, 'PageMetricSnapshot');
   }
+
+  static async latestLifetimeAt(
+    ctx: TenantContext,
+    pageIds: string[],
+    cutoff: Date,
+  ): Promise<Array<{ facebookPageId: string; value: bigint }>> {
+    if (!pageIds.length) return [];
+    const repo = new PageMetricSnapshotRepository(ctx);
+    const rows = await repo.db.pageMetricSnapshot.findMany({
+      where: {
+        facebookPageId: { in: [...new Set(pageIds)] },
+        metric: 'followers_count',
+        period: 'lifetime',
+        metricDate: { lte: dateOnly(cutoff, 'cutoff') },
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        facebookPageId: true,
+        value: true,
+        metricDate: true,
+        fetchedAt: true,
+      },
+      orderBy: [{ facebookPageId: 'asc' }, { metricDate: 'desc' }, { fetchedAt: 'desc' }, { id: 'desc' }],
+    });
+    const latest = new Map<string, { facebookPageId: string; value: bigint }>();
+    for (const row of assertTenantRows(rows, ctx, 'PageMetricSnapshot')) {
+      if (!latest.has(row.facebookPageId)) {
+        latest.set(row.facebookPageId, { facebookPageId: row.facebookPageId, value: row.value });
+      }
+    }
+    return [...latest.values()];
+  }
 }
 
 export class PageMetricSnapshotSystemRepository extends SystemRepository {
+  async findOne(input: {
+    facebookPageId: string;
+    metric: InsightMetric;
+    period: InsightPeriod;
+    metricDate: Date;
+  }): Promise<PageMetricSnapshot | null> {
+    return this.db.pageMetricSnapshot.findUnique({
+      where: {
+        facebookPageId_metric_period_metricDate: {
+          facebookPageId: input.facebookPageId,
+          metric: input.metric,
+          period: input.period,
+          metricDate: dateOnly(input.metricDate, 'metricDate'),
+        },
+      },
+    });
+  }
+
   async upsertMany(rows: SystemUpsertPageMetricSnapshotInput[]): Promise<PageMetricSnapshot[]> {
     const result: PageMetricSnapshot[] = [];
     for (const input of dedupeSystemRows(rows)) {
