@@ -272,6 +272,82 @@ describe('CONTENT-01 API workflow', () => {
     ).toBeGreaterThanOrEqual(5);
   });
 
+  it('cho phép video/reel và story image hoặc video với đúng một media ready', async () => {
+    const editor = await login(editorEmail, 'content-a-' + stamp);
+    const [video, image, processingVideo] = await Promise.all([
+      sys.mediaAsset.create({
+        data: {
+          organizationId: orgA,
+          uploadedBy: editorId,
+          kind: 'video',
+          storageKey: orgA + '/content-video-' + stamp + '.mp4',
+          originalName: 'video.mp4',
+          mime: 'video/mp4',
+          sizeBytes: 1024n,
+          sha256: 'content-video-' + stamp,
+          durationMs: 60_000,
+          status: 'ready',
+        },
+      }),
+      sys.mediaAsset.create({
+        data: {
+          organizationId: orgA,
+          uploadedBy: editorId,
+          kind: 'image',
+          storageKey: orgA + '/content-story-' + stamp + '.png',
+          originalName: 'story.png',
+          mime: 'image/png',
+          sizeBytes: 512n,
+          sha256: 'content-story-' + stamp,
+          status: 'ready',
+        },
+      }),
+      sys.mediaAsset.create({
+        data: {
+          organizationId: orgA,
+          uploadedBy: editorId,
+          kind: 'video',
+          storageKey: orgA + '/content-processing-' + stamp + '.mp4',
+          originalName: 'processing.mp4',
+          mime: 'video/mp4',
+          sizeBytes: 1024n,
+          sha256: 'content-processing-' + stamp,
+          status: 'processing',
+        },
+      }),
+    ]);
+
+    const create = (type: 'video' | 'reel' | 'story', mediaIds: string[]) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/content',
+        headers: authHeaders(editor),
+        payload: {
+          title: type + '-' + mediaIds.join('-'),
+          content_type: type,
+          body: type + ' body',
+          media_ids: mediaIds,
+        },
+      });
+
+    expect((await create('video', [video.id])).statusCode).toBe(201);
+    expect((await create('reel', [video.id])).statusCode).toBe(201);
+    expect((await create('story', [image.id])).statusCode).toBe(201);
+    expect((await create('story', [video.id])).statusCode).toBe(201);
+
+    const wrongKind = await create('reel', [image.id]);
+    expect(wrongKind.statusCode).toBe(422);
+    expect(wrongKind.json<{ error: { code: string } }>().error.code).toBe('VALIDATION');
+
+    const wrongCount = await create('story', [image.id, video.id]);
+    expect(wrongCount.statusCode).toBe(422);
+    expect(wrongCount.json<{ error: { code: string } }>().error.code).toBe('VALIDATION');
+
+    const notReady = await create('video', [processingVideo.id]);
+    expect(notReady.statusCode).toBe(422);
+    expect(notReady.json<{ error: { code: string } }>().error.code).toBe('VALIDATION');
+  });
+
   it('manager tạo version của mình không được tự approve dù có grant', async () => {
     const manager = await login(managerEmail, 'content-a-' + stamp);
     const created = await app.inject({

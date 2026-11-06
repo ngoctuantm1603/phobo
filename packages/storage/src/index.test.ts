@@ -28,4 +28,22 @@ describe('LocalDiskStorage', () => {
     expect(() => assertValidKey('/abs')).toThrow();
     expect(() => assertValidKey('a//b')).toThrow();
   });
+
+  it('opens media with a stream and bounded half-open range reads', async () => {
+    const s = new LocalDiskStorage(root);
+    const bytes = Buffer.from('0123456789');
+    await s.put('org1/media/video.mp4', bytes, 'video/mp4');
+
+    const media = await s.openMedia('org1/media/video.mp4');
+    expect(media).toMatchObject({ size: 10, contentType: 'video/mp4', filename: 'video.mp4' });
+    expect((await media.slice(2, 7)).toString()).toBe('23456');
+    expect(await collect(media.stream())).toEqual(bytes);
+    await expect(s.readRange('org1/media/video.mp4', 0, 11)).rejects.toThrow(RangeError);
+  });
 });
+
+async function collect(stream: NodeJS.ReadableStream): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  return Buffer.concat(chunks);
+}

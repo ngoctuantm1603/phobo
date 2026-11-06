@@ -1,3 +1,5 @@
+import type { Readable } from 'node:stream';
+
 export interface MetaAdapterConfig {
   /** Graph API version — cấu hình, không rải trong code nghiệp vụ (OQ-009). */
   graphVersion: string;
@@ -109,6 +111,8 @@ export type MetaOperation =
   | 'getPageInsights'
   | 'publish'
   | 'uploadPhoto'
+  | 'uploadVideo'
+  | 'getPostPermalink'
   | 'listPublishedPosts'
   | 'createComment';
 
@@ -145,11 +149,21 @@ export interface LoadedMetaMedia {
   filename?: string;
 }
 
+export interface OpenMetaMedia {
+  size: number;
+  contentType: string;
+  filename: string;
+  stream(): Readable;
+  /** Reads [start, end), never the complete source for a large video. */
+  slice(start: number, end: number): Promise<Buffer>;
+}
+
 export interface MetaAdapterOptions {
   fetch?: typeof globalThis.fetch;
   logger?: MetaAdapterLogger;
   limiter?: MetaRateLimiter;
   loadMedia?: (storageKey: string) => Promise<LoadedMetaMedia>;
+  openMedia?: (storageKey: string) => Promise<OpenMetaMedia>;
   readTimeoutMs?: number;
   uploadTimeoutMs?: number;
 }
@@ -192,6 +206,11 @@ export interface MetaAdapter {
     signal?: AbortSignal,
     hooks?: PublishHooks,
   ): Promise<{ providerPostId: string; permalink?: string }>;
+  getPostPermalink(
+    pageToken: string,
+    postId: string,
+    signal?: AbortSignal,
+  ): Promise<{ permalink: string | null; videoStatus: 'processing' | 'ready' | 'error' | null }>;
   listPublishedPosts(
     pageToken: string,
     pageId: string,

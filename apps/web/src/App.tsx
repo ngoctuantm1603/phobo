@@ -665,6 +665,19 @@ function ContentListScreen() {
 
   async function createContent(e: FormEvent) {
     e.preventDefault();
+    if (['video', 'reel', 'story'].includes(newType)) {
+      const matchingMedia = media.filter((item) => mediaIds.includes(item.id));
+      if (
+        matchingMedia.length !== 1 ||
+        ((newType === 'video' || newType === 'reel') && matchingMedia[0]?.kind !== 'video') ||
+        (newType !== 'story' && linkUrl.trim())
+      ) {
+        setError(
+          'Video/Reel yêu cầu đúng một video ready và không có URL liên kết; Story yêu cầu đúng một ảnh hoặc video ready.',
+        );
+        return;
+      }
+    }
     const csrf = requireCsrf(setError);
     if (!csrf) return;
     setBusy(true);
@@ -746,7 +759,11 @@ function ContentListScreen() {
               <select
                 className="rounded border p-2"
                 value={newType}
-                onChange={(e) => setNewType(e.target.value as ContentTypeName)}
+                onChange={(e) => {
+                  setNewType(e.target.value as ContentTypeName);
+                  setMediaIds([]);
+                  if (['video', 'reel', 'story'].includes(e.target.value)) setLinkUrl('');
+                }}
               >
                 {['text', 'photo', 'multi_photo', 'link', 'video', 'reel', 'story'].map((type) => (
                   <option key={type}>{type}</option>
@@ -759,19 +776,38 @@ function ContentListScreen() {
               value={body}
               onChange={(e) => setBody(e.target.value)}
             />
-            <input
-              className="w-full rounded border p-2"
-              placeholder="https://..."
-              value={linkUrl}
-              onChange={(e) => setLinkUrl(e.target.value)}
-            />
+            {!['video', 'reel', 'story'].includes(newType) && (
+              <input
+                className="w-full rounded border p-2"
+                placeholder="https://..."
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+              />
+            )}
             <textarea
               className="min-h-20 w-full rounded border p-2"
               placeholder="Seed comments, mỗi dòng một comment"
               value={seedComments}
               onChange={(e) => setSeedComments(e.target.value)}
             />
-            <MediaPicker rows={media} selected={mediaIds} onChange={setMediaIds} />
+            {['video', 'reel', 'story'].includes(newType) && (
+              <p className="text-sm text-slate-600">
+                {newType === 'story'
+                  ? 'Story: chọn đúng một video hoặc ảnh. File phải được xử lý xong (ready).'
+                  : 'Video/Reel: chọn đúng một video ready. Reel tối đa 90 giây theo giới hạn kiểm tra trong ứng dụng; định dạng dọc 9:16 được khuyến nghị.'}
+              </p>
+            )}
+            <MediaPicker
+              rows={
+                newType === 'video' || newType === 'reel'
+                  ? media.filter((item) => item.kind === 'video')
+                  : media
+              }
+              selected={mediaIds}
+              onChange={(ids) =>
+                setMediaIds(['video', 'reel', 'story'].includes(newType) ? ids.slice(-1) : ids)
+              }
+            />
             <button className="rounded border px-4 py-2" disabled={busy || !title.trim()} type="submit">
               {busy ? 'Đang lưu...' : 'Tạo nội dung'}
             </button>
@@ -1216,6 +1252,16 @@ function MediaPicker({
             <span className="truncate">
               {row.kind} · {row.original_name}
             </span>
+            {row.kind === 'video' && selected.includes(row.id) && (
+              <video
+                aria-label={`Xem trước ${row.original_name}`}
+                className="max-h-40 w-36 rounded bg-slate-900"
+                src={`/api/v1/media/${encodeURIComponent(row.id)}/file`}
+                controls
+                preload="metadata"
+                playsInline
+              />
+            )}
           </label>
         ))}
         {rows.length === 0 && <span className="text-sm text-slate-500">Chưa có media ready.</span>}
@@ -2419,6 +2465,7 @@ interface PublicationRow {
   scheduledAt: string;
   publishedAt: string | null;
   providerPermalink: string | null;
+  provider_processing?: boolean;
   generation: number;
   needsReviewReason: string | null;
   attempts?: PublicationAttemptRow[];
@@ -2740,6 +2787,11 @@ function PublicationsScreen() {
             </p>
             {selected.needsReviewReason && (
               <p className="mt-2 text-sm text-amber-700">Cần kiểm tra: {selected.needsReviewReason}</p>
+            )}
+            {selected.provider_processing && (
+              <p role="status" className="mt-2 text-sm text-slate-700">
+                Đã gửi video tới Meta. Meta đang xử lý video; liên kết bài đăng sẽ xuất hiện khi có sẵn.
+              </p>
             )}
             {selected.providerPermalink && (
               <a

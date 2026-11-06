@@ -71,4 +71,48 @@ describe('FakeMetaAdapter', () => {
       scopes: ['pages_show_list', 'read_insights'],
     });
   });
+
+  it('fake video and image story expose chunk hooks, upload records and processing state', async () => {
+    const fake = new FakeMetaAdapter({ uploadChunkBytes: 4 });
+    fake.addPage({ id: 'page', name: 'Page' });
+    const hooks: Array<{ index: number; total: number }> = [];
+    const video = await fake.publish(
+      'token',
+      'page',
+      {
+        type: 'video',
+        message: 'test',
+        media: { storageKey: 'video.mp4', sha256: 'fake-size:10' },
+      },
+      undefined,
+      {
+        beforeMediaUpload: async ({ index, total }) => {
+          hooks.push({ index, total });
+        },
+      },
+    );
+    expect(hooks).toEqual([
+      { index: 0, total: 3 },
+      { index: 1, total: 3 },
+      { index: 2, total: 3 },
+    ]);
+    expect(fake.uploads[0]).toMatchObject({ type: 'video', chunks: 3 });
+    expect(await fake.getPostPermalink('token', video.providerPostId)).toEqual({
+      permalink: null,
+      videoStatus: 'processing',
+    });
+    fake.setPostStatus(video.providerPostId, {
+      permalink: 'https://facebook.com/video/1',
+      videoStatus: 'ready',
+    });
+    expect((await fake.getPostPermalink('token', video.providerPostId)).permalink).toBe(
+      'https://facebook.com/video/1',
+    );
+    await fake.publish('token', 'page', {
+      type: 'story',
+      message: '',
+      media: { storageKey: 'photo.jpg', sha256: 'sha' },
+    });
+    expect(fake.uploads[1]).toMatchObject({ type: 'story', phase: 'photo_stories', chunks: 1 });
+  });
 });

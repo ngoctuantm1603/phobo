@@ -284,15 +284,6 @@ export class CampaignsService {
     for (const item of planned) {
       try {
         const resolved = await this.resolveForPage(ctx, db, item.contentItemId, item.pageId);
-        if (['video', 'reel', 'story'].includes(resolved.contentType)) {
-          excluded.push({
-            code: 'UNSUPPORTED_IN_V1',
-            pageId: item.pageId,
-            contentId: item.contentItemId,
-            message: 'Video/reel/story chưa được hỗ trợ ở V1',
-          });
-          continue;
-        }
         const at = new Date(item.scheduledAtUtc);
         const conflicts = await publications.findConflicts(
           item.pageId,

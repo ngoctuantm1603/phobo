@@ -216,6 +216,51 @@ describe('CAMPAIGN-01 API integration', () => {
     expect(reusedForOther.json<{ error: { code: string } }>().error.code).toBe('IDEMPOTENCY_CONFLICT');
   });
 
+  it('campaign preview/generate giữ frozen payload video', async () => {
+    const owner = await login(ownerEmail, orgSlugA);
+    const media = await sys.mediaAsset.create({
+      data: {
+        organizationId: orgA,
+        uploadedBy: ownerId,
+        kind: 'video',
+        storageKey: orgA + '/campaign-video-' + stamp + '.mp4',
+        originalName: 'campaign-video.mp4',
+        mime: 'video/mp4',
+        sizeBytes: 4096n,
+        sha256: 'campaign-video-' + stamp,
+        durationMs: 60_000,
+        probe: { format: 'mp4', codec: 'h264' },
+        status: 'ready',
+      },
+    });
+    const videoContent = await createApprovedVideoContent(media.id);
+    const campaignId = await createCampaignRow('Video campaign', ownerId, [page1], [videoContent]);
+
+    const previewResponse = await preview(owner, campaignId);
+    expect(previewResponse.statusCode).toBe(201);
+    const previewBody = previewResponse.json<PreviewResponse>();
+    expect(previewBody.counts).toMatchObject({ pages: 1, contents: 1, planned: 1, excluded: 0 });
+    expect(previewBody.plan).toHaveLength(1);
+
+    const generated = await generate(owner, campaignId, randomUUID(), previewBody.plan_hash);
+    expect(generated.statusCode).toBe(201);
+    expect(generated.json<GenerationResponse>().data.publication_count).toBe(1);
+
+    const publication = await sys.publication.findFirstOrThrow({
+      where: { organizationId: orgA, campaignId },
+    });
+    expect(publication.renderedPayload).toMatchObject({
+      content_type: 'video',
+      media: [
+        {
+          media_id: media.id,
+          storage_key: media.storageKey,
+          sha256: media.sha256,
+        },
+      ],
+    });
+  });
+
   it('reuses an Idempotency-Key only after its 24h lease expires', async () => {
     const owner = await login(ownerEmail, orgSlugA);
     const campaignId = await createCampaignRow('Expired idempotency campaign', ownerId, [], []);
@@ -601,6 +646,51 @@ async function createApprovedContent(title: string, body: string) {
     },
   });
   return { itemId: item.id, versionId: version.id, approvalId: approval.id };
+}
+
+async function createApprovedVideoContent(mediaAssetId: string): Promise<string> {
+  const item = await sys.contentItem.create({
+    data: {
+      organizationId: orgA,
+      title: 'Campaign video ' + mediaAssetId,
+      contentType: 'video',
+      status: 'draft',
+      createdBy: ownerId,
+    },
+  });
+  const version = await sys.contentVersion.create({
+    data: {
+      organizationId: orgA,
+      contentItemId: item.id,
+      versionNo: 1,
+      body: 'Campaign video body',
+      linkUrl: null,
+      seedComments: [],
+      createdBy: ownerId,
+    },
+  });
+  await sys.contentVersionMedia.create({
+    data: {
+      organizationId: orgA,
+      contentVersionId: version.id,
+      mediaAssetId,
+      sortOrder: 0,
+    },
+  });
+  await sys.contentItem.update({
+    where: { id: item.id },
+    data: { currentVersionId: version.id, status: 'approved' },
+  });
+  await sys.approval.create({
+    data: {
+      organizationId: orgA,
+      contentItemId: item.id,
+      contentVersionId: version.id,
+      decision: 'approved',
+      decidedBy: ownerId,
+    },
+  });
+  return item.id;
 }
 
 async function createCampaignThroughApi(auth: Auth, name: string): Promise<string> {
