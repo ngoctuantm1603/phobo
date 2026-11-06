@@ -38,6 +38,10 @@ RUN pnpm db:generate \
        mkdir -p "$prisma_pkg/node_modules/.prisma"; \
        cp -a "$generated_client" "$prisma_pkg/node_modules/.prisma/"; \
      done \
+  && find /out/api/node_modules/.pnpm /out/worker/node_modules/.pnpm -type f \( \
+       -path '*/node_modules/@prisma/engines/libquery_engine-*' -o \
+       -path '*/node_modules/@prisma/engines/query_engine-*' \
+     \) -delete \
   && find /out/api /out/worker -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
   && find /workspace/apps/web/dist -type f -name '*.map' -delete
 
@@ -63,10 +67,6 @@ RUN prisma_cli="$(find /app/node_modules/.pnpm -type f -path '*/node_modules/pri
   && ln -s "$prisma_cli" /usr/local/bin/prisma \
   && prisma --version >/dev/null \
   && node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --schema /app/prisma/schema.prisma','db:seed':'node node_modules/@phobo/database/dist/seed.js'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
-  && find /app/node_modules/.pnpm -type f \( \
-       -path '*/node_modules/@prisma/engines/libquery_engine-*' -o \
-       -path '*/node_modules/@prisma/engines/query_engine-*' \
-     \) -delete \
   && chown phobo:phobo package.json
 
 USER phobo
