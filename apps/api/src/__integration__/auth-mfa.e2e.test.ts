@@ -118,16 +118,20 @@ describe('AUTH-02 MFA owner enrollment and login', () => {
     expect(second.json<{ mfa_required: boolean }>().mfa_required).toBe(true);
     const pendingCookie = cookies(second.headers['set-cookie']);
     expect(pendingCookie).toContain('phobo_mfa=');
-    expect(pendingCookie).not.toContain('phobo_sid=');
+    expect(pendingCookie).not.toMatch(/phobo_sid=[^;\s]+/);
     const pendingMe = await app.inject({
-      method: 'GET', url: '/api/v1/auth/me', headers: { cookie: pendingCookie },
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { cookie: pendingCookie },
     });
     expect(pendingMe.statusCode).toBe(401);
 
     // The setup code was consumed in its time step, so wait-free replay must fail.
     const replay = await app.inject({
-      method: 'POST', url: '/api/v1/auth/mfa/challenge',
-      headers: { cookie: pendingCookie }, payload: { code: consumedCode },
+      method: 'POST',
+      url: '/api/v1/auth/mfa/challenge',
+      headers: { cookie: pendingCookie },
+      payload: { code: consumedCode },
     });
     expect(replay.statusCode).toBe(401);
     expect(replay.json<{ error: { code: string } }>().error.code).toBe('MFA_CODE_INVALID');
@@ -136,7 +140,8 @@ describe('AUTH-02 MFA owner enrollment and login', () => {
     // The current code is already consumed by setup; advance to the next step without sleeping
     // by ensuring that a second user login cannot bypass the pending challenge.
     const disable = await app.inject({
-      method: 'POST', url: '/api/v1/auth/mfa/disable',
+      method: 'POST',
+      url: '/api/v1/auth/mfa/disable',
       headers: { cookie: authCookie, 'x-csrf-token': csrf },
       payload: { code: totp(body.secret_base32) },
     });

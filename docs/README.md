@@ -94,4 +94,3 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integ
 - Tai khoan owner seed `owner@tdh.local` khong duoc bat MFA san. Sau lan dang nhap dau tien, cac API duoc bao ve tra `403 MFA_REQUIRED` cho den khi user hoan thanh `/auth/mfa/setup` va xac nhan ma TOTP.
 - Owner/Admin bat buoc MFA. Dang nhap sau khi bat MFA phai hoan thanh buoc ma tai `/auth/mfa` truoc khi co session day du.
 - Nguong chan thu OTP va dang nhap: `AUTH_RATE_LIMIT_MAX_FAILURES` (mac dinh 5), `AUTH_RATE_LIMIT_WINDOW_MIN` (mac dinh 15). Khong dat cau hinh tat MFA cho production.
-
