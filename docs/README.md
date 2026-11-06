@@ -22,6 +22,10 @@ pnpm dev:web        # http://localhost:5173
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build
 ```
 
+## Deploy production
+
+Runbook production, Caddy, backup/restore và rollback: [`docs/DEPLOY.md`](./DEPLOY.md). OPS-02 chỉ chuẩn bị gói deploy trong repo; chưa áp dụng lên VPS TDH cho tới khi TGĐ chốt.
+
 ## Ranh giới (lint enforce)
 
 - Chỉ `packages/database` import `@prisma/client`; không `$queryRaw/$executeRaw` ngoài `packages/database/src/tooling`.

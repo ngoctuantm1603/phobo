@@ -54,3 +54,135 @@ jobs:
       - run: pnpm build
       - name: Dependency audit (report only in V1)
         run: pnpm audit --audit-level=high || true
+
+  deploy-kit:
+    needs: ci
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: phobo
+          POSTGRES_PASSWORD: phobo
+          POSTGRES_DB: phobo
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U phobo"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://phobo:phobo@localhost:5432/phobo?schema=public
+      PHOBO_MASTER_KEYS: ci:Y2ljaWNpY2ljaWNpY2ljaWNpY2ljaWNpY2ljaWNpY2k=
+      SESSION_SECRET: ci-session-secret-not-for-production-0000000000
+      SEED_OWNER_PASSWORD: ci-owner-password-not-for-production
+      NODE_ENV: test
+      PG_DUMP_MODE: direct
+      MEDIA_MODE: direct
+      BACKUP_ROOT: ${{ runner.temp }}/phobo-backups
+      MEDIA_PATH: ${{ runner.temp }}/phobo-media
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: docker/setup-buildx-action@v3
+
+      # TODO(OPS-03): push signed images to GHCR/Docker Hub only after TGĐ chooses a registry.
+      - name: Build API production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: api
+          push: false
+          load: true
+          tags: phobo-api:ci
+          build-args: PHOBO_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=ops02-api
+          cache-to: type=gha,mode=max,scope=ops02-api
+      - name: Check API image size (< 400 MB)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bytes="$(docker image inspect phobo-api:ci --format '{{.Size}}')"
+          echo "phobo-api:ci bytes=$bytes"
+          test "$bytes" -lt $((400 * 1024 * 1024))
+      - name: Build worker production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: worker
+          push: false
+          load: true
+          tags: phobo-worker:ci
+          build-args: PHOBO_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=ops02-worker
+          cache-to: type=gha,mode=max,scope=ops02-worker
+      - name: Build web production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: web
+          push: false
+          load: true
+          tags: phobo-web:ci
+          build-args: PHOBO_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=ops02-web
+          cache-to: type=gha,mode=max,scope=ops02-web
+
+      - name: Validate production compose
+        shell: bash
+        run: |
+          set -euo pipefail
+          PHOBO_ENV_FILE=../.env.prod.example \
+            docker compose -f infra/docker-compose.prod.yml --env-file .env.prod.example config -q
+
+      - name: Install deploy-kit test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client rsync shellcheck
+      - name: Shellcheck backup and deploy scripts
+        shell: bash
+        run: shellcheck infra/backup/*.sh infra/phobo.sh
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - name: Migrate and seed backup fixture database
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+      - name: Backup and real restore test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$MEDIA_PATH"
+          printf 'OPS-02 restore-test media fixture\n' >"$MEDIA_PATH/ci-media.txt"
+          bash infra/backup/backup.sh
+          bash infra/backup/restore-test.sh
+      - name: Restore test rejects tampered manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          tampered="$BACKUP_ROOT/manifest-tampered.json"
+          cp "$BACKUP_ROOT/manifest.json" "$tampered"
+          python3 - "$tampered" <<'PY'
+          import json
+          import sys
+
+          path = sys.argv[1]
+          with open(path, "r", encoding="utf-8") as handle:
+              manifest = json.load(handle)
+          manifest["db"]["tables"]["organizations"] += 1
+          with open(path, "w", encoding="utf-8") as handle:
+              json.dump(manifest, handle, indent=2, sort_keys=True)
+              handle.write("\n")
+          PY
+          if bash infra/backup/restore-test.sh --manifest "$tampered"; then
+            echo "restore-test unexpectedly accepted a tampered manifest" >&2
+            exit 1
+          fi
