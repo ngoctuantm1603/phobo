@@ -7,17 +7,22 @@ import { HeartbeatMonitorService } from '../admin/heartbeat-monitor.service.js';
 
 const sys = createSystemClient(systemContext('notif-02-monitor-e2e'));
 const stamp = Date.now();
-let organizationId = '';
+let organizationA = '';
+let organizationB = '';
 
 beforeAll(async () => {
-  const organization = await sys.organization.create({
-    data: { name: 'Notif monitor', slug: 'notif-monitor-' + stamp },
+  const a = await sys.organization.create({
+    data: { name: 'Notif monitor A', slug: 'notif-monitor-a-' + stamp },
   });
-  organizationId = organization.id;
+  const b = await sys.organization.create({
+    data: { name: 'Notif monitor B', slug: 'notif-monitor-b-' + stamp },
+  });
+  organizationA = a.id;
+  organizationB = b.id;
 });
 
 afterAll(async () => {
-  await deleteTestOrgs([organizationId]);
+  await deleteTestOrgs([organizationA, organizationB]);
   await disconnectPrisma();
 });
 
@@ -28,11 +33,11 @@ describe('NOTIF-02 operational monitor', () => {
     const now = new Date(current);
     now.setUTCMinutes(10, 0, 0);
     const kind = 'notif-e2e-' + stamp;
-    await seedFailures(kind, threshold + 2, new Date(now.getTime() - 5 * 60_000));
+    await seedFailures(organizationA, kind, threshold + 2, new Date(now.getTime() - 5 * 60_000));
 
     const organizations = vi
       .spyOn(OrganizationRepository.prototype, 'listActiveIds')
-      .mockResolvedValue([{ id: organizationId }]);
+      .mockResolvedValue([{ id: organizationA }, { id: organizationB }]);
     const service = new HeartbeatMonitorService();
     Object.defineProperty(service, 'getRedis', { value: () => null });
     try {
@@ -40,21 +45,25 @@ describe('NOTIF-02 operational monitor', () => {
       await service.checkOperationalAlerts(new Date(now.getTime() + 5 * 60_000));
       await service.checkOperationalAlerts(new Date(now.getTime() + 10 * 60_000));
 
-      let alerts = await failureRateAlerts(kind);
-      expect(alerts).toHaveLength(1);
-      expect(alerts[0]?.payload).toMatchObject({
+      let alertsA = await failureRateAlerts(organizationA, kind);
+      let alertsB = await failureRateAlerts(organizationB, kind);
+      expect(alertsA).toHaveLength(1);
+      expect(alertsB).toHaveLength(0);
+      expect(alertsA[0]?.payload).toMatchObject({
         kind,
         failed: threshold + 2,
         window: hourWindow(now),
       });
 
       const nextHour = new Date(now.getTime() + 60 * 60_000);
-      await seedFailures(kind, threshold + 1, new Date(nextHour.getTime() - 5 * 60_000));
+      await seedFailures(organizationA, kind, threshold + 1, new Date(nextHour.getTime() - 5 * 60_000));
       await service.checkOperationalAlerts(nextHour);
 
-      alerts = await failureRateAlerts(kind);
-      expect(alerts).toHaveLength(2);
-      expect(alerts.map((row) => (row.payload as { window?: string }).window).sort()).toEqual(
+      alertsA = await failureRateAlerts(organizationA, kind);
+      alertsB = await failureRateAlerts(organizationB, kind);
+      expect(alertsA).toHaveLength(2);
+      expect(alertsB).toHaveLength(0);
+      expect(alertsA.map((row) => (row.payload as { window?: string }).window).sort()).toEqual(
         [hourWindow(now), hourWindow(nextHour)].sort(),
       );
     } finally {
@@ -64,7 +73,7 @@ describe('NOTIF-02 operational monitor', () => {
   });
 });
 
-async function seedFailures(kind: string, count: number, occurredAt: Date) {
+async function seedFailures(organizationId: string, kind: string, count: number, occurredAt: Date) {
   await sys.domainEvent.createMany({
     data: Array.from({ length: count }, (_, index) => ({
       organizationId,
@@ -77,7 +86,7 @@ async function seedFailures(kind: string, count: number, occurredAt: Date) {
   });
 }
 
-async function failureRateAlerts(kind: string) {
+async function failureRateAlerts(organizationId: string, kind: string) {
   const rows = await sys.domainEvent.findMany({
     where: { organizationId, type: 'jobs.failure_rate' },
     orderBy: { occurredAt: 'asc' },

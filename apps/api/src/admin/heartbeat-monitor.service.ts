@@ -215,23 +215,26 @@ export class HeartbeatMonitorService implements OnModuleInit, OnModuleDestroy {
       const config = getConfig();
       const sys = systemContext('ops-alert-monitor');
       const outbox = new JobOutboxSystemRepository(sys);
-      const [failures, backlog] = await Promise.all([
-        outbox.failureCountsSince(new Date(now.getTime() - 60 * 60_000)),
-        outbox.staleBacklog(config.ALERT_OUTBOX_BACKLOG_MIN * 60_000, now),
-      ]);
+      const organizations = await new OrganizationRepository(sys).listActiveIds();
+      const since = new Date(now.getTime() - 60 * 60_000);
+      const backlog = await outbox.staleBacklog(config.ALERT_OUTBOX_BACKLOG_MIN * 60_000, now);
       const window = hourWindow(now);
 
-      for (const failure of failures) {
-        if (failure.failed < config.ALERT_JOB_FAILURES_PER_HOUR) continue;
-        const dedupKey = `phobo:alert:jobs-failure-rate:${failure.kind}:${window}`;
-        if (await this.hasDedup(dedupKey, now)) continue;
-        await this.emitSystemAlert(
-          'jobs.failure_rate',
-          'job_outbox',
-          `failure-rate:${failure.kind}:${window}`,
-          { kind: failure.kind, failed: failure.failed, window },
-        );
-        await this.markDedup(dedupKey, 2 * 60 * 60, now);
+      for (const organization of organizations) {
+        const failures = await outbox.failureCountsSince(since, organization.id);
+        for (const failure of failures) {
+          if (failure.failed < config.ALERT_JOB_FAILURES_PER_HOUR) continue;
+          const dedupKey = `phobo:alert:jobs-failure-rate:${organization.id}:${failure.kind}:${window}`;
+          if (await this.hasDedup(dedupKey, now)) continue;
+          await this.emitSystemAlert(
+            'jobs.failure_rate',
+            'job_outbox',
+            `failure-rate:${organization.id}:${failure.kind}:${window}`,
+            { kind: failure.kind, failed: failure.failed, window },
+            organization.id,
+          );
+          await this.markDedup(dedupKey, 2 * 60 * 60, now);
+        }
       }
 
       const backlogActive = backlog.pending >= config.ALERT_OUTBOX_BACKLOG_COUNT;
@@ -465,9 +468,12 @@ export class HeartbeatMonitorService implements OnModuleInit, OnModuleDestroy {
     aggregateType: string,
     aggregateId: string,
     payload: Record<string, string | number | boolean | null>,
+    organizationId?: string,
   ): Promise<void> {
     const sys = systemContext('ops-alert-monitor');
-    const organizations = await new OrganizationRepository(sys).listActiveIds();
+    const organizations = organizationId
+      ? [{ id: organizationId }]
+      : await new OrganizationRepository(sys).listActiveIds();
     await withSystemTx(sys, async (tx) => {
       const events = new DomainEventSystemRepository(sys, tx);
       for (const organization of organizations) {

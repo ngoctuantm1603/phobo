@@ -1,4 +1,4 @@
-import { JobOutboxSystemRepository } from '@phobo/database';
+import { JobOutboxSystemRepository, OrganizationRepository } from '@phobo/database';
 import { statfs } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -230,9 +230,14 @@ describe('HeartbeatMonitorService', () => {
 
   it('jobs.failure_rate và outbox.backlog dedup theo giờ, rồi phát cleared đúng một lần', async () => {
     const now = new Date('2026-11-06T05:20:00.000Z');
+    const organizations = vi
+      .spyOn(OrganizationRepository.prototype, 'listActiveIds')
+      .mockResolvedValue([{ id: 'org-a' }, { id: 'org-b' }]);
     const failureCounts = vi
       .spyOn(JobOutboxSystemRepository.prototype, 'failureCountsSince')
-      .mockResolvedValue([{ kind: 'publish', failed: 12 }]);
+      .mockImplementation(async (_since, organizationId) =>
+        organizationId === 'org-a' ? [{ kind: 'publish', failed: 12 }] : [],
+      );
     const staleBacklog = vi.spyOn(JobOutboxSystemRepository.prototype, 'staleBacklog').mockResolvedValue({
       pending: 60,
       oldestAt: new Date(now.getTime() - 15 * 60_000),
@@ -248,6 +253,9 @@ describe('HeartbeatMonitorService', () => {
       await service.checkOperationalAlerts(new Date(now.getTime() + 5 * 60_000));
       expect(emit.mock.calls.map((call) => call[0])).toEqual(['jobs.failure_rate', 'outbox.backlog']);
       expect(emit.mock.calls[0]?.[3]).toMatchObject({ kind: 'publish', failed: 12, window: '2026-11-06-05' });
+      expect(emit.mock.calls[0]?.[4]).toBe('org-a');
+      expect(failureCounts).toHaveBeenCalledWith(expect.any(Date), 'org-a');
+      expect(failureCounts).toHaveBeenCalledWith(expect.any(Date), 'org-b');
       expect(emit.mock.calls[1]?.[3]).toMatchObject({ pending: 60, oldest_minutes: 15, top_kind: 'publish' });
 
       failureCounts.mockResolvedValue([]);
@@ -260,6 +268,7 @@ describe('HeartbeatMonitorService', () => {
         'outbox.backlog_cleared',
       ]);
     } finally {
+      organizations.mockRestore();
       failureCounts.mockRestore();
       staleBacklog.mockRestore();
     }
