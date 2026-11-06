@@ -52,7 +52,10 @@ export interface FakeUpload {
 export class FakeMetaAdapter implements MetaAdapter {
   readonly uploads: FakeUpload[] = [];
   private readonly uploadChunkBytes: number;
-  private readonly postStatuses = new Map<string, { permalink: string | null; videoStatus: 'processing' | 'ready' | 'error' | null }>();
+  private readonly postStatuses = new Map<
+    string,
+    { permalink: string | null; videoStatus: 'processing' | 'ready' | 'error' | null }
+  >();
   private readonly pages = new Map<string, FakeMetaPageState>();
   private readonly failures = new Map<MetaOperation, MetaApiError[]>();
   private readonly counts = new Map<MetaOperation, number>();
@@ -195,11 +198,21 @@ export class FakeMetaAdapter implements MetaAdapter {
     if (payload.type === 'video' || payload.type === 'reel' || payload.type === 'story') {
       const bytes = Number.parseInt(payload.media.sha256.match(/^fake-size:(\d+)$/)?.[1] ?? '', 10);
       const isStoryImage = payload.type === 'story' && /\.(png|jpe?g|webp)$/i.test(payload.media.storageKey);
-      const chunks = isStoryImage ? 1 : Math.max(1, Math.ceil((Number.isFinite(bytes) ? bytes : this.uploadChunkBytes) / this.uploadChunkBytes));
+      const chunks = isStoryImage
+        ? 1
+        : Math.max(
+            1,
+            Math.ceil((Number.isFinite(bytes) ? bytes : this.uploadChunkBytes) / this.uploadChunkBytes),
+          );
       for (let index = 0; index < chunks; index++) {
         await hooks?.beforeMediaUpload?.({ storageKey: payload.media.storageKey, index, total: chunks });
       }
-      this.uploads.push({ type: payload.type, storageKey: payload.media.storageKey, chunks, phase: isStoryImage ? 'photo_stories' : 'complete' });
+      this.uploads.push({
+        type: payload.type,
+        storageKey: payload.media.storageKey,
+        chunks,
+        phase: isStoryImage ? 'photo_stories' : 'complete',
+      });
     }
     if (payload.type === 'photo') {
       for (const [index, media] of payload.media.entries()) {
@@ -216,9 +229,16 @@ export class FakeMetaAdapter implements MetaAdapter {
       id,
       message: payload.message || null,
       createdTime: this.now().toISOString(),
-      permalinkUrl: payload.type === 'video' || payload.type === 'reel' || payload.type === 'story' ? null : `https://www.facebook.com/${id}`,
-      attachments: payload.type === 'photo' ? [{ type: 'photo', mediaType: 'photo' }] :
-        payload.type === 'video' || payload.type === 'reel' || payload.type === 'story' ? [{ type: payload.type, mediaType: payload.type }] : [],
+      permalinkUrl:
+        payload.type === 'video' || payload.type === 'reel' || payload.type === 'story'
+          ? null
+          : `https://www.facebook.com/${id}`,
+      attachments:
+        payload.type === 'photo'
+          ? [{ type: 'photo', mediaType: 'photo' }]
+          : payload.type === 'video' || payload.type === 'reel' || payload.type === 'story'
+            ? [{ type: payload.type, mediaType: payload.type }]
+            : [],
     });
     if (payload.type === 'video' || payload.type === 'reel' || payload.type === 'story') {
       this.postStatuses.set(id, { permalink: null, videoStatus: 'processing' });
@@ -227,7 +247,10 @@ export class FakeMetaAdapter implements MetaAdapter {
     return { providerPostId: id, permalink: `https://www.facebook.com/${id}` };
   }
 
-  setPostStatus(postId: string, value: { permalink: string | null; videoStatus: 'processing' | 'ready' | 'error' | null }): void {
+  setPostStatus(
+    postId: string,
+    value: { permalink: string | null; videoStatus: 'processing' | 'ready' | 'error' | null },
+  ): void {
     this.postStatuses.set(postId, value);
   }
 

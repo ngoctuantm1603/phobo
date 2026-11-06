@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   DEFAULT_META_CONFIG,
   MetaApiError,
@@ -37,7 +38,7 @@ interface RequestOptions {
   token?: string;
   pageId?: string;
   query?: Record<string, string | number | undefined>;
-  body?: FormData | URLSearchParams | Uint8Array;
+  body?: FormData | URLSearchParams | Uint8Array | Readable;
   headers?: Record<string, string>;
   timeoutMs?: number;
   write?: boolean;
@@ -294,9 +295,14 @@ export class GraphMetaAdapter implements MetaAdapter {
     const status = typeof response.status === 'string' ? response.status : response.status?.video_status;
     return {
       permalink: response.permalink_url ?? null,
-      videoStatus: status === 'error' || status === 'failed' ? 'error' :
-        status === 'ready' || status === 'published' || status === 'complete' ? 'ready' :
-        status ? 'processing' : null,
+      videoStatus:
+        status === 'error' || status === 'failed'
+          ? 'error'
+          : status === 'ready' || status === 'published' || status === 'complete'
+            ? 'ready'
+            : status
+              ? 'processing'
+              : null,
     };
   }
 
@@ -320,44 +326,81 @@ export class GraphMetaAdapter implements MetaAdapter {
       form.set('published', 'false');
       await hooks?.beforeMediaUpload?.({ storageKey: key, index: 0, total: 1 });
       const staged = await this.requestJson<{ id?: string }>('uploadPhoto', `${pageId}/photos`, {
-        method: 'POST', token: pageToken, pageId, body: form, write: true, staging: true,
-        timeoutMs: this.uploadTimeoutMs, signal,
+        method: 'POST',
+        token: pageToken,
+        pageId,
+        body: form,
+        write: true,
+        staging: true,
+        timeoutMs: this.uploadTimeoutMs,
+        signal,
       });
       const story = new FormData();
       story.set('photo_id', requiredId(staged.id, 'uploadPhoto'));
-      const posted = await this.requestJson<{ id?: string; post_id?: string }>('publish', `${pageId}/photo_stories`, {
-        method: 'POST', token: pageToken, pageId, body: story, write: true,
-        timeoutMs: this.uploadTimeoutMs, signal,
-      });
+      const posted = await this.requestJson<{ id?: string; post_id?: string }>(
+        'publish',
+        `${pageId}/photo_stories`,
+        {
+          method: 'POST',
+          token: pageToken,
+          pageId,
+          body: story,
+          write: true,
+          timeoutMs: this.uploadTimeoutMs,
+          signal,
+        },
+      );
       return { providerPostId: requiredId(posted.post_id ?? posted.id, 'publish') };
     }
     if (!media.contentType.startsWith('video/')) throw new MetaApiError('FATAL', 'Media phải là video');
-    if (payload.type === 'video') return this.publishFeedVideo(pageToken, pageId, payload.message, key, media, signal, hooks);
+    if (payload.type === 'video')
+      return this.publishFeedVideo(pageToken, pageId, payload.message, key, media, signal, hooks);
     return this.publishRupload(pageToken, pageId, payload, key, media, signal, hooks);
   }
 
   private async publishFeedVideo(
-    token: string, pageId: string, message: string, key: string,
+    token: string,
+    pageId: string,
+    message: string,
+    key: string,
     media: { size: number; slice(start: number, end: number): Promise<Buffer> },
-    signal?: AbortSignal, hooks?: PublishHooks,
+    signal?: AbortSignal,
+    hooks?: PublishHooks,
   ): Promise<{ providerPostId: string }> {
     const start = new FormData();
     start.set('upload_phase', 'start');
     start.set('file_size', String(media.size));
-    const session = await this.requestJson<{ upload_session_id?: string; video_id?: string; start_offset?: string; end_offset?: string }>(
-      'uploadVideo', `${pageId}/videos`, {
-        method: 'POST', token, pageId, body: start, write: true, staging: true,
-        timeoutMs: this.uploadTimeoutMs, signal,
-      });
+    const session = await this.requestJson<{
+      upload_session_id?: string;
+      video_id?: string;
+      start_offset?: string;
+      end_offset?: string;
+    }>('uploadVideo', `${pageId}/videos`, {
+      method: 'POST',
+      token,
+      pageId,
+      body: start,
+      write: true,
+      staging: true,
+      timeoutMs: this.uploadTimeoutMs,
+      signal,
+    });
     const sessionId = requiredId(session.upload_session_id, 'uploadVideo');
     const videoId = requiredId(session.video_id, 'uploadVideo');
     let offset = parseOffset(session.start_offset, 0);
     let end = parseOffset(session.end_offset, Math.min(media.size, UPLOAD_CHUNK_BYTES));
     let index = 0;
+    const estimatedTotal = Math.ceil(media.size / Math.max(1, end - offset));
     while (offset < media.size) {
-      if (end <= offset || end > media.size) throw new MetaApiError('FATAL', 'Meta upload offset không hợp lệ');
-      if (++index > Math.ceil(media.size / 1) + 1) throw new MetaApiError('FATAL', 'Meta upload không tiến triển');
-      await hooks?.beforeMediaUpload?.({ storageKey: key, index: index - 1, total: Math.ceil(media.size / UPLOAD_CHUNK_BYTES) });
+      if (end <= offset || end > media.size)
+        throw new MetaApiError('FATAL', 'Meta upload offset không hợp lệ');
+      if (++index > Math.ceil(media.size / 1) + 1)
+        throw new MetaApiError('FATAL', 'Meta upload không tiến triển');
+      await hooks?.beforeMediaUpload?.({
+        storageKey: key,
+        index: index - 1,
+        total: Math.max(index, estimatedTotal),
+      });
       const bytes = await media.slice(offset, end);
       if (bytes.byteLength !== end - offset) throw new MetaApiError('NOT_SENT', 'Media chunk không đủ byte');
       const form = new FormData();
@@ -365,10 +408,20 @@ export class GraphMetaAdapter implements MetaAdapter {
       form.set('upload_session_id', sessionId);
       form.set('start_offset', String(offset));
       form.set('video_file_chunk', new Blob([new Uint8Array(bytes)]), 'chunk.bin');
-      const part = await this.requestJson<{ start_offset?: string; end_offset?: string }>('uploadVideo', `${pageId}/videos`, {
-        method: 'POST', token, pageId, body: form, write: true, staging: true,
-        timeoutMs: this.uploadTimeoutMs, signal,
-      });
+      const part = await this.requestJson<{ start_offset?: string; end_offset?: string }>(
+        'uploadVideo',
+        `${pageId}/videos`,
+        {
+          method: 'POST',
+          token,
+          pageId,
+          body: form,
+          write: true,
+          staging: true,
+          timeoutMs: this.uploadTimeoutMs,
+          signal,
+        },
+      );
       const next = parseOffset(part.start_offset, end);
       if (next <= offset) throw new MetaApiError('NOT_SENT', 'Meta upload không tiến triển');
       offset = next;
@@ -378,42 +431,74 @@ export class GraphMetaAdapter implements MetaAdapter {
     finish.set('upload_phase', 'finish');
     finish.set('upload_session_id', sessionId);
     finish.set('description', message);
-    const posted = await this.requestJson<{ post_id?: string; video_id?: string; id?: string }>('publish', `${pageId}/videos`, {
-      method: 'POST', token, pageId, body: finish, write: true,
-      timeoutMs: this.uploadTimeoutMs, signal,
-    });
+    const posted = await this.requestJson<{ post_id?: string; video_id?: string; id?: string }>(
+      'publish',
+      `${pageId}/videos`,
+      {
+        method: 'POST',
+        token,
+        pageId,
+        body: finish,
+        write: true,
+        timeoutMs: this.uploadTimeoutMs,
+        signal,
+      },
+    );
     return { providerPostId: posted.post_id ?? posted.video_id ?? posted.id ?? videoId };
   }
 
   private async publishRupload(
-    token: string, pageId: string,
-    payload: Extract<FrozenPayload, { type: 'video' | 'reel' | 'story' }>, key: string,
-    media: { size: number; slice(start: number, end: number): Promise<Buffer> },
-    signal?: AbortSignal, hooks?: PublishHooks,
+    token: string,
+    pageId: string,
+    payload: Extract<FrozenPayload, { type: 'video' | 'reel' | 'story' }>,
+    key: string,
+    media: { size: number; stream(): Readable },
+    signal?: AbortSignal,
+    hooks?: PublishHooks,
   ): Promise<{ providerPostId: string }> {
     const endpoint = payload.type === 'reel' ? 'video_reels' : 'video_stories';
     const startForm = new FormData();
     startForm.set('upload_phase', 'start');
-    const started = await this.requestJson<{ video_id?: string; upload_url?: string }>('uploadVideo', `${pageId}/${endpoint}`, {
-      method: 'POST', token, pageId, body: startForm, write: true, staging: true,
-      timeoutMs: this.uploadTimeoutMs, signal,
-    });
+    const started = await this.requestJson<{ video_id?: string; upload_url?: string }>(
+      'uploadVideo',
+      `${pageId}/${endpoint}`,
+      {
+        method: 'POST',
+        token,
+        pageId,
+        body: startForm,
+        write: true,
+        staging: true,
+        timeoutMs: this.uploadTimeoutMs,
+        signal,
+      },
+    );
     const videoId = requiredId(started.video_id, 'uploadVideo');
-    const uploadUrl = started.upload_url ?? `https://rupload.facebook.com/video-upload/${this.config.graphVersion}/${videoId}`;
+    const uploadUrl =
+      started.upload_url ??
+      `https://rupload.facebook.com/video-upload/${this.config.graphVersion}/${videoId}`;
     if (!/^https:\/\/rupload\.facebook\.com\//.test(uploadUrl))
       throw new MetaApiError('FATAL', 'Meta rupload URL không hợp lệ');
-    const total = Math.ceil(media.size / UPLOAD_CHUNK_BYTES);
-    for (let offset = 0, index = 0; offset < media.size; index++) {
-      const end = Math.min(media.size, offset + UPLOAD_CHUNK_BYTES);
-      await hooks?.beforeMediaUpload?.({ storageKey: key, index, total });
-      const bytes = await media.slice(offset, end);
-      if (bytes.byteLength !== end - offset) throw new MetaApiError('NOT_SENT', 'Media chunk không đủ byte');
+    const binary = Readable.from(videoChunkStream(media, key, hooks));
+    try {
       await this.requestJson<Record<string, unknown>>('uploadVideo', uploadUrl, {
-        method: 'POST', token, pageId, body: new Uint8Array(bytes), write: true, staging: true,
-        headers: { authorization: `OAuth ${token}`, offset: String(offset), file_size: String(media.size), 'content-type': 'application/octet-stream' },
-        timeoutMs: this.uploadTimeoutMs, signal,
+        method: 'POST',
+        token,
+        pageId,
+        body: binary,
+        write: true,
+        staging: true,
+        headers: {
+          authorization: `OAuth ${token}`,
+          offset: '0',
+          file_size: String(media.size),
+          'content-type': 'application/octet-stream',
+        },
+        timeoutMs: this.uploadTimeoutMs,
+        signal,
       });
-      offset = end;
+    } finally {
+      binary.destroy();
     }
     const finish = new FormData();
     finish.set('upload_phase', 'finish');
@@ -422,10 +507,19 @@ export class GraphMetaAdapter implements MetaAdapter {
       finish.set('video_state', 'PUBLISHED');
       finish.set('description', payload.message);
     }
-    const posted = await this.requestJson<{ post_id?: string; video_id?: string; id?: string }>('publish', `${pageId}/${endpoint}`, {
-      method: 'POST', token, pageId, body: finish, write: true,
-      timeoutMs: this.uploadTimeoutMs, signal,
-    });
+    const posted = await this.requestJson<{ post_id?: string; video_id?: string; id?: string }>(
+      'publish',
+      `${pageId}/${endpoint}`,
+      {
+        method: 'POST',
+        token,
+        pageId,
+        body: finish,
+        write: true,
+        timeoutMs: this.uploadTimeoutMs,
+        signal,
+      },
+    );
     return { providerPostId: posted.post_id ?? posted.video_id ?? posted.id ?? videoId };
   }
 
@@ -560,7 +654,9 @@ export class GraphMetaAdapter implements MetaAdapter {
       throw error;
     }
 
-    const url = new URL(path.startsWith('https://') ? path : `${GRAPH_HOST}/${this.config.graphVersion}/${path}`);
+    const url = new URL(
+      path.startsWith('https://') ? path : `${GRAPH_HOST}/${this.config.graphVersion}/${path}`,
+    );
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));
     }
@@ -573,9 +669,10 @@ export class GraphMetaAdapter implements MetaAdapter {
       const response = await this.fetchImpl(url, {
         method: options.method ?? 'GET',
         headers,
-        body: options.body,
+        body: options.body as RequestInit['body'],
         signal: timeout.signal,
-      });
+        ...(options.body instanceof Readable ? { duplex: 'half' as const } : {}),
+      } as RequestInit & { duplex?: 'half' });
       const usage = this.limiter.observe(this.config.appId, options.pageId, response.headers);
       this.logCall(op, options.pageId, response.status, startedAt, usage);
       logged = true;
@@ -601,7 +698,10 @@ export class GraphMetaAdapter implements MetaAdapter {
     } catch (error) {
       if (error instanceof MetaApiError) throw error;
       if (!logged) this.logCall(op, options.pageId, 'network_error', startedAt);
-      const kind = classifyGraphError({ sent: Boolean(options.write && !options.staging), networkError: true });
+      const kind = classifyGraphError({
+        sent: Boolean(options.write && !options.staging),
+        networkError: true,
+      });
       throw new MetaApiError(kind, 'Meta Graph request không hoàn tất');
     } finally {
       timeout.cleanup();
@@ -629,8 +729,52 @@ export class GraphMetaAdapter implements MetaAdapter {
 function parseOffset(value: string | undefined, fallback: number): number {
   if (value === undefined) return fallback;
   const number = Number(value);
-  if (!Number.isSafeInteger(number) || number < 0) throw new MetaApiError('FATAL', 'Meta upload offset không hợp lệ');
+  if (!Number.isSafeInteger(number) || number < 0)
+    throw new MetaApiError('FATAL', 'Meta upload offset không hợp lệ');
   return number;
+}
+
+/** Meta rupload accepts one binary POST. Emit bounded buffers and heartbeat as fetch consumes it. */
+async function* videoChunkStream(
+  media: { size: number; stream(): Readable },
+  storageKey: string,
+  hooks?: PublishHooks,
+): AsyncGenerator<Buffer> {
+  const total = Math.ceil(media.size / UPLOAD_CHUNK_BYTES);
+  const source = media.stream();
+  let used = 0;
+  let emitted = 0;
+  let bytesRead = 0;
+  let chunk = Buffer.allocUnsafe(Math.min(media.size, UPLOAD_CHUNK_BYTES));
+  try {
+    for await (const value of source) {
+      const input = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array);
+      let position = 0;
+      bytesRead += input.byteLength;
+      if (bytesRead > media.size) throw new MetaApiError('NOT_SENT', 'Media stream vượt file_size');
+      while (position < input.byteLength) {
+        const copied = Math.min(chunk.length - used, input.byteLength - position);
+        input.copy(chunk, used, position, position + copied);
+        used += copied;
+        position += copied;
+        if (used === chunk.length) {
+          await hooks?.beforeMediaUpload?.({ storageKey, index: emitted++, total });
+          yield chunk;
+          used = 0;
+          chunk = Buffer.allocUnsafe(
+            Math.min(UPLOAD_CHUNK_BYTES, media.size - bytesRead + input.byteLength - position),
+          );
+        }
+      }
+    }
+    if (bytesRead !== media.size) throw new MetaApiError('NOT_SENT', 'Media stream thiếu byte');
+    if (used > 0) {
+      await hooks?.beforeMediaUpload?.({ storageKey, index: emitted++, total });
+      yield chunk.subarray(0, used);
+    }
+  } finally {
+    source.destroy();
+  }
 }
 
 export function createMetaAdapter(
