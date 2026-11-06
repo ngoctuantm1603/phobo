@@ -83,7 +83,14 @@ case "$action" in
 esac
 EOF
 
-chmod +x "$fake_bin/pg_dump" "$fake_bin/psql" "$fake_bin/docker"
+cat >"$fake_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'CALL\n' >>"${PHOBO_TEST_CURL_LOG:?}"
+printf '%s\n' "$@" >>"$PHOBO_TEST_CURL_LOG"
+EOF
+
+chmod +x "$fake_bin/pg_dump" "$fake_bin/psql" "$fake_bin/docker" "$fake_bin/curl"
 export PATH="$fake_bin:$PATH"
 export PG_DUMP_MODE=direct
 export MEDIA_MODE=direct
@@ -91,6 +98,25 @@ export DATABASE_URL='postgresql://test:secret@localhost:5432/phobo'
 export MEDIA_PATH="$media"
 export BACKUP_ROOT="$backups"
 export BACKUP_KEEP_DAYS=14
+
+telegram_log="$tmp/telegram-curl.log"
+export PHOBO_TEST_CURL_LOG="$telegram_log"
+TELEGRAM_BOT_TOKEN='test-token' TELEGRAM_CHAT_ID='chat-ci' \
+  "$SCRIPT_DIR/notify-telegram.sh" 'OPS-02 notify self-test'
+cat >"$tmp/telegram-curl.expected" <<'EOF'
+CALL
+--fail
+--silent
+--show-error
+--max-time
+15
+--data-urlencode
+chat_id=chat-ci
+--data-urlencode
+text=OPS-02 notify self-test
+https://api.telegram.org/bottest-token/sendMessage
+EOF
+diff -u "$tmp/telegram-curl.expected" "$telegram_log"
 
 "$SCRIPT_DIR/backup.sh"
 sleep 1.1

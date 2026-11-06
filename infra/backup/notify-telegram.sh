@@ -14,4 +14,7 @@ command -v curl >/dev/null 2>&1 || {
   exit 1
 }
 
-curl --fail --silent --show-error --max-time 15 +  --data-urlencode "chat_id=$chat_id" +  --data-urlencode "text=$message" +  "https://api.telegram.org/bot$token/sendMessage" >/dev/null
+curl --fail --silent --show-error --max-time 15 \
+  --data-urlencode "chat_id=$chat_id" \
+  --data-urlencode "text=$message" \
+  "https://api.telegram.org/bot$token/sendMessage" >/dev/null

@@ -71,16 +71,20 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
     env:
       DATABASE_URL: postgresql://phobo:phobo@localhost:5432/phobo?schema=public
+      REDIS_URL: redis://localhost:6379
       PHOBO_MASTER_KEYS: ci:Y2ljaWNpY2ljaWNpY2ljaWNpY2ljaWNpY2ljaWNpY2k=
       SESSION_SECRET: ci-session-secret-not-for-production-0000000000
       SEED_OWNER_PASSWORD: ci-owner-password-not-for-production
       NODE_ENV: test
       PG_DUMP_MODE: direct
       MEDIA_MODE: direct
-      BACKUP_ROOT: ${{ runner.temp }}/phobo-backups
-      MEDIA_PATH: ${{ runner.temp }}/phobo-media
+      BACKUP_ROOT: ${{ github.workspace }}/.phobo-ci/backups
+      MEDIA_PATH: ${{ github.workspace }}/.phobo-ci/media
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -134,6 +138,60 @@ jobs:
           build-args: PHOBO_VERSION=${{ github.sha }}
           cache-from: type=gha,scope=ops02-web
           cache-to: type=gha,mode=max,scope=ops02-web
+
+      - name: Smoke-test production images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .phobo-ci
+          cat >.phobo-ci/container.env <<'EOF'
+          DATABASE_URL=postgresql://phobo:phobo@localhost:5432/phobo?schema=public
+          REDIS_URL=redis://localhost:6379
+          PHOBO_MASTER_KEYS=ci:Y2ljaWNpY2ljaWNpY2ljaWNpY2ljaWNpY2ljaWNpY2k=
+          SESSION_SECRET=ci-session-secret-not-for-production-0000000000
+          SEED_OWNER_PASSWORD=ci-owner-password-not-for-production
+          NODE_ENV=test
+          MEDIA_PATH=/tmp/phobo-media
+          EOF
+
+          docker run --rm --network host --env-file .phobo-ci/container.env phobo-api:ci pnpm db:migrate
+          docker run --rm --network host --env-file .phobo-ci/container.env phobo-api:ci pnpm db:seed
+          docker run --rm phobo-worker:ci ffprobe -version
+
+          api_id="$(docker run -d --network host --env-file .phobo-ci/container.env phobo-api:ci)"
+          worker_id="$(docker run -d --network host --env-file .phobo-ci/container.env phobo-worker:ci)"
+          cleanup_containers() {
+            docker rm -f "$api_id" "$worker_id" >/dev/null 2>&1 || true
+          }
+          trap cleanup_containers EXIT
+
+          health_ok=0
+          for _ in $(seq 1 30); do
+            status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+              http://127.0.0.1:3000/api/v1/admin/health || true)"
+            if [[ "$status" == "200" || "$status" == "401" ]]; then
+              health_ok=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$health_ok" != "1" ]]; then
+            docker logs "$api_id" >&2 || true
+            echo 'API image did not return health status 200/401 within 30 seconds' >&2
+            exit 1
+          fi
+
+          sleep 10
+          if [[ "$(docker inspect --format '{{.State.Running}}' "$worker_id")" != "true" ]]; then
+            docker logs "$worker_id" >&2 || true
+            echo 'Worker image exited during 10-second smoke test' >&2
+            exit 1
+          fi
+          if docker logs "$worker_id" 2>&1 | grep -q 'Error'; then
+            docker logs "$worker_id" >&2 || true
+            echo 'Worker image logged Error during smoke test' >&2
+            exit 1
+          fi
 
       - name: Validate production compose
         shell: bash
