@@ -123,8 +123,8 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     read_only: true
-    env_file:
-      - ${PHOBO_ENV_FILE:-../.env.prod}
+    environment:
+      PHOBO_DOMAIN: ${PHOBO_DOMAIN:?PHOBO_DOMAIN must be set in .env.prod}
     ports:
       - '80:80'
       - '443:443'
