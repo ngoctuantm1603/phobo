@@ -6,6 +6,7 @@ import {
 } from '@phobo/database';
 import { systemContext } from '@phobo/shared';
 import type { Logger } from 'pino';
+import { scheduleWeeklyReports, WEEKLY_REPORT_POLL_MS } from './weekly-report.js';
 
 export const DAILY_REPORT_POLL_MS = 5 * 60_000;
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
@@ -107,16 +108,28 @@ export async function scheduleDailyReports(
 }
 
 export function startDailyReportScheduler(logger: Logger): () => void {
-  const run = () =>
+  const runDaily = () =>
     void scheduleDailyReports(logger).catch((error: unknown) =>
       logger.error(
         { errorClass: error instanceof Error ? error.name : typeof error },
         'daily notification report scheduler failed',
       ),
     );
-  run();
-  const timer = setInterval(run, DAILY_REPORT_POLL_MS);
-  return () => clearInterval(timer);
+  const runWeekly = () =>
+    void scheduleWeeklyReports(logger).catch((error: unknown) =>
+      logger.error(
+        { errorClass: error instanceof Error ? error.name : typeof error },
+        'weekly notification report scheduler failed',
+      ),
+    );
+  runDaily();
+  runWeekly();
+  const dailyTimer = setInterval(runDaily, DAILY_REPORT_POLL_MS);
+  const weeklyTimer = setInterval(runWeekly, WEEKLY_REPORT_POLL_MS);
+  return () => {
+    clearInterval(dailyTimer);
+    clearInterval(weeklyTimer);
+  };
 }
 
 function localClock(now: Date, timezone: string): { date: string; hour: number } {

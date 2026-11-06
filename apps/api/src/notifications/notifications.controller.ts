@@ -50,6 +50,12 @@ export class NotificationsController {
   }
 
   @Can('notification.manage')
+  @Post('channels/telegram/test-weekly')
+  testWeeklyReport(@CurrentTenant() ctx: TenantContext, @Req() req: FastifyRequest) {
+    return this.service.testWeeklyTelegram(ctx, req);
+  }
+
+  @Can('notification.manage')
   @Post('channels/telegram/detect-chat')
   detectChat(@Body() raw: unknown, @CurrentTenant() ctx: TenantContext, @Req() req: FastifyRequest) {
     const parsed = detectChatInput.safeParse(raw ?? {});
