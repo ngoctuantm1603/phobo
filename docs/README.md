@@ -42,6 +42,16 @@ Dùng `pnpm e2e:ui` để mở giao diện Playwright. Playwright dùng một wo
 
 ## Ứng dụng web nội bộ — WEB-01
 
+## Báo cáo Insights (WEB-04)
+
+Mở `/insights`, chọn Page/brand/nhóm, khoảng ngày (tối đa 90 ngày khi bật so sánh), metric và bấm **Áp dụng bộ lọc**. Bật **So sánh kỳ trước** để xem giá trị kỳ hiện tại, giá trị của kỳ liền trước có cùng số ngày, biểu đồ kỳ trước nét đứt và **Δ %**. Công thức `Δ % = (kỳ này - kỳ trước) / |kỳ trước| × 100`; khi kỳ trước bằng 0 hoặc không có dữ liệu, hiện `—` thay vì suy diễn phần trăm. Màu xanh/mũi tên lên biểu thị tăng, màu đỏ/mũi tên xuống biểu thị giảm.
+
+Tab **Theo brand** và **Theo nhóm** tổng hợp số Page, tổng metric, followers, phần trăm thay đổi, top Page tăng/giảm trong phạm vi Page tài khoản có quyền xem. Bấm **Xuất CSV bảng tổng hợp** để tải đúng bảng đã lọc, sắp xếp; ô bắt đầu bằng dấu `=`, `+`, `-`, `@` được bảo vệ khỏi thực thi công thức CSV.
+
+Badge **Giảm mạnh** xuất hiện khi metric trong ngày giảm ít nhất 30% so với trung bình bảy ngày trước (ngưỡng API `INSIGHTS_DROP_PCT`, mặc định 30) hoặc followers giảm. Trang **Tổng quan** hiển thị mục **Cần chú ý** nếu có Page bất thường. Mục lịch sử sync cho biết lỗi Meta bằng tiếng Việt và cho phép **Đồng bộ lại** một Page lỗi.
+
+Nếu bật Telegram, có thể chọn sự kiện `digest.weekly` để nhận báo cáo tổng hợp mỗi **thứ Hai** vào giờ báo cáo của tổ chức (`daily_report_hour`, theo múi giờ tổ chức). Báo cáo bao gồm followers và biến động tuần, các Page tăng/giảm, bài đăng thành công/thất bại và Page cần kết nối lại. Màn **Thông báo** có nút **Gửi thử báo cáo tuần** cho quản trị viên; việc gửi thử sử dụng cấu hình Telegram của tổ chức.
+
 - Chạy `pnpm dev:web`, mở `http://localhost:5173`. Router ở `apps/web/src/app/router.tsx`, layout và sidebar ở `app/layout/AppShell.tsx`; route chính tải theo `React.lazy`.
 - Màn hình đặt tại `apps/web/src/features/<feature>/*Screen.tsx`; khi thêm màn hình, khai báo lazy route và kiểm tra quyền của `@phobo/permissions` qua `useAuth().can(action)`. Các màn hình chuyển từ `App.tsx` được tách theo nhóm feature; không thêm endpoint mới.
 - API gọi qua `apps/web/src/lib/api.ts`: `api<T>('/endpoint')` trả dữ liệu có kiểu hoặc ném `ApiError` (`code/status/message/details`). Các màn hình cũ dùng `apiFetch` tương thích Response để giữ nguyên luồng hiện có; cả hai cùng gắn cookie session và CSRF cho request ghi, xử lý đăng nhập/MFA/429 chung.
