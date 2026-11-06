@@ -6,6 +6,7 @@ import {
 } from '@phobo/database';
 import {
   TelegramError,
+  escapeTelegramHtml,
   notificationRetryDelayMs,
   renderNotificationText,
   sendTelegramMessage,
@@ -214,9 +215,12 @@ async function deliverChannel(input: {
     return { retryAt: null, terminalError: 'notification_config_invalid' };
   }
 
-  let text = digestKey.digest
-    ? 'ℹ️ <b>Nhiều sự kiện ' + escapeType(event.type) + ' trong giờ này</b>'
-    : renderNotificationText(event.type, event.aggregateId);
+  let text =
+    event.type === 'digest.daily'
+      ? renderDailyDigest(event.payload)
+      : digestKey.digest
+        ? 'ℹ️ <b>Nhiều sự kiện ' + escapeType(event.type) + ' trong giờ này</b>'
+        : renderNotificationText(event.type, event.aggregateId, isRecord(event.payload) ? event.payload : {});
   if (throttleResult.groupedCount > 0) {
     text += '\n\nℹ️ và ' + throttleResult.groupedCount + ' sự kiện khác';
   }
@@ -263,6 +267,26 @@ function parseConfig(raw: string): TelegramConfig {
 
 function escapeType(type: string): string {
   return type.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+export function renderDailyDigest(payload: unknown): string {
+  const value = isRecord(payload) ? payload : {};
+  const lines = renderNotificationText('digest.daily', 'daily-report', value).split('\n');
+  lines.push(webLinkLine());
+  return lines.slice(0, 15).join('\n');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function webLinkLine(): string {
+  const base = process.env.PHOBO_WEB_URL?.trim();
+  if (base && /^https?:\/\//i.test(base)) {
+    const href = escapeTelegramHtml(base.replace(/\/$/, '') + '/notifications');
+    return '🌐 <a href="' + href + '">Mở trang thông báo</a>';
+  }
+  return '🌐 Web: <code>/notifications</code>';
 }
 
 function isDigestType(type: string): boolean {

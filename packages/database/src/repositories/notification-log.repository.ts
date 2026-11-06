@@ -9,15 +9,48 @@ import {
   type Page,
 } from './base.js';
 
+export interface NotificationLogQuery extends CursorQuery {
+  eventType?: string;
+  status?: 'sent' | 'error' | 'pending';
+}
+
+export type NotificationLogWithEventType = NotificationLog & { eventType: string };
+
 export class NotificationLogRepository extends TenantRepository {
-  async list(query: CursorQuery = {}): Promise<Page<NotificationLog>> {
+  async list(query: NotificationLogQuery = {}): Promise<Page<NotificationLogWithEventType>> {
     const limit = clampLimit(query.limit);
     const rows = await this.db.notificationLog.findMany({
-      where: query.cursor ? { id: { lt: query.cursor } } : {},
+      where: {
+        ...(query.cursor ? { id: { lt: query.cursor } } : {}),
+        ...(query.eventType ? { event: { type: query.eventType } } : {}),
+        ...(query.status === 'sent' ? { sentAt: { not: null } } : {}),
+        ...(query.status === 'error' ? { error: { not: null }, sentAt: null } : {}),
+        ...(query.status === 'pending' ? { error: null, sentAt: null } : {}),
+      },
       orderBy: { id: 'desc' },
       take: limit + 1,
+      include: { event: { select: { type: true } } },
     });
-    return toPage(assertTenantRows(rows, this.ctx, 'NotificationLog'), limit);
+    const safeRows = assertTenantRows(rows, this.ctx, 'NotificationLog');
+    return toPage(
+      safeRows.map(({ event, ...row }) => ({ ...row, eventType: event.type })),
+      limit,
+    );
+  }
+
+  findErrorForRetry(id: string): Promise<NotificationLog | null> {
+    return this.db.notificationLog.findFirst({ where: { id, error: { not: null }, sentAt: null } });
+  }
+
+  /** Re-queues only a previously failed notify delivery; concurrent retries have one winner. */
+  async retryFailedDelivery(id: string, now = new Date()): Promise<NotificationLog | null> {
+    const log = await this.findErrorForRetry(id);
+    if (!log) return null;
+    const changed = await this.db.domainEventDelivery.updateMany({
+      where: { eventId: log.eventId, consumer: 'notify', status: 'failed' },
+      data: { status: 'pending', attempts: 0, lastError: null, nextAttemptAt: now, processedAt: null },
+    });
+    return changed.count === 1 ? log : null;
   }
 }
 

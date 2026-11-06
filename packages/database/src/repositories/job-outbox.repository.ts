@@ -1,6 +1,7 @@
 import type { JobOutbox, OutboxKind, Prisma } from '@prisma/client';
 import { SystemRepository, TenantRepository } from './base.js';
 import { claimOutboxBatch } from '../tooling/claim.js';
+import { queryJobFailureCounts } from '../tooling/notification-alert-queries.js';
 
 export interface EnqueueInput {
   kind: OutboxKind;
@@ -17,6 +18,17 @@ export interface AdminOutboxRow {
   attempts: number;
   availableAt: Date;
   lastError: string | null;
+}
+
+export interface OutboxBacklogSummary {
+  pending: number;
+  oldestAt: Date | null;
+  topKind: OutboxKind | null;
+}
+
+export interface JobFailureCount {
+  kind: string;
+  failed: number;
 }
 
 /** Tenant: ghi outbox cùng transaction với thay đổi nghiệp vụ (ARCHITECTURE-v0.2 §5). */
@@ -56,6 +68,28 @@ export class JobOutboxRepository extends TenantRepository {
 
 /** System (dispatcher): claim batch an toàn giữa nhiều dispatcher (FOR UPDATE SKIP LOCKED trong tooling). */
 export class JobOutboxSystemRepository extends SystemRepository {
+  /** Counts recorded worker failures, not outstanding outbox rows (acked jobs are removed). */
+  async failureCountsSince(since: Date, organizationId?: string): Promise<JobFailureCount[]> {
+    const rows = await queryJobFailureCounts(this.db, since, organizationId);
+    return rows.map((row) => ({ kind: row.kind, failed: Number(row.failed) }));
+  }
+
+  async staleBacklog(minAgeMs: number, now: Date = new Date()): Promise<OutboxBacklogSummary> {
+    if (!Number.isFinite(minAgeMs) || minAgeMs < 0) throw new RangeError('minAgeMs must be nonnegative');
+    const cutoff = new Date(now.getTime() - minAgeMs);
+    const where = { dispatchedAt: null, availableAt: { lt: cutoff } };
+    const [pending, oldest, grouped] = await Promise.all([
+      this.db.jobOutbox.count({ where }),
+      this.db.jobOutbox.findFirst({ where, orderBy: { availableAt: 'asc' }, select: { availableAt: true } }),
+      this.db.jobOutbox.groupBy({
+        by: ['kind'],
+        where,
+        _count: { _all: true },
+        orderBy: [{ _count: { kind: 'desc' } }, { kind: 'asc' }],
+      }),
+    ]);
+    return { pending, oldestAt: oldest?.availableAt ?? null, topKind: grouped[0]?.kind ?? null };
+  }
   countPending(now: Date = new Date()): Promise<number> {
     return this.db.jobOutbox.count({ where: { dispatchedAt: null, availableAt: { lte: now } } });
   }

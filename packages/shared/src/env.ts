@@ -58,6 +58,14 @@ export const apiEnvSchema = baseEnvSchema
         'pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,pages_manage_engagement,pages_read_user_content',
       ),
     META_OAUTH_STATE_TTL_SEC: z.coerce.number().int().min(60).max(3600).default(600),
+    ALERT_JOB_FAILURES_PER_HOUR: z.coerce.number().int().min(1).max(100_000).default(10),
+    ALERT_OUTBOX_BACKLOG_COUNT: z.coerce.number().int().min(1).max(1_000_000).default(50),
+    ALERT_OUTBOX_BACKLOG_MIN: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(24 * 60)
+      .default(10),
     COOKIE_SECURE: z
       .enum(['true', 'false'])
       .optional()

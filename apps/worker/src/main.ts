@@ -7,7 +7,7 @@ import { createStorage } from '@phobo/storage';
 import { loggerOptions, parseEnv, workerEnvSchema } from '@phobo/shared';
 import { OutboxDispatcher } from './dispatcher/dispatcher.js';
 import { beat, HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
-import { checkMediaDisk, processMediaJob } from './processors/media-process.js';
+import { processMediaJob } from './processors/media-process.js';
 import { processPublish } from './processors/publish.js';
 import { processInsightsSync } from './processors/insights-sync.js';
 import { processReconcile } from './processors/reconcile.js';
@@ -16,6 +16,7 @@ import { processNotifyDeliveries, scheduleNotifyConsumer } from './processors/no
 import { registerProcessor, scheduleMaintenance, startRegisteredProcessors } from './processors/registry.js';
 import { WorkerSecrets } from './secrets.js';
 import { startPublicationScheduler } from './scheduler/publications.js';
+import { startDailyReportScheduler } from './scheduler/daily-report.js';
 import { registerInsightsDailyCron } from './cron/insights-daily.js';
 
 const env = parseEnv(workerEnvSchema, process.env);
@@ -80,6 +81,9 @@ const insightsQueue = processors.queues.find((queue) => queue.name === 'insights
 if (insightsQueue) await registerInsightsDailyCron(insightsQueue);
 dispatcher.start();
 const stopPublicationScheduler = startPublicationScheduler(log.child({ component: 'publication-scheduler' }));
+const stopDailyReportScheduler = startDailyReportScheduler(
+  log.child({ component: 'daily-report-scheduler' }),
+);
 
 log.info(
   { workerId, db: await pingDatabase(), redis: true, processors: processors.workers.length },
@@ -89,21 +93,13 @@ log.info(
 const heartbeatTimer = setInterval(() => {
   if (redis) beat(redis, workerId, version).catch((e) => log.warn({ err: e.message }, 'heartbeat fail'));
 }, HEARTBEAT_INTERVAL_MS);
-const diskTimer = setInterval(() => {
-  void checkMediaDisk().catch((e: unknown) =>
-    log.warn({ err: e instanceof Error ? e.message : String(e) }, 'media disk monitor fail'),
-  );
-}, 60 * 60_000);
-void checkMediaDisk().catch((e: unknown) =>
-  log.warn({ err: e instanceof Error ? e.message : String(e) }, 'media disk monitor fail'),
-);
 if (redis) await beat(redis, workerId, version).catch(() => undefined);
 
 async function shutdown(signal: string) {
   log.info({ signal }, 'worker dừng');
   clearInterval(heartbeatTimer);
-  clearInterval(diskTimer);
   stopPublicationScheduler();
+  stopDailyReportScheduler();
   await dispatcher.stop();
   await Promise.all(processors.workers.map((worker) => worker.close()));
   await Promise.all(processors.queues.map((queue) => queue.close()));

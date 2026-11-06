@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   TelegramError,
+  detectTelegramChats,
   escapeTelegramHtml,
   notificationRetryDelayMs,
   renderNotificationText,
@@ -70,5 +71,65 @@ describe('telegram', () => {
     ).rejects.toMatchObject({
       kind: 'FATAL',
     });
+  });
+
+  it('getUpdates lấy tối đa 10 chat duy nhất và không giữ nội dung message', async () => {
+    const updates = Array.from({ length: 12 }, (_, index) => ({
+      update_id: index + 1,
+      message: {
+        text: 'secret-body-' + index,
+        chat: {
+          id: -1000 - index,
+          type: index % 2 ? 'group' : 'private',
+          ...(index % 2 ? { title: 'Nhóm ' + index } : { first_name: 'User', last_name: String(index) }),
+        },
+      },
+    }));
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true, result: updates }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    const chats = await detectTelegramChats('token', { fetchImpl: fetchImpl as typeof fetch });
+    expect(chats).toHaveLength(10);
+    expect(chats[0]).toEqual({ id: '-1000', type: 'private', title_or_name: 'User 0' });
+    expect(JSON.stringify(chats)).not.toContain('secret-body');
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/getUpdates?limit=100');
+  });
+
+  it('getUpdates 401 là AUTH', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 401 }));
+    await expect(
+      detectTelegramChats('bad-token', { fetchImpl: fetchImpl as typeof fetch }),
+    ).rejects.toMatchObject({ kind: 'AUTH' });
+  });
+
+  it('render đủ 5 template NOTIF-02 và escape payload text', () => {
+    expect(renderNotificationText('jobs.failure_rate', 'x', { kind: '<publish>', failed: 12 })).toContain(
+      '12 job &lt;publish&gt; lỗi',
+    );
+    expect(
+      renderNotificationText('outbox.backlog', 'x', {
+        pending: 60,
+        oldest_minutes: 14,
+        top_kind: '<publish>',
+      }),
+    ).toContain('&lt;publish&gt;');
+    expect(renderNotificationText('outbox.backlog_cleared', 'x')).toContain('hết tồn đọng');
+    expect(renderNotificationText('media.disk_recovered', 'x')).toContain('đã phục hồi');
+    const daily = renderNotificationText('digest.daily', 'x', {
+      date: '<2026-11-06>',
+      published: 2,
+      failed: 1,
+      needs_review: 3,
+      campaigns_completed: 4,
+      connections_needs_reconnect: 5,
+      jobs_failed: 6,
+    });
+    expect(daily).toContain('&lt;2026-11-06&gt;');
+    expect(daily).toContain('Đăng thành công: <b>2</b>');
+    expect(daily.split('\n').length).toBeLessThanOrEqual(15);
   });
 });

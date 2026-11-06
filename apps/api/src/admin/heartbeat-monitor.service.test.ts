@@ -1,4 +1,14 @@
+import { JobOutboxSystemRepository, OrganizationRepository } from '@phobo/database';
+import { statfs } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('node:fs/promises', () => ({ statfs: vi.fn() }));
+
+process.env.NODE_ENV = 'test';
+process.env.DATABASE_URL ??= 'postgresql://u:p@localhost:5432/phobo_test';
+process.env.PHOBO_MASTER_KEYS ??= `k1:${Buffer.alloc(32, 7).toString('base64')}`;
+process.env.SESSION_SECRET ??= 'x'.repeat(40);
+process.env.MEDIA_PATH ??= '.';
 import {
   HEARTBEAT_LAST_SEEN_HASH,
   HEARTBEAT_MISSED_DEDUP_KEY,
@@ -57,6 +67,10 @@ class FakeRedis {
 
 function wire(service: HeartbeatMonitorService, redis: FakeRedis) {
   Object.defineProperty(service, 'getRedis', { value: () => redis });
+}
+
+function wireNoRedis(service: HeartbeatMonitorService) {
+  Object.defineProperty(service, 'getRedis', { value: () => null });
 }
 
 describe('HeartbeatMonitorService', () => {
@@ -212,5 +226,74 @@ describe('HeartbeatMonitorService', () => {
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit.mock.calls[0]?.[0]).toBe('worker.heartbeat_restored');
     expect(redis.strings.get(HEARTBEAT_STATE_KEY)).toBe('healthy');
+  });
+
+  it('jobs.failure_rate và outbox.backlog dedup theo giờ, rồi phát cleared đúng một lần', async () => {
+    const now = new Date('2026-11-06T05:20:00.000Z');
+    const organizations = vi
+      .spyOn(OrganizationRepository.prototype, 'listActiveIds')
+      .mockResolvedValue([{ id: 'org-a' }, { id: 'org-b' }]);
+    const failureCounts = vi
+      .spyOn(JobOutboxSystemRepository.prototype, 'failureCountsSince')
+      .mockImplementation(async (_since, organizationId) =>
+        organizationId === 'org-a' ? [{ kind: 'publish', failed: 12 }] : [],
+      );
+    const staleBacklog = vi.spyOn(JobOutboxSystemRepository.prototype, 'staleBacklog').mockResolvedValue({
+      pending: 60,
+      oldestAt: new Date(now.getTime() - 15 * 60_000),
+      topKind: 'publish',
+    });
+    const service = new HeartbeatMonitorService();
+    wireNoRedis(service);
+    const emit = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(service, 'emitSystemAlert', { value: emit });
+
+    try {
+      await service.checkOperationalAlerts(now);
+      await service.checkOperationalAlerts(new Date(now.getTime() + 5 * 60_000));
+      expect(emit.mock.calls.map((call) => call[0])).toEqual(['jobs.failure_rate', 'outbox.backlog']);
+      expect(emit.mock.calls[0]?.[3]).toMatchObject({ kind: 'publish', failed: 12, window: '2026-11-06-05' });
+      expect(emit.mock.calls[0]?.[4]).toBe('org-a');
+      expect(failureCounts).toHaveBeenCalledWith(expect.any(Date), 'org-a');
+      expect(failureCounts).toHaveBeenCalledWith(expect.any(Date), 'org-b');
+      expect(emit.mock.calls[1]?.[3]).toMatchObject({ pending: 60, oldest_minutes: 15, top_kind: 'publish' });
+
+      failureCounts.mockResolvedValue([]);
+      staleBacklog.mockResolvedValue({ pending: 0, oldestAt: null, topKind: null });
+      await service.checkOperationalAlerts(new Date(now.getTime() + 10 * 60_000));
+      await service.checkOperationalAlerts(new Date(now.getTime() + 15 * 60_000));
+      expect(emit.mock.calls.map((call) => call[0])).toEqual([
+        'jobs.failure_rate',
+        'outbox.backlog',
+        'outbox.backlog_cleared',
+      ]);
+    } finally {
+      organizations.mockRestore();
+      failureCounts.mockRestore();
+      staleBacklog.mockRestore();
+    }
+  });
+
+  it('media disk low dedup 6 giờ và recovered chỉ phát khi chuyển trạng thái', async () => {
+    const statfsMock = vi.mocked(statfs);
+    statfsMock
+      .mockResolvedValueOnce({ blocks: 100, bavail: 5 } as never)
+      .mockResolvedValueOnce({ blocks: 100, bavail: 5 } as never)
+      .mockResolvedValueOnce({ blocks: 100, bavail: 20 } as never)
+      .mockResolvedValueOnce({ blocks: 100, bavail: 20 } as never);
+    const service = new HeartbeatMonitorService();
+    wireNoRedis(service);
+    const emit = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(service, 'emitSystemAlert', { value: emit });
+    const now = new Date('2026-11-06T05:20:00.000Z');
+
+    await service.checkMediaDisk(now);
+    await service.checkMediaDisk(new Date(now.getTime() + 15 * 60_000));
+    await service.checkMediaDisk(new Date(now.getTime() + 30 * 60_000));
+    await service.checkMediaDisk(new Date(now.getTime() + 45 * 60_000));
+
+    expect(emit.mock.calls.map((call) => call[0])).toEqual(['media.disk_low', 'media.disk_recovered']);
+    expect(emit.mock.calls[0]?.[3]).toMatchObject({ freePct: 5 });
+    expect(emit.mock.calls[1]?.[3]).toMatchObject({ freePct: 20 });
   });
 });
