@@ -996,6 +996,8 @@ model NotificationChannel {
   kind           NotificationKind @default(telegram)
   configEnc      String           @map("config_enc")
   chatIdMasked   String?          @map("chat_id_masked")
+  dailyReportHour Int?            @map("daily_report_hour") @db.SmallInt
+  dailyReportLastSentDate DateTime? @map("daily_report_last_sent_date") @db.Date
   events         String[]         @default([])
   enabled        Boolean          @default(true)
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz

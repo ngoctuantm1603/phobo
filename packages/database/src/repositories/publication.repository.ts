@@ -208,6 +208,58 @@ export class PublicationRepository extends TenantRepository {
 }
 
 export class PublicationSystemRepository extends SystemRepository {
+  /** Digest totals count the latest state of publications updated in the trailing interval. */
+  async dailyDigestCounts(
+    organizationId: string,
+    since: Date,
+    until: Date = new Date(),
+  ): Promise<{
+    published: number;
+    failed: number;
+    needsReview: number;
+  }> {
+    const where = { organizationId, updatedAt: { gte: since, lt: until } };
+    const [published, failed, needsReview] = await Promise.all([
+      this.db.publication.count({ where: { ...where, status: 'published' } }),
+      this.db.publication.count({
+        where: { ...where, status: { in: ['failed_retryable', 'failed_permanent'] } },
+      }),
+      this.db.publication.count({ where: { ...where, status: 'needs_review' } }),
+    ]);
+    return { published, failed, needsReview };
+  }
+
+  async dailyDigestMetrics(
+    organizationId: string,
+    since: Date,
+    until: Date = new Date(),
+  ): Promise<{
+    published: number;
+    failed: number;
+    needs_review: number;
+    campaigns_completed: number;
+    connections_needs_reconnect: number;
+    jobs_failed: number;
+  }> {
+    const [publications, campaigns, connections, failed] = await Promise.all([
+      this.dailyDigestCounts(organizationId, since, until),
+      this.db.campaign.count({
+        where: { organizationId, status: 'completed', updatedAt: { gte: since, lt: until } },
+      }),
+      this.db.metaConnection.count({ where: { organizationId, status: 'needs_reconnect' } }),
+      this.db.domainEvent.count({
+        where: { organizationId, type: 'worker.job_failed', occurredAt: { gte: since, lt: until } },
+      }),
+    ]);
+    return {
+      published: publications.published,
+      failed: publications.failed,
+      needs_review: publications.needsReview,
+      campaigns_completed: campaigns,
+      connections_needs_reconnect: connections,
+      jobs_failed: failed,
+    };
+  }
   claimDueAndEnqueue(organizationId: string, limit = 100, now: Date = new Date()): Promise<Publication[]> {
     return claimDuePublications(this.db, organizationId, limit, now);
   }
