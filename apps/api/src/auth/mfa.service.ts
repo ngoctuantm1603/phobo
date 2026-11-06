@@ -204,7 +204,13 @@ export class MfaService {
     }
   }
 
-  async disable(ctx: TenantContext, actor: RequestActor, code: string, currentSessionId: string, meta: RequestMeta) {
+  async disable(
+    ctx: TenantContext,
+    actor: RequestActor,
+    code: string,
+    currentSessionId: string,
+    meta: RequestMeta,
+  ) {
     const sys = systemContext('auth-mfa-disable', meta.requestId);
     try {
       const result = await withSystemTx(sys, async (tx) => {
@@ -225,7 +231,10 @@ export class MfaService {
         const step = verifyTotpCode(secret, code);
         if (step === null || !(await users.consumeMfaStep(user.id, step))) throw new InvalidMfaCode();
         if (!(await users.disableMfa(user.id))) throw new InvalidMfaCode();
-        const revoked = await new SessionSystemRepository(sys, tx).revokeAllForUser(user.id, currentSessionId);
+        const revoked = await new SessionSystemRepository(sys, tx).revokeAllForUser(
+          user.id,
+          currentSessionId,
+        );
         await this.audit.record(
           ctx,
           'auth.sessions_revoked_on_credential_change',

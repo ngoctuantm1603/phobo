@@ -28,28 +28,35 @@ describe('general write-route limiter', () => {
     limiter.close();
   });
 
-  it.runIf(Boolean(process.env.REDIS_URL))('uses Redis for the 120/minute boundary and limit 0 bypass', async () => {
-    const redisUrl = process.env.REDIS_URL!;
-    const key = `test:api:write:${randomUUID()}`;
-    const limiter = new WriteRateLimiter(redisUrl);
-    const redis = new Redis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 0, enableOfflineQueue: false });
-    redis.on('error', () => undefined);
-    try {
-      await redis.connect();
-      for (let i = 0; i < 120; i += 1) {
-        expect((await limiter.consume(key, 120)).allowed).toBe(true);
-      }
-      const blocked = await limiter.consume(key, 120);
-      expect(blocked.allowed).toBe(false);
-      expect(blocked.retryAfter).toBeGreaterThan(0);
-      expect(await redis.get(key)).toBe('121');
+  it.runIf(Boolean(process.env.REDIS_URL))(
+    'uses Redis for the 120/minute boundary and limit 0 bypass',
+    async () => {
+      const redisUrl = process.env.REDIS_URL!;
+      const key = `test:api:write:${randomUUID()}`;
+      const limiter = new WriteRateLimiter(redisUrl);
+      const redis = new Redis(redisUrl, {
+        lazyConnect: true,
+        maxRetriesPerRequest: 0,
+        enableOfflineQueue: false,
+      });
+      redis.on('error', () => undefined);
+      try {
+        await redis.connect();
+        for (let i = 0; i < 120; i += 1) {
+          expect((await limiter.consume(key, 120)).allowed).toBe(true);
+        }
+        const blocked = await limiter.consume(key, 120);
+        expect(blocked.allowed).toBe(false);
+        expect(blocked.retryAfter).toBeGreaterThan(0);
+        expect(await redis.get(key)).toBe('121');
 
-      expect((await limiter.consume(key, 0)).allowed).toBe(true);
-      expect(await redis.get(key)).toBe('121');
-    } finally {
-      limiter.close();
-      await redis.del(key).catch(() => undefined);
-      redis.disconnect();
-    }
-  });
+        expect((await limiter.consume(key, 0)).allowed).toBe(true);
+        expect(await redis.get(key)).toBe('121');
+      } finally {
+        limiter.close();
+        await redis.del(key).catch(() => undefined);
+        redis.disconnect();
+      }
+    },
+  );
 });

@@ -15,8 +15,18 @@ const STATUS_TO_CODE: Record<number, string> = {
 
 /** Mọi lỗi ra ngoài đều theo envelope { error: { code, message } } (API-BOUNDARIES-v0.2 §1). */
 export function toEnvelope(exception: unknown): { status: number; body: ReturnType<typeof toErrorEnvelope> } {
-  if (exception && typeof exception === 'object' && 'statusCode' in exception && exception.statusCode === 413) {
-    return { status: 413, body: { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Nội dung yêu cầu vượt quá giới hạn dung lượng' } } };
+  if (
+    exception &&
+    typeof exception === 'object' &&
+    'statusCode' in exception &&
+    exception.statusCode === 413
+  ) {
+    return {
+      status: 413,
+      body: {
+        error: { code: 'PAYLOAD_TOO_LARGE', message: 'Nội dung yêu cầu vượt quá giới hạn dung lượng' },
+      },
+    };
   }
   if (exception instanceof MetaApiError && exception.message === 'META_NOT_CONFIGURED') {
     return {

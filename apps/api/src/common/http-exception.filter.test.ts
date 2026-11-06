@@ -24,7 +24,9 @@ describe('toEnvelope', () => {
   it('Fastify body too large maps to 413 envelope', () => {
     expect(toEnvelope(Object.assign(new Error('too large'), { statusCode: 413 }))).toEqual({
       status: 413,
-      body: { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Nội dung yêu cầu vượt quá giới hạn dung lượng' } },
+      body: {
+        error: { code: 'PAYLOAD_TOO_LARGE', message: 'Nội dung yêu cầu vượt quá giới hạn dung lượng' },
+      },
     });
   });
   it('lỗi lạ không lộ chi tiết', () => {

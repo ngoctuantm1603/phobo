@@ -151,7 +151,14 @@ export class AuthController {
     @Req() req: FastifyRequest,
   ) {
     const input = parse(passwordChangeSchema, raw);
-    return this.auth.changePassword(ctx, actor, requireSession(req).id, input.currentPassword, input.nextPassword, requestMeta(req));
+    return this.auth.changePassword(
+      ctx,
+      actor,
+      requireSession(req).id,
+      input.currentPassword,
+      input.nextPassword,
+      requestMeta(req),
+    );
   }
 
   @Authenticated()

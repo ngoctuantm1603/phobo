@@ -202,7 +202,11 @@ export class AuthService {
     return withSystemTx(sys, async (tx) => {
       const users = new UserRepository(sys, tx);
       const user = await users.findById(actor.userId);
-      if (!user || user.status !== 'active' || !(await verifyPassword(currentPassword, user.passwordHash)).valid) {
+      if (
+        !user ||
+        user.status !== 'active' ||
+        !(await verifyPassword(currentPassword, user.passwordHash)).valid
+      ) {
         throw new AppError(ErrorCodes.UNAUTHENTICATED, 'Mật khẩu hiện tại không hợp lệ', 401);
       }
       await users.updatePasswordHash(user.id, await hashPassword(nextPassword));

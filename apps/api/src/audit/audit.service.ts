@@ -200,7 +200,8 @@ export class AuditService {
 /** Quote CSV and neutralize formulas before spreadsheet import. */
 export function csvCell(value: unknown): string {
   const text = value == null ? '' : String(value);
-  const safe = /^[\s\u0000-\u001f]*[=+@\-]/u.test(text) ? "'" + text : text;
+  const first = text.trimStart().charAt(0);
+  const safe = first && '=+-@'.includes(first) ? "'" + text : text;
   return '"' + safe.replace(/"/g, '""') + '"';
 }
 

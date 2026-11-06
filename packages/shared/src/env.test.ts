@@ -43,7 +43,9 @@ describe('parseEnv', () => {
       PHOBO_MASTER_KEYS: `k1:${key32}`,
       SESSION_SECRET: 'x'.repeat(40),
     };
-    expect(parseEnv(apiEnvSchema, { ...base, API_RATE_LIMIT_WRITE_PER_MIN: '0' }).API_RATE_LIMIT_WRITE_PER_MIN).toBe(0);
+    expect(
+      parseEnv(apiEnvSchema, { ...base, API_RATE_LIMIT_WRITE_PER_MIN: '0' }).API_RATE_LIMIT_WRITE_PER_MIN,
+    ).toBe(0);
     expect(() => parseEnv(apiEnvSchema, { ...base, API_RATE_LIMIT_HEAVY_PER_MIN: '-1' })).toThrow();
   });
   it('parse ngưỡng auth cấu hình và chặn tắt MFA ngoài test', () => {
