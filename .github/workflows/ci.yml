@@ -36,6 +36,8 @@ jobs:
       NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       # Phiên bản pnpm lấy từ package.json#packageManager (không khai báo trùng ở đây).
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4

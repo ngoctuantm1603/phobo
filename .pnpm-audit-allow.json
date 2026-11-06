@@ -6,26 +6,6 @@
       "expires": "2026-11-20"
     },
     {
-      "cve": "CVE-2026-84504",
-      "reason": "Fastify 5.11.3: no async request schemas configured; upgrade Fastify to 5.12.2",
-      "expires": "2026-11-20"
-    },
-    {
-      "cve": "CVE-2026-76169",
-      "reason": "Fastify 5.11.3 malformed URL not-found handler routing; upgrade Fastify to 5.12.2",
-      "expires": "2026-11-20"
-    },
-    {
-      "cve": "CVE-2026-84469",
-      "reason": "Fastify 5.11.3 boolean false schema bypass; upgrade Fastify to 5.12.2",
-      "expires": "2026-11-20"
-    },
-    {
-      "cve": "CVE-2026-84428",
-      "reason": "Fastify 5.11.3 header validation case normalization; upgrade Fastify to 5.12.2",
-      "expires": "2026-11-20"
-    },
-    {
       "cve": "CVE-2026-104848",
       "reason": "tinypool 1.1.1 is Vitest development dependency; upgrade Vitest/tinypool",
       "expires": "2026-11-20"
