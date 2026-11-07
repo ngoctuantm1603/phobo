@@ -4,6 +4,7 @@ import { readCookie } from '../admin/AdminScreen';
 import { formatDateTime } from '../../lib/format';
 import { ConfirmDialog } from '../../components/ui';
 import { showToast } from '../../components/Toast';
+import metaAppSetupMarkdown from '../../../../../docs/META-APP-SETUP.md?raw';
 
 export interface MetaConnectionRow {
   id: string;
@@ -31,6 +32,8 @@ export interface AvailableMetaPage {
   imported: boolean;
 }
 
+const META_APP_SETUP_DOC_URL = `data:text/markdown;charset=utf-8,${encodeURIComponent(metaAppSetupMarkdown)}`;
+
 export function MetaConnectionsScreen() {
   const connectedId = new URLSearchParams(window.location.search).get('connected');
   const [connections, setConnections] = useState<MetaConnectionRow[]>([]);
@@ -45,6 +48,7 @@ export function MetaConnectionsScreen() {
     connectedId ? 'Đã kết nối Meta. Bạn có thể chọn Page để nhập.' : null,
   );
   const [startingOauth, setStartingOauth] = useState(false);
+  const [metaUnconfigured, setMetaUnconfigured] = useState(false);
   const [loadingPages, setLoadingPages] = useState(false);
   const [busyConnectionId, setBusyConnectionId] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<MetaConnectionRow | null>(null);
@@ -78,12 +82,20 @@ export function MetaConnectionsScreen() {
 
   async function startOauth() {
     setStartingOauth(true);
+    setMetaUnconfigured(false);
     setError(null);
     setMessage(null);
     try {
       const response = await apiFetch('/api/v1/meta/connect/start', { credentials: 'include' });
-      const body = (await response.json()) as { url?: string; error?: { message?: string } };
+      const body = (await response.json()) as {
+        url?: string;
+        error?: { code?: string; message?: string };
+      };
       if (!response.ok || !body.url) {
+        if (body.error?.code === 'META_UNAVAILABLE' && body.error.message === 'META_NOT_CONFIGURED') {
+          setMetaUnconfigured(true);
+          return;
+        }
         setError(body.error?.message ?? 'Không bắt đầu được kết nối Meta.');
         return;
       }
@@ -287,6 +299,23 @@ export function MetaConnectionsScreen() {
           <p className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
             {message}
           </p>
+        )}
+        {metaUnconfigured && (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+            <p className="font-medium">Meta chưa được cấu hình cho môi trường này.</p>
+            <p className="mt-1">
+              Thiết lập App ID, App Secret và callback theo runbook rồi khởi động lại API/worker trước khi kết nối.
+            </p>
+            <a
+              className="mt-2 inline-block font-medium underline"
+              href={META_APP_SETUP_DOC_URL}
+              target="_blank"
+              rel="noreferrer"
+              download="META-APP-SETUP.md"
+            >
+              Mở hướng dẫn cấu hình Meta App
+            </a>
+          </div>
         )}
         {error && (
           <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
