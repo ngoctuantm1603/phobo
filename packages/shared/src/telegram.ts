@@ -15,6 +15,7 @@
   'media.disk_recovered',
   'digest.daily',
   'digest.weekly',
+  'meta.version_warning',
 ] as const;
 
 export type NotificationEventType = (typeof NOTIFICATION_EVENTS)[number];
@@ -207,6 +208,15 @@ export function renderNotificationText(
         '• Page cần kết nối lại: <b>' + metric(payload.pages_needs_reconnect) + '</b>',
         ...renderWeeklyRanking('⬆️ Tăng nhiều nhất', payload.top_up),
         ...renderWeeklyRanking('⬇️ Giảm nhiều nhất', payload.top_down),
+      ].join('\n');
+    case 'meta.version_warning':
+      return [
+        '⚠️ <b>Phiên bản Graph API sắp hết hạn</b>',
+        'Phiên bản đang dùng: <code>' +
+          escapeTelegramHtml(textMetric(payload.configured_version, safeId)) +
+          '</code>',
+        'Ngày hết hạn: <b>' + escapeTelegramHtml(textMetric(payload.expires_at, 'không rõ')) + '</b>',
+        'Còn lại: <b>' + metric(payload.days_remaining) + '</b> ngày',
       ].join('\n');
     default:
       return 'ℹ️ <b>' + escapeTelegramHtml(type) + '</b>\nID: <code>' + safeId + '</code>';
