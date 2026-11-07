@@ -1,119 +1,161 @@
 # Meta Graph API Changelog
 
-- Nguồn: https://developers.facebook.com/docs/graph-api/changelog/
-- Snapshot: 2026-11-07T05:04:29.651Z
-- SHA-256: `d96339019fa9d95188863e2a354652e294e16e2eebf556c762b813fd6de1723b`
+- Nguồn: https://developers.facebook.com/docs/graph-api/changelog/?locale=en_US
+- Snapshot: 2026-11-07T05:32:28.873Z
+- SHA-256: `68b048e51b09838db4163c6ebbc0d3de328ec7329d9cdfe5e76d67900b8dc890`
 
 ## Nội dung chuẩn hóa
 
-API Đồ thị
+```text
+Graph API
 
-- Tổng quan
+- Overview
 
-- Bắt đầu
+- Get Started
 
-- Yêu cầu hàng loạt
+- Batch Requests
 
-- Gỡ lỗi yêu cầu
+- Debug Requests
 
-- Xử lý lỗi
+- Handle Errors
 
 - Field Expansion
 
 - Secure Requests
 
-- Nhật ký thay đổi
+- Changelog
 
 - Reference
 
-Phiên bản 26.0
+Version 26.0
 
-Nhật ký thay đổi
-Phiên bản API Đồ thị mới nhất là:
+Changelog
+
+The latest Graph API version is:
+
 v27.0
 
-Nhật ký thay đổi của API Đồ thị và API Marketing ghi lại những thay đổi được lập phiên bản và đột xuất tương ứng với mỗi API.
-Nhật ký thay đổi liên quan
+The Graph API and Marketing API changelogs document versioned and out-of-cycle changes, respective to the API.
 
-- Nhật ký thay đổi của Nền tảng Instagram
+Related Changelogs
 
-- Nhật ký thay đổi của API Marketing
+-
+Instagram Platform Changelog
 
-- Nhật ký thay đổi của Nền tảng Messenger (bao gồm cả tính năng Nhắn tin trên Instagram)
+-
+Marketing API Changelog
 
-- Nhật ký thay đổi của Nền tảng WhatsApp Business
+-
+Messenger Platform Changelog
+(includes Instagram Messaging)
 
-Thay đổi được lập phiên bản
-Thay đổi được lập phiên bản là những thay đổi ra mắt khi phát hành phiên bản API mới. Thay đổi được lập phiên bản thường áp dụng ngay cho phiên bản mới nhất và sẽ áp dụng sau cho các phiên bản khác. Nhật ký thay đổi đi kèm với mỗi bản phát hành cho biết những thay đổi nào áp dụng cho bản phát hành hiện tại và những thay đổi nào áp dụng cho các phiên bản khác.
-Hãy tham khảo Hướng dẫn nâng cấp của chúng tôi để biết cách nâng cấp lên phiên bản API mới.
-Thay đổi đột xuất
-Thay đổi đột xuất là những thay đổi ra mắt bên ngoài lịch phát hành thông thường, được lập phiên bản của chúng tôi và thường không áp dụng cho một phiên bản cụ thể. Thay vào đó, thay đổi đột xuất thường áp dụng ngay cho mọi phiên bản API. Do vậy, các thay đổi đột xuất hiếm khi được giới thiệu.
+-
+WhatsApp Business Platform Changelog
 
-Phiên bản API Đồ thị có sẵn
+Versioned Changes
 
-Phiên bản
+Versioned changes are changes introduced with the release of a new API version . Versioned changes typically apply to the newest version immediately and often will apply to other versions at a future date. The changelog accompanying each release indicates which changes apply to the current release and which changes apply to other versions.
 
-Ngày ra mắt
+Refer to our Upgrade Guide to learn how to upgrade to a new API version.
 
-Ngày hết hạn
+Out-Of-Cycle Changes
+
+Out-of-cycle changes are changes introduced outside of our normal, versioned release schedule and typically do not apply to a specific version. Instead, out-of-cycle changes usually apply to all API versions immediately. Because of this, out-of-cycle changes are introduced infrequently.
+
+Available Graph API Versions
+
+Version
+
+Date Introduced
+
+Available Until
 v26.0
-29/07/2026
-Chưa xác định
+
+July 29, 2026
+
+TBD
 
 v25.0
-18/02/2026
-29/07/2028
+
+February 18, 2026
+
+July 29, 2028
 
 v24.0
-08/10/2025
-18/02/2028
+
+October 8, 2025
+
+February 18, 2028
 
 v23.0
-29/05/2025
-08/10/2027
+
+May 29, 2025
+
+October 8, 2027
 
 v22.0
-21/01/2025
-20/05/2027
+
+January 21, 2025
+
+May 20, 2027
 
 v21.0
-02/10/2024
-21/01/2027
+
+October 2, 2024
+
+January 21, 2027
 
 v20.0
-21/05/2024
-24/09/2026
+
+May 21, 2024
+
+September 24, 2026
 
 v19.0
-23/01/2024
-21/05/2026
+
+January 23, 2024
+
+May 21, 2026
 
 v18.0
-12/09/2023
-26/01/2026
+
+September 12, 2023
+
+January 26, 2026
 
 v17.0
-23/05/2023
-12/09/2025
+
+May 23, 2023
+
+September 12, 2025
 
 v16.0
-02/02/2023
-14/05/2025
+
+February 2, 2023
+
+May 14, 2025
 
 v15.0
-15/09/2022
-20/11/2024
+
+September 15, 2022
+
+November 20, 2024
 
 v14.0
-25/05/2022
-17/09/2024
+
+May 25, 2022
+
+September 17, 2024
 
 v13.0
-08/02/2022
-28/05/2024
 
-Phiên bản API Marketing có sẵn
-Tính năng nâng cấp tự động phiên bản của API Marketing sẽ ra mắt vào ngày 29/07/2026.
+February 8, 2022
+
+May 28, 2024
+
+Available Marketing API Versions
+
+Marketing API version auto-upgrade will be released on July 29, 2026.
 
 Version
 
@@ -138,6 +180,7 @@ October 8, 2025
 
 October 6, 2026
 
-Thay đổi đột xuất
+Out-Of-Cycle Changes
 
-- Thay đổi đột xuất trong năm 2025
+- 2025 out-of-cycle changes
+```

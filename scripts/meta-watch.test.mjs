@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import {
+  META_WATCH_SOURCES,
   compareGraphVersions,
   extractMainText,
   hashText,
@@ -56,12 +57,42 @@ describe('meta-watch', () => {
     assert.ok(warning.daysRemaining < 90);
 
     const localized = inspectGraphVersions(
-      'v25.0\\n18/02/2026\\n29/07/2028\\nv24.0\\n08/10/2025\\n18/02/2028',
+      `v25.0
+18/02/2026
+29/07/2028
+v24.0
+08/10/2025
+18/02/2028`,
       'v25.0',
       new Date('2028-05-01T00:00:00Z'),
     );
     assert.equal(localized.configuredExpiresAt, '2028-07-29');
     assert.equal(localized.warning, true);
+
+    const tbd = inspectGraphVersions(
+      `v26.0
+July 29, 2026
+TBD
+v25.0
+February 18, 2026
+July 29,2028`,
+      'v26.0',
+      new Date('2026-11-07T00:00:00Z'),
+    );
+    assert.equal(tbd.configuredExpiresAt, null);
+    assert.equal(tbd.warning, false);
+
+    const englishKnown = inspectGraphVersions(
+      `v25.0
+February 18, 2026
+July 29,2028
+v24.0
+October 8, 2025
+February 18, 2028`,
+      'v25.0',
+      new Date('2028-05-01T00:00:00Z'),
+    );
+    assert.equal(englishKnown.configuredExpiresAt, '2028-07-29');
   });
 
   it('lần đầu ghi snapshot, lần hai cùng HTML không tạo diff giả', async () => {
@@ -78,7 +109,11 @@ describe('meta-watch', () => {
       '<p>' +
       'Stable content '.repeat(20) +
       '</p></main></html>';
-    const fetchImpl = async () => new Response(html, { status: 200 });
+    let requestInit;
+    const fetchImpl = async (_url, init) => {
+      requestInit = init;
+      return new Response(html, { status: 200 });
+    };
 
     const first = await runMetaWatch({
       rootDir,
@@ -90,12 +125,12 @@ describe('meta-watch', () => {
     assert.equal(first.initialized, true);
     assert.equal(first.changed, true);
     assert.equal(first.changedSources.length, 1);
+    assert.equal(requestInit?.headers?.['accept-language'], 'en-US,en;q=0.9');
     const statePath = join(rootDir, 'docs', 'meta-watch', 'state.json');
     const stateAfterFirst = await readFile(statePath, 'utf8');
-    assert.match(
-      await readFile(join(rootDir, 'docs', 'meta-watch', 'graph-api-versions.md'), 'utf8'),
-      /Stable content/,
-    );
+    const snapshot = await readFile(join(rootDir, 'docs', 'meta-watch', 'graph-api-versions.md'), 'utf8');
+    assert.match(snapshot, /```text/);
+    assert.match(snapshot, /Stable content/);
 
     const second = await runMetaWatch({
       rootDir,
@@ -108,5 +143,44 @@ describe('meta-watch', () => {
     assert.equal(second.changed, false);
     assert.deepEqual(second.changedSources, []);
     assert.equal(await readFile(statePath, 'utf8'), stateAfterFirst);
+  });
+
+  it('cố định locale và chỉ giữ một snapshot khi hai nguồn trả cùng nội dung', async () => {
+    assert.ok(META_WATCH_SOURCES.every((source) => source.url.includes('locale=en_US')));
+
+    const rootDir = await mkdtemp(join(tmpdir(), 'phobo-meta-watch-duplicate-'));
+    tempDirs.push(rootDir);
+    const sources = [
+      { slug: 'first', title: 'First', url: 'https://example.test/first?locale=en_US' },
+      { slug: 'second', title: 'Second', url: 'https://example.test/second?locale=en_US' },
+    ];
+    const html =
+      '<html><main><h1>Same Meta page</h1><p>' +
+      'Stable duplicate content '.repeat(20) +
+      '</p></main></html>';
+
+    const result = await runMetaWatch({
+      rootDir,
+      fetchImpl: async () => new Response(html, { status: 200 }),
+      sources,
+      configuredVersion: 'v26.0',
+      now: new Date('2026-11-07T01:00:00Z'),
+    });
+
+    assert.equal(result.changedSources.length, 1);
+    assert.deepEqual(result.warnings, [
+      {
+        kind: 'duplicate_source',
+        slug: 'second',
+        url: sources[1].url,
+        duplicateOf: 'first',
+        message: 'Nội dung trùng first; bỏ snapshot trùng khỏi state.',
+      },
+    ]);
+    const state = JSON.parse(await readFile(join(rootDir, 'docs', 'meta-watch', 'state.json'), 'utf8'));
+    assert.deepEqual(Object.keys(state.sources), ['first']);
+    await assert.rejects(readFile(join(rootDir, 'docs', 'meta-watch', 'second.md'), 'utf8'), {
+      code: 'ENOENT',
+    });
   });
 });

@@ -4,20 +4,20 @@ PhoBo chạy `meta-watch` mỗi thứ Hai lúc **08:00 Asia/Ho_Chi_Minh** (01:00
 
 ## Nguồn đang theo dõi
 
-- [Graph API Changelog](https://developers.facebook.com/docs/graph-api/changelog/)
-- [Graph API Versions / Deprecation](https://developers.facebook.com/docs/graph-api/changelog/versions/)
-- [Marketing API Changelog](https://developers.facebook.com/docs/marketing-api/changelog/)
+- [Graph API Changelog](https://developers.facebook.com/docs/graph-api/changelog/?locale=en_US)
+- [Graph API Versions / Deprecation](https://developers.facebook.com/docs/graph-api/changelog/versions/?locale=en_US)
+- [Marketing API Changelog](https://developers.facebook.com/docs/marketing-api/changelog/?locale=en_US)
 
-`scripts/meta-watch.mjs` lấy HTML, bỏ phần điều hướng/script/style, chuẩn hóa text rồi tính SHA-256. Snapshot nằm trong `docs/meta-watch/<slug>.md`; `docs/meta-watch/state.json` giữ hash, thời điểm snapshot và phiên bản Graph gần nhất phát hiện được. Thời gian chỉ đổi khi snapshot hoặc metadata version thực sự đổi, vì vậy chạy lại cùng nội dung không tạo diff giả.
+`scripts/meta-watch.mjs` buộc `locale=en_US` và `Accept-Language: en-US` để snapshot không phụ thuộc vị trí runner, sau đó bỏ phần điều hướng/script/style, chuẩn hóa text rồi tính SHA-256. Snapshot nằm trong `docs/meta-watch/<slug>.md`; `docs/meta-watch/state.json` giữ hash, thời điểm snapshot và phiên bản Graph gần nhất phát hiện được. Nếu hai URL khác nhau trả cùng nội dung, watcher ghi warning `duplicate_source` và chỉ giữ một snapshot/hash để không tạo diff/issue trùng. Thời gian chỉ đổi khi snapshot hoặc metadata version thực sự đổi.
 
 ## Workflow và issue
 
 Workflow `.github/workflows/meta-watch.yml` có `schedule` và `workflow_dispatch`.
 
 - Không có diff: job kết thúc im lặng.
-- Có diff: bot tạo/cập nhật nhánh `meta-watch/<yyyy-mm-dd>`, mở PR snapshot và issue `Meta API thay đổi tuần <ISO week>`; lần khởi tạo dùng tiêu đề `Meta API watch khởi tạo tuần <ISO week>`. Issue chỉ chèn tối đa 200 dòng diff và luôn kèm link nguồn.
+- Có diff: bot tạo/cập nhật nhánh `meta-watch/<yyyy-mm-dd>` và issue `Meta API thay đổi tuần <ISO week>`; lần khởi tạo dùng tiêu đề `Meta API watch khởi tạo tuần <ISO week>`. Issue chỉ chèn tối đa 200 dòng diff, kèm link nguồn và link compare `main...meta-watch/<date>`. Reviewer mở PR thủ công từ nhánh snapshot khi thay đổi là hợp lệ.
 - Không tải được nguồn: job vẫn kết thúc xanh nhờ bước watcher `continue-on-error`; issue `meta-watch lỗi tải` được mở hoặc bổ sung comment để không tạo nhiều issue giống nhau.
-- Watcher không merge PR và không sửa code ứng dụng theo thay đổi của Meta. Reviewer đọc issue rồi quyết định có tạo ticket kỹ thuật hay không.
+- Watcher không tự tạo/merge PR và không sửa code ứng dụng theo thay đổi của Meta. Repo hiện không cho `GITHUB_TOKEN` tạo PR, nên workflow chỉ cần quyền `contents: write` + `issues: write`; reviewer đọc issue/compare rồi quyết định mở PR hoặc tạo ticket kỹ thuật.
 
 ## Cảnh báo hết hạn Graph API
 

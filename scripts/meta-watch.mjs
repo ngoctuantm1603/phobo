@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -7,17 +7,17 @@ export const META_WATCH_SOURCES = [
   {
     slug: 'graph-api-changelog',
     title: 'Meta Graph API Changelog',
-    url: 'https://developers.facebook.com/docs/graph-api/changelog/',
+    url: 'https://developers.facebook.com/docs/graph-api/changelog/?locale=en_US',
   },
   {
     slug: 'graph-api-versions',
     title: 'Meta Graph API Versions',
-    url: 'https://developers.facebook.com/docs/graph-api/changelog/versions/',
+    url: 'https://developers.facebook.com/docs/graph-api/changelog/versions/?locale=en_US',
   },
   {
     slug: 'marketing-api-changelog',
     title: 'Meta Marketing API Changelog',
-    url: 'https://developers.facebook.com/docs/marketing-api/changelog/',
+    url: 'https://developers.facebook.com/docs/marketing-api/changelog/?locale=en_US',
   },
 ];
 
@@ -27,7 +27,7 @@ const MONTH_PATTERN =
 const DATE_PATTERN =
   '(?:\\d{4}-\\d{2}-\\d{2}|(?:Ngày\\s+)?\\d{1,2}\\/\\d{1,2}\\/\\d{4}|' +
   MONTH_PATTERN +
-  '\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+' +
+  '\\s+\\d{1,2}(?:,\\s*|\\s+)\\d{4}|\\d{1,2}\\s+' +
   MONTH_PATTERN +
   '\\s+\\d{4})';
 
@@ -124,8 +124,10 @@ export async function runMetaWatch({
   const checkedAt = now.toISOString();
   const changedSources = [];
   const errors = [];
+  const warnings = [];
   const successfulTexts = [];
   const nextSources = { ...(previousState?.sources ?? {}) };
+  const seenHashes = new Map();
 
   await mkdir(docsDir, { recursive: true });
 
@@ -133,6 +135,30 @@ export async function runMetaWatch({
     try {
       const text = await fetchAndExtract(source.url, fetchImpl);
       const hash = hashText(text);
+      const duplicate = seenHashes.get(hash);
+      if (duplicate) {
+        const previous = previousState?.sources?.[source.slug];
+        delete nextSources[source.slug];
+        await rm(join(docsDir, source.slug + '.md'), { force: true });
+        warnings.push({
+          kind: 'duplicate_source',
+          slug: source.slug,
+          url: source.url,
+          duplicateOf: duplicate.slug,
+          message: `Nội dung trùng ${duplicate.slug}; bỏ snapshot trùng khỏi state.`,
+        });
+        if (previous) {
+          changedSources.push({
+            slug: source.slug,
+            url: source.url,
+            oldHash: previous.hash ?? null,
+            newHash: null,
+            duplicateOf: duplicate.slug,
+          });
+        }
+        continue;
+      }
+      seenHashes.set(hash, source);
       const previous = previousState?.sources?.[source.slug];
       const changed = previous?.hash !== hash;
       successfulTexts.push(text);
@@ -194,8 +220,9 @@ export async function runMetaWatch({
       : null;
 
   const graphChanged = stableJson(previousGraph) !== stableJson(graph);
+  const sourceStateChanged = stableJson(previousState?.sources ?? {}) !== stableJson(nextSources);
   const initialized = !previousState;
-  const changed = changedSources.length > 0 || graphChanged || initialized;
+  const changed = changedSources.length > 0 || sourceStateChanged || graphChanged || initialized;
   if (changed) {
     const nextState = {
       schemaVersion: 1,
@@ -213,6 +240,7 @@ export async function runMetaWatch({
     changed,
     changedSources,
     errors,
+    warnings,
     graph: {
       ...graph,
       daysRemaining,
@@ -229,6 +257,7 @@ async function fetchAndExtract(url, fetchImpl) {
       method: 'GET',
       headers: {
         accept: 'text/html,application/xhtml+xml',
+        'accept-language': 'en-US,en;q=0.9',
         'user-agent': 'PhoBo-Meta-Watch/1.0 (+https://github.com/ngoctuantm1603/phobo)',
       },
       redirect: 'follow',
@@ -264,7 +293,9 @@ function renderSnapshot(source, text, hash, capturedAt) {
     '',
     '## Nội dung chuẩn hóa',
     '',
+    '```text',
     text,
+    '```',
     '',
   ].join('\n');
 }
@@ -304,7 +335,7 @@ function toIsoDate(value) {
     }
     return date.toISOString().slice(0, 10);
   }
-  const normalized = raw.replace(/^(\w+\s+\d{1,2})\s+(\d{4})$/, '$1, $2');
+  const normalized = raw.replace(/^(\w+\s+\d{1,2})(?:,\s*|\s+)(\d{4})$/, '$1, $2');
   const timestamp = Date.parse(normalized + ' UTC');
   if (!Number.isFinite(timestamp)) return null;
   return new Date(timestamp).toISOString().slice(0, 10);
@@ -405,6 +436,7 @@ async function runCli() {
       changed: false,
       changedSources: [],
       errors: [],
+      warnings: [],
       fatalError: safeErrorMessage(error),
       graph: null,
       versionWarning: null,

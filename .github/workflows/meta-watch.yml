@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
   issues: write
 
 concurrency:
@@ -84,7 +83,7 @@ jobs:
             gh issue create --title "$title" --body-file "$body"
           fi
 
-      - name: Commit changed snapshots, open PR and change issue
+      - name: Commit changed snapshots, push branch and change issue
         if: steps.result.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -95,7 +94,6 @@ jobs:
           snapshot_copy="$RUNNER_TEMP/meta-watch-docs"
           diff_file="$RUNNER_TEMP/meta-watch.diff"
           issue_body="$RUNNER_TEMP/meta-watch-change.md"
-          pr_body="$RUNNER_TEMP/meta-watch-pr.md"
           rm -rf "$snapshot_copy"
           cp -a docs/meta-watch "$snapshot_copy"
 
@@ -105,6 +103,7 @@ jobs:
           date_utc="$(date -u +%F)"
           iso_week="$(date -u +%G-W%V)"
           branch="meta-watch/$date_utc"
+          compare_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}"
           git fetch origin main
           git reset --hard
           git switch --detach origin/main
@@ -124,20 +123,6 @@ jobs:
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m "docs(meta-watch): snapshot $date_utc"
             git push --set-upstream origin "$branch"
-
-            {
-              echo 'Snapshot tự động từ tài liệu công khai của Meta.'
-              echo
-              echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-            } >"$pr_body"
-            existing_pr="$(gh pr list --state open --head "$branch" --json url --jq '.[0].url // ""')"
-            if [[ -z "$existing_pr" ]]; then
-              gh pr create \
-                --base main \
-                --head "$branch" \
-                --title "docs(meta-watch): snapshot $date_utc" \
-                --body-file "$pr_body"
-            fi
           fi
 
           if [[ "${{ steps.result.outputs.initialized }}" == 'true' ]]; then
@@ -150,6 +135,10 @@ jobs:
             echo
             echo 'Nguồn thay đổi:'
             jq -r '.changedSources[]? | "- [\(.slug)](\(.url))"' "$RESULT_FILE"
+            echo
+            echo "Nhánh snapshot: [$branch]($compare_url)"
+            echo
+            echo 'Mở PR thủ công từ nhánh snapshot sau khi reviewer xác nhận thay đổi là hợp lệ.'
             echo
             echo 'Diff rút gọn (tối đa 200 dòng):'
             echo '```diff'
