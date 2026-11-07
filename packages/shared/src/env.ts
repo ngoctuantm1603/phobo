@@ -62,11 +62,7 @@ export const apiEnvSchema = baseEnvSchema
     META_APP_SECRET: z.string().trim().min(1).optional(),
     META_GRAPH_VERSION: metaGraphVersionSchema,
     META_REDIRECT_URI: z.string().url().default('http://localhost:3000/api/v1/meta/connect/callback'),
-    META_SCOPES: z
-      .string()
-      .default(
-        'pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,pages_manage_engagement,pages_read_user_content',
-      ),
+    META_SCOPES: z.string().default('pages_show_list,pages_read_engagement,pages_manage_posts,read_insights'),
     META_OAUTH_STATE_TTL_SEC: z.coerce.number().int().min(60).max(3600).default(600),
     ALERT_JOB_FAILURES_PER_HOUR: z.coerce.number().int().min(1).max(100_000).default(10),
     ALERT_OUTBOX_BACKLOG_COUNT: z.coerce.number().int().min(1).max(1_000_000).default(50),

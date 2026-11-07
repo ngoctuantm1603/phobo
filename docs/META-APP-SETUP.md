@@ -35,7 +35,7 @@ Trong cấu hình Facebook Login, thêm đúng URI PhoBo sẽ gửi trong OAuth:
 # local
 http://localhost:3000/api/v1/meta/connect/callback
 
-# production — thay <domain> bằng domain PhoBo sau deploy
+# production sau Caddy — dùng public domain HTTPS, không thêm :3000
 https://<domain>/api/v1/meta/connect/callback
 ```
 
@@ -87,10 +87,10 @@ META_APP_ID=<app-id>
 META_APP_SECRET=<app-secret>
 META_GRAPH_VERSION=v26.0
 META_REDIRECT_URI=http://localhost:3000/api/v1/meta/connect/callback
-META_SCOPES=pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,pages_manage_engagement,pages_read_user_content
+META_SCOPES=pages_show_list,pages_read_engagement,pages_manage_posts,read_insights
 ```
 
-Production thay `META_REDIRECT_URI` bằng URI HTTPS đã khai báo ở bước 4. `META_GRAPH_VERSION` vẫn giữ `v26.0` cho tới khi hoàn tất đánh giá [`meta-watch/V27-IMPACT.md`](./meta-watch/V27-IMPACT.md) và smoke thật. Sau khi sửa env, khởi động lại API và worker bằng quy trình vận hành của môi trường đó.
+Production sau Caddy thay `META_REDIRECT_URI` bằng URI HTTPS trên public domain đã khai báo ở bước 4, không dùng cổng nội bộ `:3000`. Mặc định Phase 1 chỉ xin 4 quyền `pages_show_list,pages_read_engagement,pages_manage_posts,read_insights`; khi bật Phase 2 mới thêm `pages_manage_engagement,pages_read_user_content`. `META_GRAPH_VERSION` vẫn giữ `v26.0` cho tới khi hoàn tất đánh giá [`meta-watch/V27-IMPACT.md`](./meta-watch/V27-IMPACT.md) và smoke thật. Sau khi sửa env, khởi động lại API và worker bằng quy trình vận hành của môi trường đó.
 
 Nguồn Meta: [Login Security — redirect URI](https://developers.facebook.com/documentation/facebook-login/security) · [Permissions Reference](https://developers.facebook.com/documentation/development/permissions) · [Graph API versioning/changelog](https://developers.facebook.com/docs/graph-api/changelog/versions/).
 

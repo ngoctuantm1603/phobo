@@ -37,6 +37,7 @@ describe('parseEnv', () => {
     expect(env.ALERT_OUTBOX_BACKLOG_MIN).toBe(10);
     expect(env.INSIGHTS_DROP_PCT).toBe(30);
     expect(env.META_GRAPH_VERSION).toBe('v26.0');
+    expect(env.META_SCOPES).toBe('pages_show_list,pages_read_engagement,pages_manage_posts,read_insights');
   });
   it('nhận Meta Graph version cấu hình và áp cùng mặc định cho API/worker', () => {
     const base = {
