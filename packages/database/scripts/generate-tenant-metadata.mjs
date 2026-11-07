@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 // directly from the validated schema during every `pnpm db:generate`.
 const schema = readFileSync(new URL('../prisma/schema.prisma', import.meta.url), 'utf8');
 const models = new Map();
+const tableNames = {};
 let active;
 for (const line of schema.split(/\r?\n/)) {
   const start = /^model\s+(\w+)\s*\{/.exec(line);
@@ -17,6 +18,8 @@ for (const line of schema.split(/\r?\n/)) {
     continue;
   }
   if (!active) continue;
+  const mappedTable = /^\s*@@map\("([^"]+)"\)/.exec(line);
+  if (mappedTable) tableNames[active] = mappedTable[1];
   const field = /^\s+(\w+)\s+([A-Za-z]\w*(?:\[\]|\?)?)(?:\s|$)/.exec(line);
   if (field) models.get(active).push({ name: field[1], type: field[2].replace(/\[|\]|\?/g, '') });
 }
@@ -28,11 +31,13 @@ for (const [model, fields] of models) {
     scoped.push(model);
   }
   relations[model] = fields.filter((field) => models.has(field.type)).map((field) => field.name);
+  tableNames[model] ??= model;
 }
 const destination = new URL('../src/generated/prisma/tenant-metadata.ts', import.meta.url);
 writeFileSync(
   destination,
   `// Auto-generated from the Prisma schema. Do not edit.\n` +
     `export const TENANT_SCOPED_MODEL_NAMES: readonly string[] = ${JSON.stringify(scoped)};\n` +
+    `export const MODEL_TABLE_NAMES: Readonly<Record<string, string>> = ${JSON.stringify(tableNames)};\n` +
     `export const MODEL_RELATION_FIELDS: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(relations)};\n`,
 );

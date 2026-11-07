@@ -1,6 +1,6 @@
 import { Prisma } from '../generated/prisma/client.js';
 import type { SystemContext } from '@phobo/shared';
-import { createSystemClient } from '../tenant-client.js';
+import { withSystemTx } from '../repositories/unit-of-work.js';
 import type { SystemTx } from '../repositories/base.js';
 
 /**
@@ -12,9 +12,8 @@ export async function withAppendOnlyBypass<T>(
   ctx: SystemContext,
   fn: (tx: SystemTx) => Promise<T>,
 ): Promise<T> {
-  const client = createSystemClient(ctx);
-  return client.$transaction(async (tx) => {
+  return withSystemTx(ctx, async (tx) => {
     await tx.$executeRaw(Prisma.sql`SET LOCAL phobo.allow_append_only_mutation = 'on'`);
-    return fn(tx as unknown as SystemTx);
+    return fn(tx);
   });
 }

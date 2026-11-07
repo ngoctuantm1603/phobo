@@ -102,7 +102,8 @@ describe.skipIf(!redisUrl)('OUTBOX-01 Redis integration', () => {
     );
     await waitFor(() => handled === 2);
 
-    await repo.releaseStale(0, new Date(Date.now() + 1_000));
+    expect(await repo.countClaimedStale(0, new Date(Date.now() + 1_000))).toBe(1);
+    expect(await repo.releaseStale(0, new Date(Date.now() + 1_000))).toBe(1);
     await expect(makeDispatcher(repo).dispatchOnce()).resolves.toMatchObject({
       claimed: 1,
       acked: 1,

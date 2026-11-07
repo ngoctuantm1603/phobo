@@ -13,6 +13,10 @@ export function getBasePrisma(): PrismaClient {
         {
           connectionString,
           connectionTimeoutMillis: 5_000,
+          max: 10,
+          idleTimeoutMillis: 30_000,
+          // PrismaPg timestamp handling assumes a UTC server session.
+          options: '-c timezone=UTC',
         },
         schema ? { schema } : undefined,
       ),
