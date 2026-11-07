@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "vitest run tests/db-guard.test.ts",
+    "test": "vitest run tests/db-guard.test.ts tests/global-setup.test.ts",
     "e2e": "node --env-file-if-exists=../../.env node_modules/@playwright/test/cli.js test",
     "e2e:ui": "node --env-file-if-exists=../../.env node_modules/@playwright/test/cli.js test --ui",
     "typecheck": "tsc -p tsconfig.json --noEmit"

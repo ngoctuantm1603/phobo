@@ -26,6 +26,14 @@ printf 'PHOBO_MASTER_KEYS=prod-2026-11:%s\n' "$(openssl rand -base64 32 | tr -d 
 printf 'SESSION_SECRET=%s\n' "$(openssl rand -hex 32)"
 ```
 
+Trước khi chạy compose, kiểm tra các cấu hình tĩnh có thể xác minh tự động:
+
+```bash
+pnpm go-live:check
+```
+
+Lệnh ưu tiên `.env.prod` nếu file tồn tại; nếu chưa có thì đọc `.env.prod.example` để chỉ ra các mục còn thiếu. Có thể chỉ định file mẫu bằng `pnpm go-live:check .env.prod.example`. Kết quả chỉ in trạng thái và tên biến cần sửa, không in giá trị secret.
+
 Các giá trị bắt buộc cần kiểm tra trước khi chạy:
 
 - `DATABASE_URL` trỏ tới service `postgres`; `REDIS_URL` trỏ tới service `redis`.
@@ -121,6 +129,7 @@ pnpm --filter @phobo/database rotate-secrets --dry-run
 
 ## 8. Checklist trước go-live
 
+- [ ] `pnpm go-live:check` trả toàn bộ **ĐẠT** với `.env.prod` thật.
 - [ ] `.env.prod` chmod 600, không còn `REPLACE_*`, không nằm trong Git.
 - [ ] `NODE_ENV=production`, `COOKIE_SECURE=true`.
 - [ ] `TRUST_PROXY=true` chỉ khi request đi qua Caddy tin cậy; không expose API trực tiếp ra Internet song song.

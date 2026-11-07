@@ -106,6 +106,10 @@ Runbook production, Caddy, backup/restore và rollback: [`docs/DEPLOY.md`](./DEP
 
 - 1 ticket = 1 nhánh = 1 PR (`feat/DB-00-...`). CI phải xanh. Claude merge; PR kiến trúc do Claude viết cần Codex review chéo.
 
+## Kiểm tra sẵn sàng go-live
+
+Chạy `pnpm go-live:check` từ root repo trước khi deploy. Script ưu tiên `.env.prod`, kiểm các cờ production, HTTPS callback, độ dài `PHOBO_MASTER_KEYS`, placeholder, rate limit và image `phobo-migrate`; kết quả chỉ in trạng thái/tên biến, không in secret. Nếu chưa có `.env.prod`, script đọc `.env.prod.example` và sẽ trả mã lỗi cho đến khi các giá trị mẫu/thiếu được thay thế.
+
 ## Secret encryption / key rotation (SEC-01)
 
 - Tạo khóa 32 byte base64, ví dụ PowerShell: `[Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))`.
