@@ -42,6 +42,8 @@ pnpm e2e
 
 Dùng `pnpm e2e:ui` để mở giao diện Playwright. Playwright dùng một worker để giữ thứ tự thao tác DB; khi lỗi, trace/screenshot/video được giữ trong `apps/web-e2e/test-results` và báo cáo HTML trong `apps/web-e2e/playwright-report`. Job `e2e` của GitHub Actions chạy sau `ci`, tự khởi tạo PostgreSQL/Redis, migrate/seed và tải báo cáo khi test lỗi.
 
+Để kiểm tra độ ổn định khi khởi động nguội (QA-02), chạy `pnpm build` rồi ngay lập tức `pnpm e2e:repeat` (mặc định 5 lượt; `pnpm e2e:repeat 2` chạy 2 lượt). Lệnh chạy tuần tự cùng bộ Playwright, dừng ở lượt đỏ đầu tiên và in kết quả PASS/FAIL từng lượt; không rebuild giữa các lượt. Global setup warm-up API health và trang `/login` trước khi chạy spec; fixture `login()` đợi một trong các đích hợp lệ (MFA setup, MFA challenge hoặc tổng quan). CI thường vẫn chỉ chạy một lượt.
+
 ## Ứng dụng web nội bộ — WEB-01
 
 ## Báo cáo Insights (WEB-04)

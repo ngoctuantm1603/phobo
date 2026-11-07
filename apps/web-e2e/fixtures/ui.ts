@@ -8,6 +8,9 @@ export async function login(page: Page, email: string, password: string): Promis
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Mật khẩu').fill(password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
+  // The API and Vite can be cold on the first login. Accept all legitimate
+  // post-auth routes; the calling spec asserts its specific destination.
+  await page.waitForURL((url) => /^\/(?:auth\/mfa(?:\/setup)?)?\/?$/.test(url.pathname), { timeout: 30_000 });
 }
 
 export async function enterTotp(page: Page, secret: string, offsetMs = 0): Promise<void> {
