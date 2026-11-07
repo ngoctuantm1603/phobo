@@ -7,7 +7,7 @@ import {
   PageMetricSnapshotRepository,
   PublicationSystemRepository,
 } from '@phobo/database';
-import { systemContext, tenantContext, type TenantContext } from '@phobo/shared';
+import { systemContext, tenantContext } from '@phobo/shared';
 import type { Logger } from 'pino';
 
 export const WEEKLY_REPORT_POLL_MS = 5 * 60_000;
@@ -130,7 +130,7 @@ export async function loadWeeklyDigestMetrics(
   const pageIds = pages.map((page) => page.id);
   const currentCutoff = new Date(period.endLocalDate + 'T00:00:00.000Z');
   const previousCutoff = new Date(addDays(period.startLocalDate, -1) + 'T00:00:00.000Z');
-  const metrics = new WeeklyPageMetricRepository(tenant);
+  const metrics = new PageMetricSnapshotRepository(tenant);
   const [currentRows, previousRows, publications, reconnectConnections] = await Promise.all([
     metrics.latestLifetimeAt(pageIds, currentCutoff),
     metrics.latestLifetimeAt(pageIds, previousCutoff),
@@ -167,36 +167,6 @@ export async function loadWeeklyDigestMetrics(
     publications_failed: publications.failed,
     pages_needs_reconnect: pages.filter((page) => reconnectIds.has(page.metaConnectionId)).length,
   };
-}
-
-class WeeklyPageMetricRepository extends PageMetricSnapshotRepository {
-  constructor(ctx: TenantContext) {
-    super(ctx);
-  }
-
-  async latestLifetimeAt(
-    pageIds: string[],
-    cutoff: Date,
-  ): Promise<Array<{ facebookPageId: string; value: bigint }>> {
-    if (!pageIds.length) return [];
-    const rows = await this.db.pageMetricSnapshot.findMany({
-      where: {
-        facebookPageId: { in: pageIds },
-        metric: 'followers_count',
-        period: 'lifetime',
-        metricDate: { lte: cutoff },
-      },
-      select: { id: true, facebookPageId: true, value: true, metricDate: true, fetchedAt: true },
-      orderBy: [{ facebookPageId: 'asc' }, { metricDate: 'desc' }, { fetchedAt: 'desc' }, { id: 'desc' }],
-    });
-    const latest = new Map<string, { facebookPageId: string; value: bigint }>();
-    for (const row of rows) {
-      if (!latest.has(row.facebookPageId)) {
-        latest.set(row.facebookPageId, { facebookPageId: row.facebookPageId, value: row.value });
-      }
-    }
-    return [...latest.values()];
-  }
 }
 
 export function previousIsoWeek(mondayLocalDate: string, timezone = DEFAULT_TIMEZONE): WeeklyReportPeriod {

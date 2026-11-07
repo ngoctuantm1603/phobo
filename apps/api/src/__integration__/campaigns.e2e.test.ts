@@ -473,6 +473,40 @@ describe('CAMPAIGN-01 API integration', () => {
       t14: { date: '2026-11-24', followers: 130, snapshot_date: '2026-11-23', delta: 30, delta_pct: 30 },
     });
 
+    const viewer = await login(viewerEmail, orgSlugA);
+    const viewerGrowth = () =>
+      app.inject({
+        method: 'GET',
+        url: `/api/v1/campaigns/${campaignId}/growth`,
+        headers: { cookie: viewer.cookies },
+      });
+    expect((await viewerGrowth()).statusCode).toBe(403);
+    const viewerMembership = await sys.membership.findFirstOrThrow({
+      where: { organizationId: orgA, userId: viewerId },
+    });
+    const viewerGrant = await sys.pageGrant.create({
+      data: {
+        organizationId: orgA,
+        membershipId: viewerMembership.id,
+        facebookPageId: page1,
+        permissions: ['analytics'],
+        grantedBy: ownerId,
+      },
+    });
+    expect((await viewerGrowth()).statusCode).toBe(200);
+    await sys.pageGrant.update({ where: { id: viewerGrant.id }, data: { permissions: ['view'] } });
+    expect((await viewerGrowth()).statusCode).toBe(200);
+    const manager = await login(managerEmail, orgSlugA);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/api/v1/campaigns/${campaignId}/growth`,
+          headers: { cookie: manager.cookies },
+        })
+      ).statusCode,
+    ).toBe(200);
+
     const second = await app.inject({
       method: 'POST',
       url: '/api/v1/campaigns',

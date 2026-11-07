@@ -210,16 +210,10 @@ describe('INSIGHTS-01 database contracts', () => {
     expect(latest.filter((row) => row.metric === 'followers_count')).toHaveLength(1);
     expect(latest.find((row) => row.metric === 'followers_count')?.value).toBe(120n);
 
-    expect(
-      await PageMetricSnapshotRepository.latestLifetimeAt(
-        tenantCtx(A),
-        [pageId],
-        new Date('2026-10-31T23:59:59.000Z'),
-      ),
-    ).toEqual([{ facebookPageId: pageId, value: 100n }]);
-    expect(await PageMetricSnapshotRepository.latestLifetimeAt(tenantCtx(A), [pageId], DAY)).toEqual([
-      { facebookPageId: pageId, value: 120n },
+    expect(await repo.latestLifetimeAt([pageId], new Date('2026-10-31T23:59:59.000Z'))).toEqual([
+      { facebookPageId: pageId, value: 100n },
     ]);
+    expect(await repo.latestLifetimeAt([pageId], DAY)).toEqual([{ facebookPageId: pageId, value: 120n }]);
 
     const sparse = await repo.followersAtDates(pageId, [
       new Date('2026-10-30T00:00:00.000Z'),

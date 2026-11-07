@@ -1,5 +1,4 @@
 import type { InsightMetric, InsightPeriod, PageMetricSnapshot } from '@prisma/client';
-import type { TenantContext } from '@phobo/shared';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 
 export interface UpsertPageMetricSnapshotInput {
@@ -113,14 +112,12 @@ export class PageMetricSnapshotRepository extends TenantRepository {
     });
   }
 
-  static async latestLifetimeAt(
-    ctx: TenantContext,
+  async latestLifetimeAt(
     pageIds: string[],
     cutoff: Date,
   ): Promise<Array<{ facebookPageId: string; value: bigint }>> {
     if (!pageIds.length) return [];
-    const repo = new PageMetricSnapshotRepository(ctx);
-    const rows = await repo.db.pageMetricSnapshot.findMany({
+    const rows = await this.db.pageMetricSnapshot.findMany({
       where: {
         facebookPageId: { in: [...new Set(pageIds)] },
         metric: 'followers_count',
@@ -138,7 +135,7 @@ export class PageMetricSnapshotRepository extends TenantRepository {
       orderBy: [{ facebookPageId: 'asc' }, { metricDate: 'desc' }, { fetchedAt: 'desc' }, { id: 'desc' }],
     });
     const latest = new Map<string, { facebookPageId: string; value: bigint }>();
-    for (const row of assertTenantRows(rows, ctx, 'PageMetricSnapshot')) {
+    for (const row of assertTenantRows(rows, this.ctx, 'PageMetricSnapshot')) {
       if (!latest.has(row.facebookPageId)) {
         latest.set(row.facebookPageId, { facebookPageId: row.facebookPageId, value: row.value });
       }

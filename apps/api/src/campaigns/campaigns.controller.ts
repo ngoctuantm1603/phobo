@@ -92,10 +92,10 @@ export class CampaignsController {
     return this.service.get(ctx, parse(uuid, id));
   }
 
-  @Can('campaign.manage')
+  @Can('campaign.view')
   @Get(':id/growth')
-  growth(@Param('id') id: string, @CurrentTenant() ctx: TenantContext) {
-    return this.service.growth(ctx, parse(uuid, id));
+  growth(@Param('id') id: string, @CurrentTenant() ctx: TenantContext, @CurrentActor() actor: RequestActor) {
+    return this.service.growth(ctx, actor, parse(uuid, id));
   }
 
   @Can('campaign.manage')

@@ -158,7 +158,7 @@ export class CampaignsService {
     };
   }
 
-  async growth(ctx: TenantContext, id: string) {
+  async growth(ctx: TenantContext, actor: RequestActor, id: string) {
     const campaigns = new CampaignRepository(ctx);
     const campaign = await campaigns.findById(id);
     if (!campaign) throw notFound();
@@ -167,6 +167,14 @@ export class CampaignsService {
     }
     const target = await new FacebookPageRepository(ctx).findById(campaign.targetPageId);
     if (!target) throw notFound('Không tìm thấy Page mục tiêu');
+
+    if (!['owner', 'admin', 'manager'].includes(actor.role)) {
+      const grants = actor.pageGrants ?? (await new PageGrantRepository(ctx).mapForUser(actor.userId));
+      const targetGrants = grants.get(target.id);
+      if (!targetGrants?.has('view') && !targetGrants?.has('analytics')) {
+        throw new AppError(ErrorCodes.FORBIDDEN, 'Không có quyền xem tăng trưởng Page mục tiêu', 403);
+      }
+    }
 
     const settings = campaignSettingsSchema.parse(campaign.settings);
     const t0Date = localDateOnly(campaign.startsAt, settings.timezone);
