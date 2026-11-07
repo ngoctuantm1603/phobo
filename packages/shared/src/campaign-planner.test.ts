@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { campaignPlanHash, campaignSettingsSchema, planCampaign } from './campaign-planner.js';
+import {
+  campaignPlanHash,
+  campaignSettingsSchema,
+  planCampaign,
+  withCrossPromoRateLimit,
+} from './campaign-planner.js';
 
 const settings = campaignSettingsSchema.parse({
   timezone: 'Asia/Ho_Chi_Minh',
@@ -86,6 +91,22 @@ describe('CAMPAIGN-01 deterministic planner', () => {
     expect(plan).toHaveLength(2);
     expect(plan[0]?.scheduledAtUtc.slice(0, 10)).toBe('2026-11-07');
     expect(plan[1]?.scheduledAtUtc.slice(0, 10)).toBe('2026-11-08');
+  });
+
+  it('cross_promo luôn giới hạn tối đa một bài mỗi Page nguồn mỗi ngày', () => {
+    const plan = planCampaign({
+      campaignId: 'cross-promo-rate',
+      targets: [{ pageId: 'p1' }],
+      contents: [{ contentItemId: 'c1' }, { contentItemId: 'c2' }],
+      settings: withCrossPromoRateLimit({
+        ...settings,
+        maxPerPagePerDay: 99,
+        schedule: { ...settings.schedule, endAt: '2026-11-09T00:00:00+07:00' },
+      }),
+      now: new Date('2026-11-06T00:00:00.000Z'),
+    });
+    expect(plan).toHaveLength(2);
+    expect(plan.map((item) => item.scheduledAtUtc.slice(0, 10))).toEqual(['2026-11-07', '2026-11-08']);
   });
 
   it('never schedules a jittered post after endAt or outside the selected local weekday', () => {

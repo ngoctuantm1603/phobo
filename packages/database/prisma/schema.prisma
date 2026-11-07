@@ -138,6 +138,13 @@ enum CampaignStatus {
   @@map("campaign_status")
 }
 
+enum CampaignKind {
+  standard
+  cross_promo
+
+  @@map("campaign_kind")
+}
+
 enum PublicationAttemptOutcome {
   ok
   not_sent
@@ -343,6 +350,7 @@ model FacebookPage {
   contentVariants ContentVariant[]
   publications    Publication[]
   campaignTargets CampaignTarget[]
+  targetCampaigns Campaign[]           @relation("CampaignTargetPage")
   metricSnapshots PageMetricSnapshot[]
   insightSyncRuns InsightSyncRun[]
 
@@ -754,6 +762,8 @@ model Campaign {
   id             String         @id @default(uuid(7)) @db.Uuid
   organizationId String         @map("organization_id") @db.Uuid
   brandId        String?        @map("brand_id") @db.Uuid
+  kind           CampaignKind   @default(standard)
+  targetPageId   String?        @map("target_page_id") @db.Uuid
   name           String
   status         CampaignStatus @default(draft)
   createdBy      String         @map("created_by") @db.Uuid
@@ -765,6 +775,7 @@ model Campaign {
 
   organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   brand         Brand?               @relation(fields: [brandId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  targetPage    FacebookPage?        @relation("CampaignTargetPage", fields: [targetPageId, organizationId], references: [id, organizationId], onDelete: Restrict)
   createdByUser User                 @relation("CampaignCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
   targets       CampaignTarget[]
   contents      CampaignContent[]
@@ -773,6 +784,7 @@ model Campaign {
 
   @@unique([id, organizationId])
   @@index([organizationId, status, id])
+  @@index([organizationId, kind, targetPageId])
   @@map("campaigns")
 }
 

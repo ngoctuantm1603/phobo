@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateContentPayload } from './content.js';
+import { renderCrossPromoTemplate, validateContentPayload } from './content.js';
 
 const image = { id: 'i', kind: 'image' as const, status: 'ready' as const };
 const video = { id: 'v', kind: 'video' as const, status: 'ready' as const };
@@ -41,5 +41,33 @@ describe('CONTENT-01 content validation', () => {
         seedComments: Array.from({ length: 11 }, () => 'ok'),
       })[0]?.field,
     ).toBe('seed_comments');
+  });
+
+  it('chỉ cho biến target khi dùng làm template cross_promo và chặn biến lạ', () => {
+    const body = 'Theo dõi {{target.name}} tại {{target.mention}} {{target.link}}';
+    expect(validateContentPayload('text', { body })).toEqual([]);
+    expect(validateContentPayload('text', { body }, { templateUsage: 'cross_promo' })).toEqual([]);
+    expect(
+      validateContentPayload('text', { body }, { templateUsage: 'standard' }).map((issue) => issue.message),
+    ).toEqual([
+      'Biến {{target.name}} chỉ dùng cho chiến dịch cross_promo',
+      'Biến {{target.mention}} chỉ dùng cho chiến dịch cross_promo',
+      'Biến {{target.link}} chỉ dùng cho chiến dịch cross_promo',
+    ]);
+    expect(validateContentPayload('text', { body: 'Hello {{target.unknown}}' })[0]?.message).toBe(
+      'Biến mẫu không hỗ trợ: {{target.unknown}}',
+    );
+  });
+
+  it('render biến cross_promo thành Page mention/link và báo rõ khi thiếu dữ liệu', () => {
+    expect(
+      renderCrossPromoTemplate('{{target.name}} {{target.mention}} {{target.link}}', {
+        name: 'TDH Main',
+        providerPageId: '123456',
+      }),
+    ).toBe('TDH Main @[123456] https://www.facebook.com/123456');
+    expect(() => renderCrossPromoTemplate('{{target.mention}}', { name: 'TDH Main' })).toThrow(
+      'Thiếu giá trị cho biến {{target.mention}}',
+    );
   });
 });
