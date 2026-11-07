@@ -42,7 +42,7 @@ const orgPatchSchema = z
 const memberPatchSchema = z
   .object({ role: roleSchema.optional(), disabled: z.boolean().optional() })
   .refine((v) => v.role !== undefined || v.disabled !== undefined, 'Patch rỗng');
-const invitationSchema = z.object({ email: z.string().email().max(254), role: roleSchema });
+const invitationSchema = z.object({ email: z.email().max(254), role: roleSchema });
 const acceptSchema = z.object({
   displayName: z.string().trim().min(1).max(120).optional(),
   password: z.string().min(10).max(1024).optional(),

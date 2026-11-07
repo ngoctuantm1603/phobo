@@ -11,7 +11,7 @@ import { Authenticated } from '../rbac/rbac.decorators.js';
 import { MfaService } from './mfa.service.js';
 
 const loginSchema = z.object({
-  email: z.string().email().max(254),
+  email: z.email().max(254),
   password: z.string().min(1).max(1024),
   organizationSlug: z.string().min(1).max(100).optional(),
 });

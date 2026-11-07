@@ -2,12 +2,7 @@
   "exceptions": [
     {
       "cve": "CVE-2026-40345",
-      "reason": "deepmerge-ts 7.1.5 is pinned indirectly by Prisma 6.19.3, the latest Prisma 6.x; overriding to deepmerge-ts 8 is unsupported, so defer until a compatible Prisma release",
-      "expires": "2026-12-05"
-    },
-    {
-      "cve": "CVE-2023-54404",
-      "reason": "Zod 3.25.76 is the latest Zod 3.x used by API/shared; Zod 4 is a major migration, while API body limits bound untrusted payload size until compatibility work is scheduled",
+      "reason": "Prisma 6.19.3 is the last 6.x line and still resolves deepmerge-ts 7.1.5. Prisma 7.10.1 exists but is a major upgrade requiring driver adapter and Prisma configuration migration; upgrading it without a separate DB compatibility test risks breaking production. Override to deepmerge-ts 8 is not supported. Re-evaluate by 2026-12-05.",
       "expires": "2026-12-05"
     }
   ]
