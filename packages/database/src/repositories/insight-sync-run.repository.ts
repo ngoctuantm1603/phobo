@@ -1,4 +1,4 @@
-import type { InsightSyncRun, InsightSyncStatus } from '@prisma/client';
+import type { InsightSyncRun, InsightSyncStatus } from '../generated/prisma/client.js';
 import {
   TenantRepository,
   assertTenantRow,

@@ -1,4 +1,4 @@
-import type { Prisma, PublicationAttempt, PublicationAttemptOutcome } from '@prisma/client';
+import type { Prisma, PublicationAttempt, PublicationAttemptOutcome } from '../generated/prisma/client.js';
 import { TenantRepository, assertTenantRow, assertTenantRows } from './base.js';
 
 export interface AppendPublicationAttemptInput {

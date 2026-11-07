@@ -1,4 +1,5 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from './generated/prisma/client.js';
+import { PrismaPg } from '@prisma/adapter-pg';
 
 let base: PrismaClient | undefined;
 
@@ -6,6 +7,10 @@ let base: PrismaClient | undefined;
 export function getBasePrisma(): PrismaClient {
   if (!base) {
     base = new PrismaClient({
+      adapter: new PrismaPg({
+        connectionString: process.env.DATABASE_URL,
+        connectionTimeoutMillis: 5_000,
+      }),
       log: process.env.PRISMA_LOG === '1' ? ['query', 'warn', 'error'] : ['warn', 'error'],
     });
   }

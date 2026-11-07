@@ -1,4 +1,4 @@
-import type { FacebookPage, FacebookPageStatus, Prisma } from '@prisma/client';
+import type { FacebookPage, FacebookPageStatus, Prisma } from '../generated/prisma/client.js';
 import {
   assertTenantRow,
   assertTenantRows,

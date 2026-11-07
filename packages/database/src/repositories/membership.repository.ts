@@ -1,4 +1,4 @@
-import type { Membership, MembershipRole } from '@prisma/client';
+import type { Membership, MembershipRole } from '../generated/prisma/client.js';
 import {
   assertTenantRow,
   assertTenantRows,

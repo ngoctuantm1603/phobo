@@ -1,4 +1,4 @@
-import type { Prisma, Campaign, CampaignKind, CampaignStatus } from '@prisma/client';
+import type { Prisma, Campaign, CampaignKind, CampaignStatus } from '../generated/prisma/client.js';
 import {
   TenantRepository,
   assertTenantRow,

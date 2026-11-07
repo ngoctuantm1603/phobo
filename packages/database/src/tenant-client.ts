@@ -1,21 +1,14 @@
-import { Prisma } from '@prisma/client';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from './generated/prisma/client.js';
+import { TENANT_SCOPED_MODEL_NAMES, MODEL_RELATION_FIELDS } from './generated/prisma/tenant-metadata.js';
 import type { SystemContext, TenantContext } from '@phobo/shared';
 import { getBasePrisma } from './client.js';
 
 /** Model có cột organization_id — suy từ DMMF để không bỏ sót khi thêm bảng. */
-export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set(
-  Prisma.dmmf.datamodel.models
-    .filter((m) => m.fields.some((f) => f.name === 'organizationId' && f.kind === 'scalar'))
-    .map((m) => m.name),
-);
+export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set(TENANT_SCOPED_MODEL_NAMES);
 
 /** Tên field relation của từng model (DMMF) — dùng để chặn nested relation write (DB-01). */
 export const RELATION_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
-  Prisma.dmmf.datamodel.models.map((m) => [
-    m.name,
-    new Set(m.fields.filter((f) => f.kind === 'object').map((f) => f.name)),
-  ]),
+  Object.entries(MODEL_RELATION_FIELDS).map(([model, fields]) => [model, new Set(fields)]),
 );
 
 export class TenantViolationError extends Error {

@@ -1,4 +1,4 @@
-import type { PageTag } from '@prisma/client';
+import type { PageTag } from '../generated/prisma/client.js';
 import { assertTenantRow, assertTenantRows, TenantRepository } from './base.js';
 import { withTenantTx } from './unit-of-work.js';
 

@@ -1,4 +1,4 @@
-import type { MembershipRole, User, UserStatus } from '@prisma/client';
+import type { MembershipRole, User, UserStatus } from '../generated/prisma/client.js';
 import { SystemRepository } from './base.js';
 
 export interface CreateUserInput {

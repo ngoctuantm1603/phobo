@@ -1,4 +1,4 @@
-import type { Brand } from '@prisma/client';
+import type { Brand } from '../generated/prisma/client.js';
 import { TenantRepository, assertTenantRow, assertTenantRows } from './base.js';
 
 export interface CreateBrandInput {

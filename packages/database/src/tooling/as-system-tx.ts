@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma } from '../generated/prisma/client.js';
 import type { SystemTx, TenantTx } from '../repositories/base.js';
 
 export function asSystemTx(tx: Prisma.TransactionClient | TenantTx | SystemTx): SystemTx {

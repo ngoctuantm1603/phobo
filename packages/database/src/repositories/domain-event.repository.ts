@@ -1,4 +1,4 @@
-import type { DomainEvent, DomainEventDelivery, EventConsumer, Prisma } from '@prisma/client';
+import type { DomainEvent, DomainEventDelivery, EventConsumer, Prisma } from '../generated/prisma/client.js';
 import { createHash } from 'node:crypto';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 import { claimDeliveries } from '../tooling/claim.js';

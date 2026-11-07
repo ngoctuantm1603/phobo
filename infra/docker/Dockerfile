@@ -30,14 +30,8 @@ RUN pnpm db:generate \
   && pnpm build \
   && pnpm --filter @phobo/api deploy --legacy --prod /out/api \
   && pnpm --filter @phobo/worker deploy --legacy --prod /out/worker \
-  && generated_client="$(find /workspace/node_modules/.pnpm -type d -path '*/node_modules/.prisma/client' -print -quit)" \
-  && test -n "$generated_client" \
-  && for out in /out/api /out/worker; do \
-       prisma_pkg="$(find "$out/node_modules/.pnpm" -maxdepth 1 -type d -name '@prisma+client@*' -print -quit)"; \
-       test -n "$prisma_pkg"; \
-       mkdir -p "$prisma_pkg/node_modules/.prisma"; \
-       cp -a "$generated_client" "$prisma_pkg/node_modules/.prisma/"; \
-     done \
+  && test -f /out/api/node_modules/@phobo/database/dist/generated/prisma/client.js \
+  && test -f /out/worker/node_modules/@phobo/database/dist/generated/prisma/client.js \
   && find /out/api/node_modules/.pnpm /out/worker/node_modules/.pnpm -type f \( \
        -path '*/node_modules/@prisma/engines/libquery_engine-*' -o \
        -path '*/node_modules/@prisma/engines/query_engine-*' \
@@ -62,13 +56,14 @@ RUN apk add --no-cache openssl tini \
 
 COPY --from=build --chown=phobo:phobo /out/api/ ./
 COPY --from=build --chown=phobo:phobo /workspace/packages/database/prisma/ ./prisma/
+COPY --from=build --chown=phobo:phobo /workspace/packages/database/prisma.config.ts ./prisma.config.ts
 
 RUN prisma_cli="$(find /app/node_modules/.pnpm -type f -path '*/node_modules/prisma/build/index.js' -print -quit)" \
   && test -n "$prisma_cli" \
   && chmod +x "$prisma_cli" \
   && ln -s "$prisma_cli" /usr/local/bin/prisma \
   && prisma --version >/dev/null \
-  && node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --schema /app/prisma/schema.prisma','db:seed':'node node_modules/@phobo/database/dist/seed.js'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
+  && node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --config /app/prisma.config.ts','db:seed':'node node_modules/@phobo/database/dist/seed.js'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
   && chown phobo:phobo package.json
 
 USER phobo

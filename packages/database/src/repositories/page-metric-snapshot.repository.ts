@@ -1,4 +1,4 @@
-import type { InsightMetric, InsightPeriod, PageMetricSnapshot } from '@prisma/client';
+import type { InsightMetric, InsightPeriod, PageMetricSnapshot } from '../generated/prisma/client.js';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 
 export interface UpsertPageMetricSnapshotInput {

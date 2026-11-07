@@ -1,4 +1,4 @@
-import type { MfaChallenge } from '@prisma/client';
+import type { MfaChallenge } from '../generated/prisma/client.js';
 import { SystemRepository } from './base.js';
 
 export interface CreateMfaChallengeInput {

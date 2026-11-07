@@ -1,4 +1,4 @@
-import type { MetaConnection, MetaConnectionStatus, Prisma } from '@prisma/client';
+import type { MetaConnection, MetaConnectionStatus, Prisma } from '../generated/prisma/client.js';
 import {
   assertTenantRow,
   assertTenantRows,

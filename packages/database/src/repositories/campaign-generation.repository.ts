@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { CampaignGeneration } from '@prisma/client';
+import type { CampaignGeneration } from '../generated/prisma/client.js';
 import { TenantRepository, assertTenantRow, assertTenantRows } from './base.js';
 import { IdempotencyKeyRepository } from './idempotency-key.repository.js';
 import { withTenantTx } from './unit-of-work.js';

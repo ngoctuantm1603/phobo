@@ -1,4 +1,4 @@
-import type { Prisma, Publication, PublicationStatus } from '@prisma/client';
+import type { Prisma, Publication, PublicationStatus } from '../generated/prisma/client.js';
 import {
   TenantRepository,
   SystemRepository,

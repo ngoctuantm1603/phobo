@@ -1,4 +1,4 @@
-import type { ContentItem, ContentStatus, ContentType, Prisma } from '@prisma/client';
+import type { ContentItem, ContentStatus, ContentType, Prisma } from '../generated/prisma/client.js';
 import {
   TenantRepository,
   assertTenantRow,

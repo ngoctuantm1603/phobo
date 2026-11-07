@@ -1,4 +1,4 @@
-import type { Approval, ApprovalDecision } from '@prisma/client';
+import type { Approval, ApprovalDecision } from '../generated/prisma/client.js';
 import { TenantRepository, assertTenantRow, assertTenantRows } from './base.js';
 
 export interface CreateApprovalInput {

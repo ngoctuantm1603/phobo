@@ -1,4 +1,4 @@
-import type { NotificationChannel, NotificationKind, Prisma } from '@prisma/client';
+import type { NotificationChannel, NotificationKind, Prisma } from '../generated/prisma/client.js';
 import { SystemRepository, TenantRepository, assertTenantRow } from './base.js';
 import { claimNotificationDailyReport } from '../tooling/notification-alert-queries.js';
 

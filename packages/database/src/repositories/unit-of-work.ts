@@ -1,5 +1,5 @@
 import type { SystemContext, TenantContext } from '@phobo/shared';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../generated/prisma/client.js';
 import { createSystemClient, createTenantClient } from '../tenant-client.js';
 import type { SystemTx, TenantTx } from './base.js';
 

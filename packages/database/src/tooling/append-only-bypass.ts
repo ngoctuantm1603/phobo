@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../generated/prisma/client.js';
 import type { SystemContext } from '@phobo/shared';
 import { createSystemClient } from '../tenant-client.js';
 import type { SystemTx } from '../repositories/base.js';
