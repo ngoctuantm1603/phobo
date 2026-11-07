@@ -44,7 +44,7 @@ Từ root repo, checkout đúng commit/tag đã được duyệt rồi:
 ```bash
 export PHOBO_VERSION="$(git rev-parse HEAD)"
 ./infra/phobo.sh build
-docker compose -f infra/docker-compose.prod.yml --env-file .env.prod run --rm api pnpm db:seed
+docker compose -f infra/docker-compose.prod.yml --env-file .env.prod run --rm migrate pnpm db:seed
 ./infra/phobo.sh up
 ```
 

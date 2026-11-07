@@ -7,6 +7,13 @@ x-api-build: &api-build
   args:
     PHOBO_VERSION: ${PHOBO_VERSION:-dev}
 
+x-migrate-build: &migrate-build
+  context: ..
+  dockerfile: infra/docker/Dockerfile
+  target: migrate
+  args:
+    PHOBO_VERSION: ${PHOBO_VERSION:-dev}
+
 x-app-env: &app-env
   env_file:
     - ${PHOBO_ENV_FILE:-../.env.prod}
@@ -47,8 +54,8 @@ services:
       start_period: 5s
 
   migrate:
-    image: phobo-api:${PHOBO_VERSION:-dev}
-    build: *api-build
+    image: phobo-migrate:${PHOBO_VERSION:-dev}
+    build: *migrate-build
     <<: *app-env
     restart: 'no'
     command: ['pnpm', 'db:migrate']

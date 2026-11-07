@@ -29,19 +29,32 @@ COPY . .
 RUN pnpm db:generate \
   && pnpm build \
   && pnpm --filter @phobo/api deploy --legacy --prod /out/api \
+  && cp -a /out/api /out/migrate \
   && pnpm --filter @phobo/worker deploy --legacy --prod /out/worker \
   && test -f /out/api/node_modules/@phobo/database/dist/generated/prisma/client.js \
   && test -f /out/worker/node_modules/@phobo/database/dist/generated/prisma/client.js \
-  && find /out/api/node_modules/.pnpm /out/worker/node_modules/.pnpm -type f \( \
-       -path '*/node_modules/@prisma/engines/libquery_engine-*' -o \
-       -path '*/node_modules/@prisma/engines/query_engine-*' \
-     \) -delete \
+  && for root in /out/api /out/worker; do \
+       rm -rf \
+         "$root"/node_modules/.bin/prisma \
+         "$root"/node_modules/prisma \
+         "$root"/node_modules/.pnpm/prisma@* \
+         "$root"/node_modules/.pnpm/@prisma+config@* \
+         "$root"/node_modules/.pnpm/@prisma+dev@* \
+         "$root"/node_modules/.pnpm/@prisma+engines@* \
+         "$root"/node_modules/.pnpm/@prisma+fetch-engine@* \
+         "$root"/node_modules/.pnpm/@prisma+get-platform@* \
+         "$root"/node_modules/.pnpm/@prisma+query-plan-executor@* \
+         "$root"/node_modules/.pnpm/@prisma+streams-local@* \
+         "$root"/node_modules/.pnpm/@prisma+studio-core@* \
+         "$root"/node_modules/.pnpm/typescript@*; \
+     done \
   && find /out/api/dist /out/worker/dist -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
   && find /out/api/node_modules/@phobo /out/worker/node_modules/@phobo -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete \
   && find /out/api /out/worker -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.tsbuildinfo' \) -delete \
+  && find /out/api /out/worker -type d \( -name '.cache' -o -name '.prisma' \) -prune -exec rm -rf {} + \
   && find /workspace/apps/web/dist -type f -name '*.map' -delete
 
-FROM node:24-alpine AS api
+FROM node:24-alpine AS migrate
 ARG PHOBO_VERSION=dev
 ENV NODE_ENV=production \
     PHOBO_VERSION=${PHOBO_VERSION}
@@ -54,7 +67,7 @@ RUN apk add --no-cache openssl tini \
   && addgroup -S -g 10001 phobo \
   && adduser -S -D -H -u 10001 -G phobo phobo
 
-COPY --from=build --chown=phobo:phobo /out/api/ ./
+COPY --from=build --chown=phobo:phobo /out/migrate/ ./
 COPY --from=build --chown=phobo:phobo /workspace/packages/database/prisma/ ./prisma/
 COPY --from=build --chown=phobo:phobo /workspace/packages/database/prisma.config.ts ./prisma.config.ts
 
@@ -66,6 +79,23 @@ RUN prisma_cli="$(find /app/node_modules/.pnpm -type f -path '*/node_modules/pri
   && prisma --version >/dev/null \
   && node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --config /app/prisma.config.ts','db:seed':'node node_modules/@phobo/database/dist/seed.js'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
   && chown phobo:phobo package.json
+
+USER phobo
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["pnpm", "db:migrate"]
+
+FROM node:24-alpine AS api
+ARG PHOBO_VERSION=dev
+ENV NODE_ENV=production \
+    PHOBO_VERSION=${PHOBO_VERSION}
+LABEL org.opencontainers.image.revision=${PHOBO_VERSION}
+WORKDIR /app
+
+RUN apk add --no-cache openssl tini \
+  && addgroup -S -g 10001 phobo \
+  && adduser -S -D -H -u 10001 -G phobo phobo
+
+COPY --from=build --chown=phobo:phobo /out/api/ ./
 
 USER phobo
 EXPOSE 3000
