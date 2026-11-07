@@ -9,6 +9,31 @@ afterEach(() => {
 });
 
 describe('meta connection revoke', () => {
+  it('hiện runbook thay cho lỗi thô khi Meta adapter chưa cấu hình', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/meta/connect/start')) {
+        return new Response(
+          JSON.stringify({ error: { code: 'META_UNAVAILABLE', message: 'META_NOT_CONFIGURED' } }),
+          { status: 503, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<MetaConnectionsScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Kết nối Meta' }));
+
+    expect(await screen.findByText('Meta chưa được cấu hình cho môi trường này.')).toBeTruthy();
+    const guide = screen.getByRole('link', { name: 'Mở hướng dẫn cấu hình Meta App' });
+    expect(guide.getAttribute('href')).toMatch(/^data:text\/markdown;charset=utf-8,/);
+    expect(guide.getAttribute('download')).toBe('META-APP-SETUP.md');
+    expect(screen.queryByText('META_NOT_CONFIGURED')).toBeNull();
+  });
+
   it('dùng ConfirmDialog trước khi thu hồi', async () => {
     document.cookie = 'phobo_csrf=test';
     const connection = {
