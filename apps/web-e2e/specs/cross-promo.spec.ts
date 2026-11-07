@@ -55,7 +55,9 @@ test('GROWTH-01: chọn Page mục tiêu, render mention/link, generate và xem 
     await page.getByRole('button', { name: 'Tính preview' }).click();
     await expect(page.getByText('Nội dung sau render')).toBeVisible();
     await expect(page.getByText(`@[${target.providerPageId}]`, { exact: false })).toBeVisible();
-    await expect(page.getByText(`https://www.facebook.com/${target.providerPageId}`, { exact: false })).toBeVisible();
+    await expect(
+      page.getByText(`https://www.facebook.com/${target.providerPageId}`, { exact: false }),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Generate 1 publications' }).click();
     await expect(page.getByRole('heading', { name: 'Hiệu quả đẩy chéo' })).toBeVisible();
   });
