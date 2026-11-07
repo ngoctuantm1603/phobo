@@ -6,7 +6,7 @@ import { disconnectPrisma, PageMetricSnapshotSystemRepository } from '@phobo/dat
 import { systemContext } from '@phobo/shared';
 import { OWNER_EMAIL, OWNER_PASSWORD, SEED_PAGE_NAMES } from '../fixtures/constants.js';
 import { readFixtureState } from '../fixtures/db.js';
-import { enterTotp, login } from '../fixtures/ui.js';
+import { enterTotp, localDatetime, login } from '../fixtures/ui.js';
 
 const OUT = fileURLToPath(new URL('../../../docs/img/', import.meta.url));
 const LIMIT = 200 * 1024;
@@ -60,10 +60,53 @@ test('DOCS-01: chụp màn hình hướng dẫn vận hành', async ({ page }) =
   }
 
   await captureOverviewAttention(page);
+  await captureCrossPromo(page);
   await page.goto('/help');
   await expect(page.getByRole('heading', { name: 'Trợ giúp PhoBo' })).toBeVisible();
   await snap(page, '16-help.png', sensitiveMasks(page));
 });
+
+async function captureCrossPromo(page: Page) {
+  const fixture = await readFixtureState();
+  const target = fixture.pages[0];
+  if (!target) throw new Error('Thiếu Page fixture đẩy chéo');
+  const title = 'E2E-Docs-Cross-Promo';
+
+  await page.goto('/content/new');
+  const editor = page.locator('section').first();
+  await editor.getByPlaceholder('Tiêu đề').fill(title);
+  await editor.locator('select').first().selectOption('text');
+  await editor.getByPlaceholder('Body').fill('Theo dõi {{target.mention}} tại {{target.link}}');
+  await editor.getByRole('button', { name: 'Tạo nội dung' }).click();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  await page.getByRole('button', { name: 'Gửi duyệt' }).click();
+  await page.getByRole('button', { name: 'Duyệt', exact: true }).click();
+
+  await page.goto('/campaigns/new');
+  await page.getByLabel('Tên campaign').fill('E2E-Docs-Cross-Promo-Campaign');
+  await page.getByLabel('Loại chiến dịch').selectOption('cross_promo');
+  await page.getByLabel('Bắt đầu').fill(localDatetime(60 * 60_000));
+  await page.getByLabel('Kết thúc').fill(localDatetime(5 * 60 * 60_000));
+  await page.getByLabel('Kiểu lịch').selectOption('interval');
+  await page.getByLabel('Khoảng cách (phút)').fill('120');
+  await page.getByRole('button', { name: 'Tạo và mở wizard' }).click();
+  await expect(page.getByRole('heading', { name: 'Chọn Page mục tiêu' })).toBeVisible();
+  await snap(page, '17-cross-promo-target.png', sensitiveMasks(page));
+
+  await page.getByLabel('Page mục tiêu').selectOption(target.id);
+  await expect(page.getByRole('heading', { name: 'Chọn Page nguồn' })).toBeVisible();
+  await page.getByRole('checkbox', { name: new RegExp(SEED_PAGE_NAMES[1]) }).check();
+  await page.getByRole('button', { name: 'Lưu targets' }).click();
+  await page.getByRole('checkbox', { name: new RegExp(title) }).check();
+  await page.getByRole('button', { name: 'Lưu contents' }).click();
+  await page.getByRole('button', { name: 'Tính preview' }).click();
+  await expect(page.getByText(`@[${target.providerPageId}]`, { exact: false })).toBeVisible();
+  await snap(page, '18-cross-promo-preview.png', sensitiveMasks(page));
+
+  await page.getByRole('button', { name: 'Generate 1 publications' }).click();
+  await expect(page.getByRole('heading', { name: 'Hiệu quả đẩy chéo' })).toBeVisible();
+  await snap(page, '19-cross-promo-growth.png', sensitiveMasks(page));
+}
 
 async function captureOverviewAttention(page: Page) {
   const fixture = await readFixtureState();
