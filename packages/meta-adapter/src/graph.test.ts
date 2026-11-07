@@ -688,7 +688,8 @@ describe('GraphMetaAdapter', () => {
         { fetch: mock.fetch },
       );
       expect(
-        new URL(adapter.buildAuthorizeUrl('state', 'https://app.test/callback', ['pages_show_list'])).pathname,
+        new URL(adapter.buildAuthorizeUrl('state', 'https://app.test/callback', ['pages_show_list']))
+          .pathname,
       ).toBe(`/${graphVersion}/dialog/oauth`);
       await adapter.listManagedPages('user-token');
       expect(new URL(mock.calls[0]!.url).pathname).toBe(`/${graphVersion}/me/accounts`);

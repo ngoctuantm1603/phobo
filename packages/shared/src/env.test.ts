@@ -46,7 +46,9 @@ describe('parseEnv', () => {
     };
     expect(parseEnv(apiEnvSchema, { ...base, META_GRAPH_VERSION: 'v27.0' }).META_GRAPH_VERSION).toBe('v27.0');
     expect(parseEnv(workerEnvSchema, base).META_GRAPH_VERSION).toBe('v26.0');
-    expect(() => parseEnv(apiEnvSchema, { ...base, META_GRAPH_VERSION: '27.0' })).toThrow(/META_GRAPH_VERSION/);
+    expect(() => parseEnv(apiEnvSchema, { ...base, META_GRAPH_VERSION: '27.0' })).toThrow(
+      /META_GRAPH_VERSION/,
+    );
   });
   it('nhận giá trị 0 để tắt từng nhóm giới hạn ghi, từ chối số âm', () => {
     const base = {

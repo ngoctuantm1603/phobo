@@ -47,13 +47,13 @@ Nguồn Meta: [Facebook Login Security — Valid OAuth Redirect URIs và exact m
 
 Quyền dưới đây được đối chiếu với `packages/meta-adapter/src/core.ts`:
 
-| Nhu cầu | Quyền | Giai đoạn |
-| --- | --- | --- |
-| Liệt kê Page tài khoản quản lý | [`pages_show_list`](https://developers.facebook.com/docs/permissions#pages_show_list) | Bắt buộc |
-| Đọc Page và dữ liệu phục vụ insights | [`pages_read_engagement`](https://developers.facebook.com/docs/permissions#pages_read_engagement) | Bắt buộc |
-| Đọc insights | [`read_insights`](https://developers.facebook.com/docs/permissions#read_insights) | Bắt buộc |
-| Đăng bài lên Page | [`pages_manage_posts`](https://developers.facebook.com/docs/permissions#pages_manage_posts) | Bắt buộc |
-| Quản lý tương tác/bình luận | [`pages_manage_engagement`](https://developers.facebook.com/docs/permissions#pages_manage_engagement) | Chỉ Phase 2 |
+| Nhu cầu                                      | Quyền                                                                                                 | Giai đoạn                                            |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Liệt kê Page tài khoản quản lý               | [`pages_show_list`](https://developers.facebook.com/docs/permissions#pages_show_list)                 | Bắt buộc                                             |
+| Đọc Page và dữ liệu phục vụ insights         | [`pages_read_engagement`](https://developers.facebook.com/docs/permissions#pages_read_engagement)     | Bắt buộc                                             |
+| Đọc insights                                 | [`read_insights`](https://developers.facebook.com/docs/permissions#read_insights)                     | Bắt buộc                                             |
+| Đăng bài lên Page                            | [`pages_manage_posts`](https://developers.facebook.com/docs/permissions#pages_manage_posts)           | Bắt buộc                                             |
+| Quản lý tương tác/bình luận                  | [`pages_manage_engagement`](https://developers.facebook.com/docs/permissions#pages_manage_engagement) | Chỉ Phase 2                                          |
 | Đọc nội dung người dùng để quản lý tương tác | [`pages_read_user_content`](https://developers.facebook.com/docs/permissions#pages_read_user_content) | Chỉ Phase 2, đi cùng capability hiện tại của adapter |
 
 Không xin thêm quyền ngoài nhu cầu. Meta yêu cầu ứng dụng chỉ chọn các permission cần thiết và có thể yêu cầu review cho quyền truy cập dữ liệu không thuộc tài sản app/business đang quản lý.
@@ -117,10 +117,10 @@ Nguồn Meta: [Basic Settings — bảo vệ/reset App Secret](https://developer
 
 ### Lỗi thường gặp
 
-| Triệu chứng | Kiểm tra |
-| --- | --- |
-| `redirect_uri` mismatch | So sánh từng ký tự giữa `META_REDIRECT_URI` và **Valid OAuth Redirect URIs**; kiểm tra scheme, domain, port, path và dấu `/` cuối. |
-| OAuth thiếu quyền / import Page rỗng | Kiểm tra permission trong use case/login và role của tài khoản trên app/Page. |
-| Development chạy được nhưng Live lỗi với người khác | Kiểm tra App Review/Advanced Access và Business Verification cho các permission cần dùng. |
-| Không thấy Page cần import | Tài khoản đăng nhập phải có quyền quản lý Page/Business đó và phải cấp đủ quyền trong OAuth. |
-| PhoBo báo `META_NOT_CONFIGURED` | Kiểm tra `META_APP_ID`, `META_APP_SECRET`, restart API/worker rồi thử lại. Không dán secret vào ticket/chat để nhờ kiểm tra. |
+| Triệu chứng                                         | Kiểm tra                                                                                                                           |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `redirect_uri` mismatch                             | So sánh từng ký tự giữa `META_REDIRECT_URI` và **Valid OAuth Redirect URIs**; kiểm tra scheme, domain, port, path và dấu `/` cuối. |
+| OAuth thiếu quyền / import Page rỗng                | Kiểm tra permission trong use case/login và role của tài khoản trên app/Page.                                                      |
+| Development chạy được nhưng Live lỗi với người khác | Kiểm tra App Review/Advanced Access và Business Verification cho các permission cần dùng.                                          |
+| Không thấy Page cần import                          | Tài khoản đăng nhập phải có quyền quản lý Page/Business đó và phải cấp đủ quyền trong OAuth.                                       |
+| PhoBo báo `META_NOT_CONFIGURED`                     | Kiểm tra `META_APP_ID`, `META_APP_SECRET`, restart API/worker rồi thử lại. Không dán secret vào ticket/chat để nhờ kiểm tra.       |

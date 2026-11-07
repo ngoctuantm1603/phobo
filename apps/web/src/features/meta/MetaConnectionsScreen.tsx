@@ -301,10 +301,14 @@ export function MetaConnectionsScreen() {
           </p>
         )}
         {metaUnconfigured && (
-          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+          <div
+            className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+            role="status"
+          >
             <p className="font-medium">Meta chưa được cấu hình cho môi trường này.</p>
             <p className="mt-1">
-              Thiết lập App ID, App Secret và callback theo runbook rồi khởi động lại API/worker trước khi kết nối.
+              Thiết lập App ID, App Secret và callback theo runbook rồi khởi động lại API/worker trước khi kết
+              nối.
             </p>
             <a
               className="mt-2 inline-block font-medium underline"
