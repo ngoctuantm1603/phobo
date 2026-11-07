@@ -4,10 +4,11 @@ import { AdminController } from './admin.controller.js';
 import { AdminService } from './admin.service.js';
 import { HealthService } from './health.service.js';
 import { HeartbeatMonitorService } from './heartbeat-monitor.service.js';
+import { VersionController } from './version.controller.js';
 
 @Module({
   imports: [AuditModule],
-  controllers: [AdminController],
+  controllers: [AdminController, VersionController],
   providers: [AdminService, HealthService, HeartbeatMonitorService],
 })
 export class AdminModule {}

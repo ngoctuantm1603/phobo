@@ -1,7 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { OWNER_STORAGE_STATE } from './fixtures/constants.js';
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:5173';
+const worktreeSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+  cwd: new URL('../..', import.meta.url),
+  encoding: 'utf8',
+}).trim();
 
 export default defineConfig({
   testDir: './specs',
@@ -27,6 +32,7 @@ export default defineConfig({
     {
       command: 'pnpm --dir ../.. --filter @phobo/api start',
       env: {
+        PHOBO_VERSION: worktreeSha,
         NODE_OPTIONS: [
           process.env.NODE_OPTIONS,
           `--import=${new URL('./scripts/telegram-stub.mjs', import.meta.url).href}`,

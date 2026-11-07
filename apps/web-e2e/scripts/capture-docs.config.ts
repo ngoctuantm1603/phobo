@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,10 @@ if (existsSync(rootEnv)) loadEnvFile(rootEnv);
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:5173';
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
+const worktreeSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+  cwd: new URL('../../..', import.meta.url),
+  encoding: 'utf8',
+}).trim();
 
 export default defineConfig({
   testDir: '.',
@@ -27,6 +32,7 @@ export default defineConfig({
       command: 'pnpm --dir ../.. --filter @phobo/api start',
       cwd: packageRoot,
       env: {
+        PHOBO_VERSION: worktreeSha,
         NODE_OPTIONS: [
           process.env.NODE_OPTIONS,
           `--import=${new URL('./telegram-stub.mjs', import.meta.url).href}`,
