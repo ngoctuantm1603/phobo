@@ -62,6 +62,7 @@ RUN prisma_cli="$(find /app/node_modules/.pnpm -type f -path '*/node_modules/pri
   && test -n "$prisma_cli" \
   && chmod +x "$prisma_cli" \
   && ln -s "$prisma_cli" /usr/local/bin/prisma \
+  && if [ ! -e /app/node_modules/prisma ]; then ln -s "$(dirname "$(dirname "$prisma_cli")")" /app/node_modules/prisma; fi \
   && prisma --version >/dev/null \
   && node -e "const fs=require('node:fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts={...(p.scripts||{}),'db:migrate':'prisma migrate deploy --config /app/prisma.config.ts','db:seed':'node node_modules/@phobo/database/dist/seed.js'};fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')" \
   && chown phobo:phobo package.json
