@@ -84,6 +84,22 @@ Ngay tại **Phiên đăng nhập**, dùng form **Đổi mật khẩu**: nhập 
 
 ![Wizard chiến dịch](img/09-campaign.png)
 
+### Đẩy chéo Page (tăng trưởng follower hợp lệ)
+
+1. Mở **Chiến dịch > Tạo chiến dịch**, chọn kiểu **Đẩy chéo Page**, rồi chọn đúng một **Page mục tiêu** muốn tăng người theo dõi. Có thể ưu tiên các Page nguồn được hệ thống gợi ý dựa trên cùng brand/nhóm và dữ liệu người theo dõi.
+
+![Chọn Page mục tiêu](img/17-cross-promo-target.png)
+
+2. Chọn các **Page nguồn** thuộc tổ chức đang quản lý (khác Page mục tiêu), rồi chọn nội dung đã duyệt. Trong nội dung có thể sử dụng `{{target.name}}`, `{{target.mention}}` và `{{target.link}}` để hiển thị tên, mention và đường dẫn Page mục tiêu. Kiểm tra bản xem trước đã thay biến đúng trước khi tạo lịch đăng.
+
+![Preview mention và link Page mục tiêu](img/18-cross-promo-preview.png)
+
+3. **Generate** và theo dõi mục **Hiệu quả đẩy chéo** trên chiến dịch hoặc tab **Đẩy chéo** của Insights: so sánh follower ở thời điểm bắt đầu (T0), sau 7 ngày và sau 14 ngày với giai đoạn 14 ngày trước đó. Khi chưa có snapshot, chỉ số có thể hiển thị chưa có dữ liệu.
+
+![Hiệu quả đẩy chéo Page](img/19-cross-promo-growth.png)
+
+**Lưu ý:** Chỉ tối đa **1 bài/ngày cho mỗi Page nguồn hướng tới cùng Page mục tiêu**; không sử dụng tài khoản cá nhân để tự động follow/like, không tạo follower giả. Mention có thể phụ thuộc khả năng hiển thị của Facebook; hãy kiểm tra bài đăng thật. Tính năng này không chạy quảng cáo Page Likes và không tự động mời bạn bè.
+
 ### 2. Lịch tuần và xử lý lỗi
 
 1. **Lịch đăng** hiển thị theo tuần; có thể lọc, mở chi tiết, hủy hoặc dời lịch nếu có quyền.

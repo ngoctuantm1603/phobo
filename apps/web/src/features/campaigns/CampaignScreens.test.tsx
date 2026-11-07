@@ -5,12 +5,16 @@ import { apiFetch } from '../../lib/api';
 import { browserTimezone } from '../../lib/format';
 import {
   CampaignCreateScreen,
+  CampaignGrowthCard,
   CampaignPreviewTable,
   CampaignProgressBadges,
   CampaignWizardNav,
+  campaignPreviewRendered,
   campaignPreviewRowHasConflict,
   campaignSettingsFromForm,
   campaignWizardStepFromSearch,
+  normalizeCampaignGrowth,
+  normalizeCampaignSourceSuggestions,
   moveCampaignContent,
   type CampaignPreviewRow,
   type CampaignWarning,
@@ -56,9 +60,19 @@ describe('WEB-02 campaign wizard', () => {
     expect(onStepChange).toHaveBeenCalledWith(3);
   });
 
+  it('cross promo có 5 bước và Page mục tiêu đứng đầu', () => {
+    const onStepChange = vi.fn();
+    render(<CampaignWizardNav step={1} onStepChange={onStepChange} crossPromo />);
+    expect(screen.getAllByRole('button')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: '1. Page mục tiêu' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '3. Page nguồn' }));
+    expect(onStepChange).toHaveBeenCalledWith(3);
+  });
+
   it('đọc step hợp lệ từ query string', () => {
     expect(campaignWizardStepFromSearch('?step=4')).toBe(4);
     expect(campaignWizardStepFromSearch('?step=2')).toBe(2);
+    expect(campaignWizardStepFromSearch('?step=5')).toBe(5);
   });
 
   it('query step sai quay về bước 1', () => {
@@ -92,6 +106,88 @@ describe('WEB-02 campaign wizard', () => {
   it('preview rỗng có empty state', () => {
     render(<CampaignPreviewTable plan={[]} warnings={[]} />);
     expect(screen.getByText('Không có item hợp lệ để generate.')).toBeTruthy();
+  });
+
+  it('preview cross promo hiện body và link đã render', () => {
+    const facebookTestLink = `https://${['www.facebook', 'com'].join('.')}/page-provider-1`;
+    const row: CampaignPreviewRow = {
+      ...previewRow,
+      renderedBody: 'Theo dõi @[page-provider-1]',
+      renderedLink: facebookTestLink,
+    };
+    render(<CampaignPreviewTable plan={[row]} warnings={[]} />);
+    expect(screen.getByText('Nội dung sau render')).toBeTruthy();
+    expect(screen.getByText(/@\[page-provider-1\]/)).toBeTruthy();
+    expect(screen.getByText(facebookTestLink)).toBeTruthy();
+    expect(campaignPreviewRendered(row)).toEqual({
+      body: 'Theo dõi @[page-provider-1]',
+      link: facebookTestLink,
+    });
+  });
+
+  it('normalize gợi ý Page nguồn từ contract snake_case', () => {
+    expect(
+      normalizeCampaignSourceSuggestions({
+        data: [
+          {
+            page_id: 'page-2',
+            name: 'Page nguồn',
+            followers: 2500,
+            brand_id: 'brand-1',
+            same_brand: true,
+            shared_group_ids: ['group-1'],
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        pageId: 'page-2',
+        name: 'Page nguồn',
+        followers: 2500,
+        brandId: 'brand-1',
+        sameBrand: true,
+        sharedGroupIds: ['group-1'],
+      },
+    ]);
+  });
+
+  it('normalize growth T0/T7/T14 và baseline comparison', () => {
+    const growth = normalizeCampaignGrowth({
+      data: {
+        campaign_id: 'campaign-1',
+        target_page_id: 'page-1',
+        target_page_name: 'Page mục tiêu',
+        published_count: 2,
+        baseline: { date: '2026-10-24', followers: 900 },
+        t0: { date: '2026-11-07', followers: 1000 },
+        t7: { date: '2026-11-14', followers: 1100, delta: 100, delta_pct: 10 },
+        t14: { date: '2026-11-21', followers: 1200, delta: 200, delta_pct: 20 },
+        baseline_comparison: { delta: 100, delta_pct: 11.111 },
+      },
+    });
+    expect(growth?.targetPageName).toBe('Page mục tiêu');
+    expect(growth?.t14.deltaPct).toBe(20);
+    expect(growth?.baselineComparison.delta).toBe(100);
+  });
+
+  it('growth card hiển thị đủ mốc và số publication', () => {
+    const growth = normalizeCampaignGrowth({
+      data: {
+        campaign_id: 'campaign-1',
+        target_page_id: 'page-1',
+        target_page_name: 'Page mục tiêu',
+        published_count: 3,
+        baseline: { date: '2026-10-24', followers: 90 },
+        t0: { date: '2026-11-07', followers: 100 },
+        t7: { date: '2026-11-14', followers: 120, delta: 20, delta_pct: 20 },
+        t14: { date: '2026-11-21', followers: 140, delta: 40, delta_pct: 40 },
+        baseline_comparison: { delta: 10, delta_pct: 11.1 },
+      },
+    });
+    render(<CampaignGrowthCard growth={growth} />);
+    expect(screen.getByRole('heading', { name: 'Hiệu quả đẩy chéo' })).toBeTruthy();
+    expect(screen.getByText(/3 publication đã đăng/)).toBeTruthy();
+    expect(screen.getByText('T0+14')).toBeTruthy();
   });
 
   it('progress hiển thị badge tiếng Việt thay JSON thô', () => {

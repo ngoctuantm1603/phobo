@@ -309,6 +309,32 @@ describe('CAMPAIGN-01 database contracts', () => {
     expect((await sys.campaign.findUniqueOrThrow({ where: { id: campaign.id } })).status).toBe('active');
   });
 
+  it('cross_promo lưu kind/target và phát hiện giới hạn một bài nguồn/đích/ngày', async () => {
+    const userId = userForOrg.get(A)!;
+    const pageId = pageForOrg.get(A)!;
+    const campaign = await new CampaignRepository(tenantCtx(A)).create({
+      name: 'Cross promo rate ' + randomUUID(),
+      kind: 'cross_promo',
+      targetPageId: pageId,
+      startsAt: new Date(Date.now() + 60 * 60_000),
+      settings: { timezone: 'Asia/Ho_Chi_Minh' },
+      createdBy: userId,
+    });
+    expect(campaign).toMatchObject({ kind: 'cross_promo', targetPageId: pageId });
+
+    const scheduledAt = new Date(Date.now() + 90 * 60_000);
+    await publicationFor(A, campaign.id, 'scheduled', 90 * 60_000);
+    const repo = new CampaignRepository(tenantCtx(A));
+    expect(
+      await repo.hasCrossPromoPublicationOnDay({
+        targetPageId: pageId,
+        sourcePageId: pageId,
+        from: new Date(scheduledAt.getTime() - 60 * 60_000),
+        toExclusive: new Date(scheduledAt.getTime() + 60 * 60_000),
+      }),
+    ).toBe(true);
+  });
+
   it('composite FK chặn target/content/generation khác tenant', async () => {
     const campaignA = await campaignFor(A);
     const campaignB = await campaignFor(B);

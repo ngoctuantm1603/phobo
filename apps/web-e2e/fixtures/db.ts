@@ -175,8 +175,8 @@ export async function setupDatabaseFixtures(): Promise<void> {
   };
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
-  const snapshotRows = pages.flatMap((page, pageIndex) =>
-    Array.from({ length: 28 }, (_, offset) => ({
+  const snapshotRows = pages.flatMap((page, pageIndex) => [
+    ...Array.from({ length: 28 }, (_, offset) => ({
       organizationId: organization.id,
       facebookPageId: page.id,
       metric: 'post_engagements' as const,
@@ -184,7 +184,15 @@ export async function setupDatabaseFixtures(): Promise<void> {
       metricDate: new Date(today.getTime() - (27 - offset) * 86_400_000),
       value: BigInt(offset < 14 ? 10 + pageIndex * 5 : 20 + pageIndex * 5),
     })),
-  );
+    ...Array.from({ length: 28 }, (_, offset) => ({
+      organizationId: organization.id,
+      facebookPageId: page.id,
+      metric: 'followers_count' as const,
+      period: 'lifetime' as const,
+      metricDate: new Date(today.getTime() - (27 - offset) * 86_400_000),
+      value: BigInt(100 + pageIndex * 100 + offset),
+    })),
+  ]);
   // Confined to two seeded pages and a rolling 28-day window; save row IDs for exact teardown.
   const snapshots = [];
   for (const row of snapshotRows) {

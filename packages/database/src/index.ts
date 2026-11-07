@@ -42,6 +42,9 @@ export type {
   SeedComment,
   SeedCommentStatus,
   IdempotencyKey,
+  Campaign,
+  CampaignKind,
+  CampaignStatus,
 } from '@prisma/client';
 export { getBasePrisma, disconnectPrisma } from './client.js';
 export {

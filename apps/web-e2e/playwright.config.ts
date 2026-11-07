@@ -72,6 +72,12 @@ export default defineConfig({
       use: { storageState: OWNER_STORAGE_STATE },
     },
     {
+      name: 'cross-promo',
+      dependencies: ['content'],
+      testMatch: /cross-promo\.spec\.ts/,
+      use: { storageState: OWNER_STORAGE_STATE },
+    },
+    {
       name: 'org-pages',
       dependencies: ['publications'],
       testMatch: /org-pages\.spec\.ts/,

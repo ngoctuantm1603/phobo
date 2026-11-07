@@ -87,6 +87,32 @@ export class PageMetricSnapshotRepository extends TenantRepository {
     return assertTenantRows([...latest.values()], this.ctx, 'PageMetricSnapshot');
   }
 
+  async followersAtDates(
+    facebookPageId: string,
+    cutoffs: Date[],
+  ): Promise<Array<{ cutoff: Date; snapshot: { value: bigint; metricDate: Date } | null }>> {
+    if (!cutoffs.length) return [];
+    const normalized = cutoffs.map((cutoff) => dateOnly(cutoff, 'cutoff'));
+    const latestCutoff = new Date(Math.max(...normalized.map((cutoff) => cutoff.getTime())));
+    const rows = await this.db.pageMetricSnapshot.findMany({
+      where: {
+        facebookPageId,
+        metric: 'followers_count',
+        period: 'lifetime',
+        metricDate: { lte: latestCutoff },
+      },
+      orderBy: [{ metricDate: 'desc' }, { fetchedAt: 'desc' }, { id: 'desc' }],
+    });
+    const safeRows = assertTenantRows(rows, this.ctx, 'PageMetricSnapshot');
+    return normalized.map((cutoff) => {
+      const row = safeRows.find((candidate) => candidate.metricDate <= cutoff);
+      return {
+        cutoff,
+        snapshot: row ? { value: row.value, metricDate: row.metricDate } : null,
+      };
+    });
+  }
+
   static async latestLifetimeAt(
     ctx: TenantContext,
     pageIds: string[],

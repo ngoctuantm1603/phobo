@@ -1,4 +1,4 @@
-import type { Campaign, CampaignStatus, Prisma } from '@prisma/client';
+import type { Prisma, Campaign, CampaignKind, CampaignStatus } from '@prisma/client';
 import {
   TenantRepository,
   assertTenantRow,
@@ -9,6 +9,7 @@ import {
   type Page,
 } from './base.js';
 import { withTenantTx } from './unit-of-work.js';
+import { lockCrossPromoRateKey } from '../tooling/claim.js';
 
 export type CampaignDetail = Prisma.CampaignGetPayload<{
   include: {
@@ -21,6 +22,8 @@ export type CampaignDetail = Prisma.CampaignGetPayload<{
 export interface CreateCampaignInput {
   name: string;
   brandId?: string | null;
+  kind?: CampaignKind;
+  targetPageId?: string | null;
   startsAt: Date;
   endsAt?: Date | null;
   settings: Prisma.InputJsonValue;
@@ -28,15 +31,18 @@ export interface CreateCampaignInput {
 }
 
 export type UpdateCampaignInput = Partial<
-  Pick<CreateCampaignInput, 'name' | 'brandId' | 'startsAt' | 'endsAt' | 'settings'>
+  Pick<CreateCampaignInput, 'name' | 'brandId' | 'kind' | 'targetPageId' | 'startsAt' | 'endsAt' | 'settings'>
 >;
 
 export class CampaignRepository extends TenantRepository {
-  async list(query: CursorQuery & { status?: CampaignStatus } = {}): Promise<Page<Campaign>> {
+  async list(
+    query: CursorQuery & { status?: CampaignStatus; kind?: CampaignKind } = {},
+  ): Promise<Page<Campaign>> {
     const limit = clampLimit(query.limit);
     const rows = await this.db.campaign.findMany({
       where: {
         ...(query.status ? { status: query.status } : {}),
+        ...(query.kind ? { kind: query.kind } : {}),
         ...(query.cursor ? { id: { gt: query.cursor } } : {}),
       },
       orderBy: { id: 'asc' },
@@ -68,6 +74,8 @@ export class CampaignRepository extends TenantRepository {
         organizationId: this.organizationId,
         name: input.name,
         brandId: input.brandId ?? null,
+        kind: input.kind ?? 'standard',
+        targetPageId: input.targetPageId ?? null,
         startsAt: input.startsAt,
         endsAt: input.endsAt ?? null,
         settings: input.settings,
@@ -83,6 +91,8 @@ export class CampaignRepository extends TenantRepository {
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.brandId !== undefined ? { brandId: input.brandId } : {}),
+        ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        ...(input.targetPageId !== undefined ? { targetPageId: input.targetPageId } : {}),
         ...(input.startsAt !== undefined ? { startsAt: input.startsAt } : {}),
         ...(input.endsAt !== undefined ? { endsAt: input.endsAt } : {}),
         ...(input.settings !== undefined ? { settings: input.settings } : {}),
@@ -170,6 +180,33 @@ export class CampaignRepository extends TenantRepository {
       nextScheduledAt: next?.scheduledAt ?? null,
       lastPublishedAt: last?.publishedAt ?? null,
     };
+  }
+
+  async hasCrossPromoPublicationOnDay(input: {
+    targetPageId: string;
+    sourcePageId: string;
+    from: Date;
+    toExclusive: Date;
+  }): Promise<boolean> {
+    const count = await this.db.publication.count({
+      where: {
+        facebookPageId: input.sourcePageId,
+        scheduledAt: { gte: input.from, lt: input.toExclusive },
+        status: { not: 'cancelled' },
+        campaign: {
+          is: {
+            kind: 'cross_promo',
+            targetPageId: input.targetPageId,
+          },
+        },
+      },
+    });
+    return count > 0;
+  }
+
+  async lockCrossPromoRateKey(targetPageId: string, sourcePageId: string, localDay: string): Promise<void> {
+    const key = [this.organizationId, targetPageId, sourcePageId, localDay].join(':');
+    await lockCrossPromoRateKey(this.db, key);
   }
 
   async bulkCancelScheduled(campaignId: string): Promise<number> {

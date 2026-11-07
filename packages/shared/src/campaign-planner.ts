@@ -60,6 +60,10 @@ export const campaignSettingsSchema = z
 
 export type CampaignSettings = z.infer<typeof campaignSettingsSchema>;
 
+export function withCrossPromoRateLimit(settings: CampaignSettings): CampaignSettings {
+  return { ...settings, maxPerPagePerDay: 1 };
+}
+
 export interface CampaignPlanTarget {
   pageId: string;
 }
@@ -77,6 +81,8 @@ export interface CampaignPlanItem {
 export interface CampaignResolvedPlanItem extends CampaignPlanItem {
   versionId: string;
   approvalId: string;
+  renderedBody?: string | null;
+  renderedLink?: string | null;
 }
 
 interface CampaignPlannerInput {
@@ -148,12 +154,14 @@ export function planCampaign(input: CampaignPlannerInput): CampaignPlanItem[] {
 /** Stable SHA-256 of frozen planned posts and their exact approvals. */
 export function campaignPlanHash(items: CampaignResolvedPlanItem[]): string {
   const normalized = items
-    .map(({ pageId, contentItemId, scheduledAtUtc, versionId, approvalId }) => ({
+    .map(({ pageId, contentItemId, scheduledAtUtc, versionId, approvalId, renderedBody, renderedLink }) => ({
       pageId,
       contentItemId,
       scheduledAtUtc,
       versionId,
       approvalId,
+      ...(renderedBody !== undefined ? { renderedBody } : {}),
+      ...(renderedLink !== undefined ? { renderedLink } : {}),
     }))
     .sort(
       (a, b) =>

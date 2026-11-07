@@ -25,15 +25,32 @@ export interface ContentValidationIssue {
   message: string;
 }
 
+export type ContentTemplateUsage = 'library' | 'standard' | 'cross_promo';
+
+export interface ContentValidationOptions {
+  templateUsage?: ContentTemplateUsage;
+}
+
+export interface CrossPromoTemplateTarget {
+  name?: string | null;
+  providerPageId?: string | null;
+}
+
+const CROSS_PROMO_TEMPLATE_VARIABLES = new Set(['target.name', 'target.mention', 'target.link']);
+const TEMPLATE_PATTERN = /\{\{\s*([^{}]+?)\s*\}\}/g;
+
 export function validateContentPayload(
   contentType: ContentTypeValue,
   input: ContentPayloadInput,
+  options: ContentValidationOptions = {},
 ): ContentValidationIssue[] {
   const issues: ContentValidationIssue[] = [];
   const body = input.body?.trim() ?? '';
   const link = input.linkUrl?.trim() ?? '';
   const media = input.media ?? [];
   const seedComments = input.seedComments ?? [];
+
+  issues.push(...validateTemplateVariables(body, options.templateUsage ?? 'library'));
 
   if (seedComments.length > 10) {
     issues.push({ field: 'seed_comments', message: 'Tối đa 10 seed comment' });
@@ -62,6 +79,52 @@ export function validateContentPayload(
     validateMediaCount(issues, media, 'video', 1, 1);
   }
   return issues;
+}
+
+export function validateTemplateVariables(
+  body: string,
+  usage: ContentTemplateUsage = 'library',
+): ContentValidationIssue[] {
+  const issues: ContentValidationIssue[] = [];
+  for (const variable of templateVariables(body)) {
+    if (!CROSS_PROMO_TEMPLATE_VARIABLES.has(variable)) {
+      issues.push({ field: 'body', message: `Biến mẫu không hỗ trợ: {{${variable}}}` });
+      continue;
+    }
+    if (usage === 'standard') {
+      issues.push({
+        field: 'body',
+        message: `Biến {{${variable}}} chỉ dùng cho chiến dịch cross_promo`,
+      });
+    }
+  }
+  return issues;
+}
+
+export function renderCrossPromoTemplate(
+  body: string | null,
+  target: CrossPromoTemplateTarget,
+): string | null {
+  if (body === null) return null;
+  const variables = templateVariables(body);
+  const invalid = variables.find((variable) => !CROSS_PROMO_TEMPLATE_VARIABLES.has(variable));
+  if (invalid) throw new Error(`Biến mẫu không hỗ trợ: {{${invalid}}}`);
+
+  const name = target.name?.trim() ?? '';
+  const providerPageId = target.providerPageId?.trim() ?? '';
+  const values: Record<string, string> = {
+    'target.name': name,
+    'target.mention': providerPageId ? `@[${providerPageId}]` : '',
+    'target.link': providerPageId ? `https://www.facebook.com/${encodeURIComponent(providerPageId)}` : '',
+  };
+  for (const variable of variables) {
+    if (!values[variable]) throw new Error(`Thiếu giá trị cho biến {{${variable}}}`);
+  }
+  return body.replace(TEMPLATE_PATTERN, (_match, raw: string) => values[raw.trim()] ?? _match);
+}
+
+function templateVariables(body: string): string[] {
+  return [...body.matchAll(TEMPLATE_PATTERN)].map((match) => match[1]!.trim());
 }
 
 export class ContentNotApprovedError extends Error {

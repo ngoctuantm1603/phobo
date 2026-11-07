@@ -13,6 +13,12 @@ import { showToast } from '../../components/Toast';
 
 export type ContentTypeName = 'text' | 'photo' | 'multi_photo' | 'link' | 'video' | 'reel' | 'story';
 
+export const CROSS_PROMO_TEMPLATE_VARIABLES = [
+  '{{target.name}}',
+  '{{target.mention}}',
+  '{{target.link}}',
+] as const;
+
 export interface ContentListRow {
   id: string;
   title: string;
@@ -244,6 +250,7 @@ export function ContentCreateScreen() {
               value={body}
               onChange={(e) => setBody(e.target.value)}
             />
+            <ContentTemplateVariablesHint />
             {!['video', 'reel', 'story'].includes(newType) && (
               <input
                 className="w-full rounded border p-2"
@@ -614,6 +621,7 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
                 onChange={(e) => setBody(e.target.value)}
                 placeholder="Body"
               />
+              <ContentTemplateVariablesHint />
               <input
                 className="w-full rounded border p-2"
                 value={linkUrl}
@@ -930,6 +938,21 @@ export function MediaPicker({
         single={single}
       />
     </div>
+  );
+}
+
+export function ContentTemplateVariablesHint() {
+  return (
+    <p className="text-xs text-slate-500">
+      Biến dành cho chiến dịch Đẩy chéo:{' '}
+      {CROSS_PROMO_TEMPLATE_VARIABLES.map((variable, index) => (
+        <span key={variable}>
+          {index > 0 ? ' · ' : ''}
+          <code>{variable}</code>
+        </span>
+      ))}
+      . Các biến được render theo Page mục tiêu khi preview/generate.
+    </p>
   );
 }
 

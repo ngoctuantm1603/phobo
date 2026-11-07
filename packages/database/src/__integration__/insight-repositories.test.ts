@@ -220,6 +220,15 @@ describe('INSIGHTS-01 database contracts', () => {
     expect(await PageMetricSnapshotRepository.latestLifetimeAt(tenantCtx(A), [pageId], DAY)).toEqual([
       { facebookPageId: pageId, value: 120n },
     ]);
+
+    const sparse = await repo.followersAtDates(pageId, [
+      new Date('2026-10-30T00:00:00.000Z'),
+      new Date('2026-10-31T00:00:00.000Z'),
+      DAY,
+      new Date('2026-11-08T00:00:00.000Z'),
+    ]);
+    expect(sparse.map((point) => point.snapshot?.value ?? null)).toEqual([null, 100n, 120n, 120n]);
+    expect(sparse[1]?.snapshot?.metricDate.toISOString().slice(0, 10)).toBe('2026-10-31');
   });
 
   it('system upsertMany ghi nhiều tenant và composite FK chặn org/page mismatch', async () => {
