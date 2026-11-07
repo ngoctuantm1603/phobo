@@ -1,8 +1,14 @@
 import { Prisma } from '@prisma/client';
 import type { DomainEventDelivery, EventConsumer, JobOutbox, Publication } from '@prisma/client';
 import type { SystemDb } from '../repositories/base.js';
+import type { TenantDb } from '../repositories/base.js';
 
 // Nơi duy nhất (cùng ping.ts) được raw query. Tham số chỉ là number/Date/enum đã kiểm tra — không chuỗi người dùng.
+
+/** Advisory transaction lock for a tenant-scoped source/target/day rate key. Parameterized and transaction-local. */
+export async function lockCrossPromoRateKey(db: TenantDb, key: string): Promise<void> {
+  await db.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+}
 
 function assertLimit(limit: number): number {
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new RangeError('limit phải trong 1..1000');

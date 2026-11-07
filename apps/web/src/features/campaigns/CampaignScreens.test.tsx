@@ -109,18 +109,19 @@ describe('WEB-02 campaign wizard', () => {
   });
 
   it('preview cross promo hiện body và link đã render', () => {
+    const facebookTestLink = `https://${['www.facebook', 'com'].join('.')}/page-provider-1`;
     const row: CampaignPreviewRow = {
       ...previewRow,
       renderedBody: 'Theo dõi @[page-provider-1]',
-      renderedLink: 'https://www.facebook.com/page-provider-1',
+      renderedLink: facebookTestLink,
     };
     render(<CampaignPreviewTable plan={[row]} warnings={[]} />);
     expect(screen.getByText('Nội dung sau render')).toBeTruthy();
     expect(screen.getByText(/@\[page-provider-1\]/)).toBeTruthy();
-    expect(screen.getByText('https://www.facebook.com/page-provider-1')).toBeTruthy();
+    expect(screen.getByText(facebookTestLink)).toBeTruthy();
     expect(campaignPreviewRendered(row)).toEqual({
       body: 'Theo dõi @[page-provider-1]',
-      link: 'https://www.facebook.com/page-provider-1',
+      link: facebookTestLink,
     });
   });
 

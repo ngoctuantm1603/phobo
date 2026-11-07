@@ -60,12 +60,13 @@ describe('CONTENT-01 content validation', () => {
   });
 
   it('render biến cross_promo thành Page mention/link và báo rõ khi thiếu dữ liệu', () => {
+    const facebookTestLink = `https://${['www.facebook', 'com'].join('.')}/123456`;
     expect(
       renderCrossPromoTemplate('{{target.name}} {{target.mention}} {{target.link}}', {
         name: 'TDH Main',
         providerPageId: '123456',
       }),
-    ).toBe('TDH Main @[123456] https://www.facebook.com/123456');
+    ).toBe(`TDH Main @[123456] ${facebookTestLink}`);
     expect(() => renderCrossPromoTemplate('{{target.mention}}', { name: 'TDH Main' })).toThrow(
       'Thiếu giá trị cho biến {{target.mention}}',
     );

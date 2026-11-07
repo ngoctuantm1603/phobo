@@ -1,4 +1,4 @@
-import { Prisma, type Campaign, type CampaignKind, type CampaignStatus } from '@prisma/client';
+import type { Prisma, Campaign, CampaignKind, CampaignStatus } from '@prisma/client';
 import {
   TenantRepository,
   assertTenantRow,
@@ -9,6 +9,7 @@ import {
   type Page,
 } from './base.js';
 import { withTenantTx } from './unit-of-work.js';
+import { lockCrossPromoRateKey } from '../tooling/claim.js';
 
 export type CampaignDetail = Prisma.CampaignGetPayload<{
   include: {
@@ -205,7 +206,7 @@ export class CampaignRepository extends TenantRepository {
 
   async lockCrossPromoRateKey(targetPageId: string, sourcePageId: string, localDay: string): Promise<void> {
     const key = [this.organizationId, targetPageId, sourcePageId, localDay].join(':');
-    await this.db.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+    await lockCrossPromoRateKey(this.db, key);
   }
 
   async bulkCancelScheduled(campaignId: string): Promise<number> {
