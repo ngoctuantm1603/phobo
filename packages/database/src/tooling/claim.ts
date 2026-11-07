@@ -1,5 +1,10 @@
 import { Prisma } from '../generated/prisma/client.js';
-import type { DomainEventDelivery, EventConsumer, JobOutbox, Publication } from '../generated/prisma/client.js';
+import type {
+  DomainEventDelivery,
+  EventConsumer,
+  JobOutbox,
+  Publication,
+} from '../generated/prisma/client.js';
 import type { SystemDb } from '../repositories/base.js';
 import type { TenantDb } from '../repositories/base.js';
 
