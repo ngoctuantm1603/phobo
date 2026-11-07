@@ -60,11 +60,11 @@ function placeholderKeys(env) {
 
 function hasMigrateImage(compose) {
   const lines = compose.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^  migrate:\s*$/.test(line));
+  const start = lines.findIndex((line) => /^ {2}migrate:\s*$/.test(line));
   if (start < 0) return false;
   for (let i = start + 1; i < lines.length; i++) {
-    if (/^  \S/.test(lines[i])) break;
-    if (/^    image:\s*phobo-migrate(?::|\s|$)/.test(lines[i])) return true;
+    if (/^ {2}\S/.test(lines[i])) break;
+    if (/^ {4}image:\s*phobo-migrate(?::|\s|$)/.test(lines[i])) return true;
   }
   return false;
 }
