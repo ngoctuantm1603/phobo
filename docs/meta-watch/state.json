@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-11-07T05:04:29.651Z",
+  "sources": {
+    "graph-api-changelog": {
+      "url": "https://developers.facebook.com/docs/graph-api/changelog/",
+      "hash": "d96339019fa9d95188863e2a354652e294e16e2eebf556c762b813fd6de1723b",
+      "capturedAt": "2026-11-07T05:04:29.651Z"
+    },
+    "graph-api-versions": {
+      "url": "https://developers.facebook.com/docs/graph-api/changelog/versions/",
+      "hash": "12ab1fd26deaa21121e195f303d5b810062452135b1442ac3b4ba441dc24bb3f",
+      "capturedAt": "2026-11-07T05:04:29.651Z"
+    },
+    "marketing-api-changelog": {
+      "url": "https://developers.facebook.com/docs/marketing-api/changelog/",
+      "hash": "d96339019fa9d95188863e2a354652e294e16e2eebf556c762b813fd6de1723b",
+      "capturedAt": "2026-11-07T05:04:29.651Z"
+    }
+  },
+  "graph": {
+    "configuredVersion": "v26.0",
+    "latestVersion": "v27.0",
+    "configuredExpiresAt": null
+  }
+}

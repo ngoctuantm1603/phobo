@@ -118,6 +118,7 @@ Runbook production, Caddy, backup/restore và rollback: [`docs/DEPLOY.md`](./DEP
 - Mọi Graph call đi qua adapter; token đặt trong `Authorization: Bearer`, telemetry chỉ log operation/page/status/latency/usage, không log URL/body/token.
 - Upload ảnh nhận bytes qua `MetaAdapterOptions.loadMedia(storageKey)` để package adapter không phụ thuộc `packages/storage`; PUBLISH-01 chịu trách nhiệm kiểm tra SHA-256 trước khi gọi adapter.
 - Test/integration không gọi Meta thật: `import { FakeMetaAdapter } from '@phobo/meta-adapter/testing'`; fake hỗ trợ page in-memory, cursor, `failNext(op, kind)` và `callCount(op)`.
+- Changelog/version của Meta được watcher tuần kiểm tra tự động; snapshot, quy tắc mở issue và cảnh báo `< 90 ngày` xem [`docs/META-API-WATCH.md`](./META-API-WATCH.md).
 
 ## Viết processor (OUTBOX-01)
 
