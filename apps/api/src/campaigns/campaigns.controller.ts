@@ -22,11 +22,14 @@ import { CampaignsService } from './campaigns.service.js';
 
 const uuid = z.string().uuid();
 const iso = z.string().datetime({ offset: true });
+const campaignKind = z.enum(['standard', 'cross_promo']);
 const rawSettings = z.custom<unknown>((value) => value !== undefined, { message: 'settings bắt buộc' });
 const campaignCreate = z
   .object({
     name: z.string().trim().min(1).max(500),
     brand_id: uuid.nullable().optional(),
+    kind: campaignKind.optional(),
+    target_page_id: uuid.nullable().optional(),
     starts_at: iso.optional(),
     ends_at: iso.nullable().optional(),
     settings: rawSettings,
@@ -53,10 +56,12 @@ export class CampaignsController {
     @CurrentTenant() ctx: TenantContext,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
+    @Query('kind') kind?: string,
   ) {
     return this.service.list(ctx, {
       cursor: cursor ? parse(uuid, cursor) : undefined,
       limit: limit ? parse(z.coerce.number().int().min(1).max(200), limit) : undefined,
+      kind: kind ? parse(campaignKind, kind) : undefined,
     });
   }
 
@@ -72,9 +77,25 @@ export class CampaignsController {
   }
 
   @Can('campaign.manage', { collection: true })
+  @Get('source-suggestions')
+  sourceSuggestions(
+    @Query('target_page_id') targetPageId: string | undefined,
+    @CurrentTenant() ctx: TenantContext,
+    @CurrentActor() actor: RequestActor,
+  ) {
+    return this.service.sourceSuggestions(ctx, actor, parse(uuid, targetPageId));
+  }
+
+  @Can('campaign.manage', { collection: true })
   @Get(':id')
   get(@Param('id') id: string, @CurrentTenant() ctx: TenantContext) {
     return this.service.get(ctx, parse(uuid, id));
+  }
+
+  @Can('campaign.manage')
+  @Get(':id/growth')
+  growth(@Param('id') id: string, @CurrentTenant() ctx: TenantContext) {
+    return this.service.growth(ctx, parse(uuid, id));
   }
 
   @Can('campaign.manage')

@@ -11,8 +11,10 @@ import {
   FacebookPageRepository,
   OrganizationRepository,
   PageGrantRepository,
+  PageMetricSnapshotRepository,
   PublicationRepository,
   withTenantTx,
+  type CampaignKind,
   type Prisma,
   type TenantDb,
 } from '@phobo/database';
@@ -25,6 +27,9 @@ import {
   campaignSettingsSchema,
   planCampaign,
   publicationFingerprint,
+  renderCrossPromoTemplate,
+  validateContentPayload,
+  withCrossPromoRateLimit,
   type CampaignResolvedPlanItem,
   type CampaignSettings,
   type TenantContext,
@@ -64,14 +69,24 @@ interface ResolvedCampaignContent {
   contentType: string;
   body: string | null;
   link: string | null;
-  media: Array<{ mediaId: string; storageKey: string; sha256: string }>;
+  media: Array<{
+    mediaId: string;
+    storageKey: string;
+    sha256: string;
+    kind: 'image' | 'video';
+    status: 'processing' | 'ready' | 'invalid';
+  }>;
   seedComments: string[];
   variantId: string | null;
 }
 
+type CampaignTargetPage = NonNullable<Awaited<ReturnType<FacebookPageRepository['findById']>>>;
+
 type CampaignMutation = {
   name?: string;
   brand_id?: string | null;
+  kind?: CampaignKind;
+  target_page_id?: string | null;
   starts_at?: string;
   ends_at?: string | null;
   settings?: unknown;
@@ -81,7 +96,7 @@ type CampaignMutation = {
 export class CampaignsService {
   constructor(@Inject(AuditService) private readonly audit: AuditService) {}
 
-  async list(ctx: TenantContext, query: { cursor?: string; limit?: number }) {
+  async list(ctx: TenantContext, query: { cursor?: string; limit?: number; kind?: CampaignKind }) {
     const page = await new CampaignRepository(ctx).list(query);
     return { data: page.data, next_cursor: page.nextCursor };
   }
@@ -92,6 +107,97 @@ export class CampaignsService {
     return { data: campaign };
   }
 
+  async sourceSuggestions(ctx: TenantContext, actor: RequestActor, targetPageId: string) {
+    const pages = new FacebookPageRepository(ctx);
+    const target = await pages.findById(targetPageId);
+    if (!target || target.status !== 'active') throw notFound('Không tìm thấy Page mục tiêu active');
+
+    const candidates = await pages.exportRows({ status: 'active' });
+    const groupData = await pages.groupsTagsForPages(candidates.map((page) => page.id));
+    const followers = new Map(
+      (await new PageMetricSnapshotRepository(ctx).latestLifetime(candidates.map((page) => page.id)))
+        .filter((row) => row.metric === 'followers_count')
+        .map((row) => [row.facebookPageId, metricNumber(row.value)] as const),
+    );
+    const targetFollowers = followers.get(target.id) ?? null;
+    const targetGroups = new Set((groupData.groups.get(target.id) ?? []).map((group) => group.id));
+
+    if (actor.role !== 'owner' && actor.role !== 'admin') {
+      actor.pageGrants ??= await new PageGrantRepository(ctx).mapForUser(actor.userId);
+    }
+
+    const data = candidates
+      .filter((page) => page.id !== target.id)
+      .filter((page) => (page.capabilities as { canPublish?: boolean } | null)?.canPublish === true)
+      .filter((page) => can(actor, 'publication.schedule', { pageId: page.id }))
+      .map((page) => {
+        const sharedGroupIds = (groupData.groups.get(page.id) ?? [])
+          .map((group) => group.id)
+          .filter((groupId) => targetGroups.has(groupId));
+        const sameBrand = !!target.brandId && page.brandId === target.brandId;
+        return {
+          page_id: page.id,
+          name: page.name,
+          followers: followers.get(page.id) ?? null,
+          brand_id: page.brandId,
+          same_brand: sameBrand,
+          shared_group_ids: sharedGroupIds,
+          eligible_group: sameBrand || sharedGroupIds.length > 0,
+        };
+      })
+      .filter((page) => page.eligible_group)
+      .filter(
+        (page) =>
+          targetFollowers !== null && page.followers !== null && page.followers >= targetFollowers,
+      )
+      .map(({ eligible_group: _eligibleGroup, ...page }) => page)
+      .sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0) || a.name.localeCompare(b.name));
+
+    return {
+      target: { page_id: target.id, name: target.name, followers: targetFollowers },
+      data,
+    };
+  }
+
+  async growth(ctx: TenantContext, id: string) {
+    const campaigns = new CampaignRepository(ctx);
+    const campaign = await campaigns.findById(id);
+    if (!campaign) throw notFound();
+    if (campaign.kind !== 'cross_promo' || !campaign.targetPageId) {
+      throw validation('Growth chỉ áp dụng cho campaign cross_promo');
+    }
+    const target = await new FacebookPageRepository(ctx).findById(campaign.targetPageId);
+    if (!target) throw notFound('Không tìm thấy Page mục tiêu');
+
+    const settings = campaignSettingsSchema.parse(campaign.settings);
+    const t0Date = localDateOnly(campaign.startsAt, settings.timezone);
+    const cutoffs = [addUtcDays(t0Date, -14), t0Date, addUtcDays(t0Date, 7), addUtcDays(t0Date, 14)];
+    const [baselineRow, t0Row, t7Row, t14Row] = await new PageMetricSnapshotRepository(ctx).followersAtDates(
+      target.id,
+      cutoffs,
+    );
+    const baseline = snapshotPoint(cutoffs[0]!, baselineRow?.snapshot ?? null);
+    const t0 = snapshotPoint(cutoffs[1]!, t0Row?.snapshot ?? null);
+    const t7 = growthPoint(cutoffs[2]!, t7Row?.snapshot ?? null, t0.followers);
+    const t14 = growthPoint(cutoffs[3]!, t14Row?.snapshot ?? null, t0.followers);
+    const baselineComparison = deltaPair(t0.followers, baseline.followers);
+    const progress = await campaigns.publicationProgress(id);
+
+    return {
+      data: {
+        campaign_id: campaign.id,
+        target_page_id: target.id,
+        target_page_name: target.name,
+        published_count: progress.counts.published ?? 0,
+        baseline,
+        t0,
+        t7,
+        t14,
+        baseline_comparison: baselineComparison,
+      },
+    };
+  }
+
   async create(
     ctx: TenantContext,
     actor: RequestActor,
@@ -99,6 +205,8 @@ export class CampaignsService {
     req: FastifyRequest,
   ) {
     const settings = await this.parseSettings(ctx, input.settings);
+    const kind = input.kind ?? 'standard';
+    const targetPageId = input.target_page_id ?? null;
     const startsAt = new Date(input.starts_at ?? settings.schedule.startAt);
     const endsAt =
       input.ends_at === undefined
@@ -112,9 +220,12 @@ export class CampaignsService {
       if (input.brand_id && !(await new BrandRepository(ctx, tx).findById(input.brand_id))) {
         throw notFound('Không tìm thấy brand');
       }
+      await this.assertCampaignShape(ctx, tx, kind, targetPageId);
       const row = await new CampaignRepository(ctx, tx).create({
         name: input.name,
         brandId: input.brand_id,
+        kind,
+        targetPageId,
         startsAt,
         endsAt,
         settings: settings as Prisma.InputJsonValue,
@@ -134,7 +245,7 @@ export class CampaignsService {
   async update(ctx: TenantContext, id: string, input: CampaignMutation, req: FastifyRequest) {
     return withTenantTx(ctx, async (tx) => {
       const repo = new CampaignRepository(ctx, tx);
-      const current = await repo.findById(id);
+      const current = await repo.findWithRelations(id);
       if (!current) throw notFound();
       if (!['draft', 'paused'].includes(current.status)) throw conflict('Chỉ sửa campaign draft/paused');
       if (input.brand_id && !(await new BrandRepository(ctx, tx).findById(input.brand_id))) {
@@ -142,9 +253,20 @@ export class CampaignsService {
       }
       const settings =
         input.settings !== undefined ? await this.parseSettings(ctx, input.settings) : undefined;
+      const kind = input.kind ?? current.kind;
+      const targetPageId = input.target_page_id !== undefined ? input.target_page_id : current.targetPageId;
+      await this.assertCampaignShape(
+        ctx,
+        tx,
+        kind,
+        targetPageId,
+        current.targets.map((target) => target.facebookPageId),
+      );
       const row = await repo.update(id, {
         name: input.name,
         brandId: input.brand_id,
+        kind: input.kind,
+        targetPageId: input.target_page_id,
         startsAt: input.starts_at ? new Date(input.starts_at) : undefined,
         endsAt: input.ends_at === undefined ? undefined : input.ends_at ? new Date(input.ends_at) : null,
         settings: settings as Prisma.InputJsonValue | undefined,
@@ -180,6 +302,12 @@ export class CampaignsService {
       const direct = await Promise.all((input.page_ids ?? []).map((pageId) => pages.findById(pageId)));
       if (direct.some((page) => !page)) throw notFound('Một hoặc nhiều Page không thuộc organization');
       const ids = [...new Set([...(input.page_ids ?? []), ...fromGroups])];
+      if (campaign.kind === 'cross_promo' && !campaign.targetPageId) {
+        throw validation('Hãy chọn Page mục tiêu trước khi lưu Page nguồn');
+      }
+      if (campaign.kind === 'cross_promo' && campaign.targetPageId && ids.includes(campaign.targetPageId)) {
+        throw validation('Page mục tiêu không thể đồng thời là Page nguồn');
+      }
       const updated = await repo.replaceTargets(id, ids);
       if (!updated) throw conflict('Campaign không ở trạng thái cho phép sửa');
       await this.audit.record(
@@ -234,6 +362,11 @@ export class CampaignsService {
       throw conflict('Campaign đã kết thúc');
     }
     const settings = campaignSettingsSchema.parse(campaign.settings);
+    const planningSettings = campaign.kind === 'cross_promo' ? withCrossPromoRateLimit(settings) : settings;
+    const targetPage =
+      campaign.kind === 'cross_promo'
+        ? await this.requireTargetPage(ctx, db, campaign.targetPageId)
+        : null;
     if (actor.role !== 'owner' && actor.role !== 'admin') {
       actor.pageGrants ??= await new PageGrantRepository(ctx, db).mapForUser(actor.userId);
     }
@@ -242,6 +375,14 @@ export class CampaignsService {
     const pages = campaign.targets
       .map((target) => target.facebookPage)
       .filter((page) => {
+        if (campaign.kind === 'cross_promo' && page.id === campaign.targetPageId) {
+          excluded.push({
+            code: 'CROSS_PROMO_TARGET_AS_SOURCE',
+            pageId: page.id,
+            message: 'Page mục tiêu không thể đồng thời là Page nguồn',
+          });
+          return false;
+        }
         if (
           page.status !== 'active' ||
           page.archivedAt ||
@@ -273,7 +414,7 @@ export class CampaignsService {
       campaignId: campaign.id,
       targets: pages.map((page) => ({ pageId: page.id })),
       contents: contentRows.map((content) => ({ contentItemId: content.id })),
-      settings,
+      settings: planningSettings,
       now: planningNow,
     });
     const pageNames = new Map(pages.map((page) => [page.id, page.name]));
@@ -284,6 +425,30 @@ export class CampaignsService {
     for (const item of planned) {
       try {
         const resolved = await this.resolveForPage(ctx, db, item.contentItemId, item.pageId);
+        const templateIssues = validateContentPayload(
+          resolved.contentType as Parameters<typeof validateContentPayload>[0],
+          {
+            body: resolved.body,
+            linkUrl: resolved.link,
+            media: resolved.media.map((media) => ({
+              id: media.mediaId,
+              kind: media.kind,
+              status: media.status,
+            })),
+            seedComments: resolved.seedComments,
+          },
+          { templateUsage: campaign.kind === 'cross_promo' ? 'cross_promo' : 'standard' },
+        );
+        if (templateIssues.length) {
+          excluded.push({
+            code: 'CONTENT_TEMPLATE_INVALID',
+            pageId: item.pageId,
+            contentId: item.contentItemId,
+            message: templateIssues.map((issue) => issue.message).join('; '),
+          });
+          continue;
+        }
+        const rendered = this.renderForCampaign(campaign.kind, resolved, targetPage);
         const at = new Date(item.scheduledAtUtc);
         const conflicts = await publications.findConflicts(
           item.pageId,
@@ -313,12 +478,28 @@ export class CampaignsService {
         }
         previous.push(at.getTime());
         inPlan.set(key, previous);
+        if (
+          campaign.kind === 'cross_promo' &&
+          campaign.targetPageId &&
+          (await this.hasCrossPromoRateConflict(ctx, db, campaign.targetPageId, item.pageId, at, settings.timezone))
+        ) {
+          warnings.push({
+            code: 'CROSS_PROMO_RATE',
+            pageId: item.pageId,
+            contentId: item.contentItemId,
+            scheduledAt: item.scheduledAtUtc,
+            message: 'Page nguồn đã có bài đẩy chéo tới Page mục tiêu trong ngày này',
+          });
+        }
         plan.push({
           ...item,
           versionId: resolved.versionId,
           approvalId: resolved.approvalId,
           pageName: pageNames.get(item.pageId) ?? item.pageId,
           contentTitle: contentTitles.get(item.contentItemId) ?? item.contentItemId,
+          ...(campaign.kind === 'cross_promo'
+            ? { renderedBody: rendered.body, renderedLink: rendered.link }
+            : {}),
         });
       } catch (error) {
         if (!(error instanceof ContentNotApprovedError) && !(error instanceof AppError)) throw error;
@@ -376,6 +557,12 @@ export class CampaignsService {
         const campaign = await campaigns.findById(campaignId);
         if (!campaign) throw notFound();
         if (!['draft', 'active', 'paused'].includes(campaign.status)) throw conflict('Campaign đã đóng');
+        const settings = campaignSettingsSchema.parse(campaign.settings);
+        await this.assertCrossPromoRate(ctx, tx, campaign, preview.plan, settings.timezone);
+        const targetPage =
+          campaign.kind === 'cross_promo'
+            ? await this.requireTargetPage(ctx, tx, campaign.targetPageId)
+            : null;
         const idempotent = await generations.createIdempotent(
           {
             campaignId,
@@ -422,10 +609,17 @@ export class CampaignsService {
           if (resolved.versionId !== item.versionId || resolved.approvalId !== item.approvalId) {
             throw new AppError(ErrorCodes.PLAN_CHANGED, 'Frozen content đã thay đổi', 409);
           }
+          const rendered = this.renderForCampaign(campaign.kind, resolved, targetPage);
+          if (
+            campaign.kind === 'cross_promo' &&
+            (rendered.body !== item.renderedBody || rendered.link !== item.renderedLink)
+          ) {
+            throw new AppError(ErrorCodes.PLAN_CHANGED, 'Nội dung đẩy chéo đã thay đổi', 409);
+          }
           const payload = {
             content_type: resolved.contentType,
-            body: resolved.body,
-            link: resolved.link,
+            body: rendered.body,
+            link: rendered.link,
             media: resolved.media.map((media) => ({
               media_id: media.mediaId,
               storage_key: media.storageKey,
@@ -436,8 +630,8 @@ export class CampaignsService {
           const fingerprint = publicationFingerprint({
             pageId: item.pageId,
             contentType: resolved.contentType,
-            body: resolved.body,
-            link: resolved.link,
+            body: rendered.body,
+            link: rendered.link,
             media: resolved.media,
           });
           const publication = await publications.createFrozenIfNoConflict({
@@ -626,10 +820,118 @@ export class CampaignsService {
         mediaId: media.id,
         storageKey: media.storageKey,
         sha256: media.sha256,
+        kind: media.kind,
+        status: media.status,
       })),
       seedComments: item.currentVersion.seedComments,
       variantId: variant?.id ?? null,
     };
+  }
+
+  private async assertCampaignShape(
+    ctx: TenantContext,
+    db: TenantDb | undefined,
+    kind: CampaignKind,
+    targetPageId: string | null,
+    sourcePageIds: string[] = [],
+  ): Promise<void> {
+    if (kind === 'standard') {
+      if (targetPageId) throw validation('Campaign standard không nhận target_page_id');
+      return;
+    }
+    if (!targetPageId) return;
+    await this.requireTargetPage(ctx, db, targetPageId);
+    if (sourcePageIds.includes(targetPageId)) {
+      throw validation('Page mục tiêu không thể đồng thời là Page nguồn');
+    }
+  }
+
+  private async requireTargetPage(
+    ctx: TenantContext,
+    db: TenantDb | undefined,
+    targetPageId: string | null,
+  ): Promise<CampaignTargetPage> {
+    if (!targetPageId) throw validation('Campaign cross_promo bắt buộc target_page_id');
+    const page = await new FacebookPageRepository(ctx, db).findById(targetPageId);
+    if (!page || page.status !== 'active') throw notFound('Không tìm thấy Page mục tiêu active');
+    return page;
+  }
+
+  private renderForCampaign(
+    kind: CampaignKind,
+    resolved: ResolvedCampaignContent,
+    targetPage: CampaignTargetPage | null,
+  ): { body: string | null; link: string | null } {
+    if (kind !== 'cross_promo') return { body: resolved.body, link: resolved.link };
+    if (!targetPage) throw validation('Thiếu Page mục tiêu để render nội dung đẩy chéo');
+    try {
+      return {
+        body: renderCrossPromoTemplate(resolved.body, {
+          name: targetPage.name,
+          providerPageId: targetPage.providerPageId,
+        }),
+        link: resolved.link,
+      };
+    } catch (error) {
+      throw validation(error instanceof Error ? error.message : 'Không thể render biến cross_promo');
+    }
+  }
+
+  private async hasCrossPromoRateConflict(
+    ctx: TenantContext,
+    db: TenantDb | undefined,
+    targetPageId: string,
+    sourcePageId: string,
+    scheduledAt: Date,
+    timezone: string,
+  ): Promise<boolean> {
+    const window = localDayWindow(scheduledAt, timezone);
+    return new CampaignRepository(ctx, db).hasCrossPromoPublicationOnDay({
+      targetPageId,
+      sourcePageId,
+      from: window.from,
+      toExclusive: window.toExclusive,
+    });
+  }
+
+  private async assertCrossPromoRate(
+    ctx: TenantContext,
+    db: TenantDb,
+    campaign: { kind: CampaignKind; targetPageId: string | null },
+    plan: PreviewPlanItem[],
+    timezone: string,
+  ): Promise<void> {
+    if (campaign.kind !== 'cross_promo') return;
+    if (!campaign.targetPageId) throw validation('Campaign cross_promo bắt buộc target_page_id');
+    const repo = new CampaignRepository(ctx, db);
+    const keys = plan
+      .map((item) => ({
+        item,
+        day: localDayKey(new Date(item.scheduledAtUtc), timezone),
+      }))
+      .sort((a, b) => a.item.pageId.localeCompare(b.item.pageId) || a.day.localeCompare(b.day));
+    const seen = new Set<string>();
+    for (const { item, day } of keys) {
+      const key = `${item.pageId}:${day}`;
+      if (seen.has(key)) {
+        throw crossPromoRate(campaign.targetPageId, item.pageId, day);
+      }
+      seen.add(key);
+      await repo.lockCrossPromoRateKey(campaign.targetPageId, item.pageId, day);
+    }
+    for (const { item, day } of keys) {
+      const window = localDayWindow(new Date(item.scheduledAtUtc), timezone);
+      if (
+        await repo.hasCrossPromoPublicationOnDay({
+          targetPageId: campaign.targetPageId,
+          sourcePageId: item.pageId,
+          from: window.from,
+          toExclusive: window.toExclusive,
+        })
+      ) {
+        throw crossPromoRate(campaign.targetPageId, item.pageId, day);
+      }
+    }
   }
 
   private async parseSettings(ctx: TenantContext, raw: unknown): Promise<CampaignSettings> {
@@ -663,6 +965,113 @@ function notFound(message = 'Không tìm thấy campaign'): AppError {
 
 function conflict(message: string): AppError {
   return new AppError(ErrorCodes.CONFLICT, message, 409);
+}
+
+function validation(message: string): AppError {
+  return new AppError(ErrorCodes.VALIDATION, message, 422);
+}
+
+function crossPromoRate(targetPageId: string, sourcePageId: string, day: string): AppError {
+  return new AppError(
+    ErrorCodes.CROSS_PROMO_RATE,
+    'Mỗi Page nguồn chỉ được đẩy chéo tối đa một bài/ngày tới cùng Page mục tiêu',
+    422,
+    { target_page_id: targetPageId, source_page_id: sourcePageId, day },
+  );
+}
+
+function metricNumber(value: bigint): number {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number)) {
+    throw new AppError(ErrorCodes.INTERNAL, 'Metric vượt giới hạn số an toàn', 500);
+  }
+  return number;
+}
+
+function snapshotPoint(cutoff: Date, snapshot: { value: bigint; metricDate: Date } | null) {
+  return {
+    date: dateKey(cutoff),
+    followers: snapshot ? metricNumber(snapshot.value) : null,
+    snapshot_date: snapshot ? dateKey(snapshot.metricDate) : null,
+  };
+}
+
+function growthPoint(
+  cutoff: Date,
+  snapshot: { value: bigint; metricDate: Date } | null,
+  baseline: number | null,
+) {
+  const point = snapshotPoint(cutoff, snapshot);
+  return { ...point, ...deltaPair(point.followers, baseline) };
+}
+
+export function deltaPair(current: number | null, baseline: number | null) {
+  if (current === null || baseline === null) return { delta: null, delta_pct: null };
+  return {
+    delta: current - baseline,
+    delta_pct: baseline === 0 ? null : ((current - baseline) / Math.abs(baseline)) * 100,
+  };
+}
+
+function addUtcDays(value: Date, days: number): Date {
+  return new Date(value.getTime() + days * 86_400_000);
+}
+
+function dateKey(value: Date): string {
+  return value.toISOString().slice(0, 10);
+}
+
+function localDateOnly(value: Date, timezone: string): Date {
+  const parts = zonedParts(value, timezone);
+  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
+}
+
+function localDayKey(value: Date, timezone: string): string {
+  return dateKey(localDateOnly(value, timezone));
+}
+
+function localDayWindow(value: Date, timezone: string) {
+  const localDate = localDateOnly(value, timezone);
+  const day = dateKey(localDate);
+  const nextDay = dateKey(addUtcDays(localDate, 1));
+  return {
+    from: utcFromLocalMidnight(day, timezone),
+    toExclusive: utcFromLocalMidnight(nextDay, timezone),
+  };
+}
+
+function utcFromLocalMidnight(day: string, timezone: string): Date {
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  const naiveUtc = Date.UTC(year, month - 1, date);
+  let candidate = naiveUtc;
+  for (let index = 0; index < 3; index++) {
+    const parts = zonedParts(new Date(candidate), timezone);
+    const represented = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+    candidate += naiveUtc - represented;
+  }
+  return new Date(candidate);
+}
+
+function zonedParts(value: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(value);
+  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? '0');
+  return {
+    year: read('year'),
+    month: read('month'),
+    day: read('day'),
+    hour: read('hour'),
+    minute: read('minute'),
+    second: read('second'),
+  };
 }
 
 function campaignPlanningBoundary(now = new Date()): Date {

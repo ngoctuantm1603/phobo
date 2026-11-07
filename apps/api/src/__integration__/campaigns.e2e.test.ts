@@ -330,6 +330,182 @@ describe('CAMPAIGN-01 API integration', () => {
     ).toBe(1);
   });
 
+  it('cross_promo renders frozen target variables, recommends sources, enforces daily rate, and reports sparse growth', async () => {
+    const owner = await login(ownerEmail, orgSlugA);
+    const brand = await sys.brand.create({
+      data: {
+        organizationId: orgA,
+        name: 'Growth Brand ' + stamp,
+        slug: 'growth-brand-' + stamp,
+      },
+    });
+    await sys.facebookPage.updateMany({
+      where: { id: { in: [page1, page2, page3] } },
+      data: { brandId: brand.id },
+    });
+    await sys.pageMetricSnapshot.createMany({
+      data: [
+        ['2026-10-26', page1, 90n],
+        ['2026-11-09', page1, 100n],
+        ['2026-11-16', page1, 115n],
+        ['2026-11-23', page1, 130n],
+        ['2026-11-23', page2, 250n],
+        ['2026-11-23', page3, 100n],
+      ].map(([day, facebookPageId, value]) => ({
+        organizationId: orgA,
+        facebookPageId: facebookPageId as string,
+        metric: 'followers_count' as const,
+        period: 'lifetime' as const,
+        metricDate: new Date(`${day as string}T00:00:00.000Z`),
+        value: value as bigint,
+      })),
+    });
+
+    const draft = await app.inject({
+      method: 'POST',
+      url: '/api/v1/campaigns',
+      headers: authHeaders(owner),
+      payload: { name: 'Cross promo draft', kind: 'cross_promo', settings },
+    });
+    expect(draft.statusCode).toBe(201);
+    const campaignId = draft.json<{ data: { id: string; kind: string; targetPageId: string | null } }>().data.id;
+    expect(draft.json<{ data: { kind: string; targetPageId: string | null } }>().data).toMatchObject({
+      kind: 'cross_promo',
+      targetPageId: null,
+    });
+
+    const sourceBeforeTarget = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/campaigns/${campaignId}/targets`,
+      headers: authHeaders(owner),
+      payload: { page_ids: [page2], group_ids: [], tag_ids: [] },
+    });
+    expect(sourceBeforeTarget.statusCode).toBe(422);
+
+    const setTarget = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/campaigns/${campaignId}`,
+      headers: authHeaders(owner),
+      payload: { target_page_id: page1 },
+    });
+    expect(setTarget.statusCode).toBe(200);
+
+    const targetAsSource = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/campaigns/${campaignId}/targets`,
+      headers: authHeaders(owner),
+      payload: { page_ids: [page1], group_ids: [], tag_ids: [] },
+    });
+    expect(targetAsSource.statusCode).toBe(422);
+
+    const suggestions = await app.inject({
+      method: 'GET',
+      url: `/api/v1/campaigns/source-suggestions?target_page_id=${page1}`,
+      headers: { cookie: owner.cookies },
+    });
+    expect(suggestions.statusCode).toBe(200);
+    expect(suggestions.json<SourceSuggestionsResponse>()).toMatchObject({
+      target: { page_id: page1, followers: 130 },
+      data: [expect.objectContaining({ page_id: page2, followers: 250, same_brand: true })],
+    });
+    expect(suggestions.json<SourceSuggestionsResponse>().data.some((row) => row.page_id === page3)).toBe(false);
+
+    const template = await createApprovedContent(
+      'Cross promo template',
+      'Theo dõi {{target.name}} tại {{target.mention}} {{target.link}}',
+    );
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: `/api/v1/campaigns/${campaignId}/targets`,
+          headers: authHeaders(owner),
+          payload: { page_ids: [page2], group_ids: [], tag_ids: [] },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: `/api/v1/campaigns/${campaignId}/contents`,
+          headers: authHeaders(owner),
+          payload: { content_item_ids: [template.itemId] },
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const previewResponse = await preview(owner, campaignId);
+    expect(previewResponse.statusCode).toBe(201);
+    const previewBody = previewResponse.json<PreviewResponse>();
+    expect(previewBody.plan).toHaveLength(1);
+    expect(previewBody.plan[0]?.renderedBody).toContain(`@[campaign-page-1-${stamp}]`);
+    expect(previewBody.plan[0]?.renderedBody).toContain(
+      `https://www.facebook.com/campaign-page-1-${stamp}`,
+    );
+
+    const generated = await generate(owner, campaignId, randomUUID(), previewBody.plan_hash);
+    expect(generated.statusCode).toBe(201);
+    expect(generated.json<GenerationResponse>().data.publication_count).toBe(1);
+    const publication = await sys.publication.findFirstOrThrow({ where: { campaignId } });
+    const frozen = publication.renderedPayload as { body?: string | null };
+    expect(frozen.body).toContain(`@[campaign-page-1-${stamp}]`);
+    expect(frozen.body).toContain(`https://www.facebook.com/campaign-page-1-${stamp}`);
+
+    await sys.publication.update({
+      where: { id: publication.id },
+      data: { status: 'published', publishedAt: new Date('2026-11-10T02:01:00.000Z') },
+    });
+    const growth = await app.inject({
+      method: 'GET',
+      url: `/api/v1/campaigns/${campaignId}/growth`,
+      headers: { cookie: owner.cookies },
+    });
+    expect(growth.statusCode).toBe(200);
+    expect(growth.json<GrowthResponse>().data).toMatchObject({
+      campaign_id: campaignId,
+      target_page_id: page1,
+      published_count: 1,
+      baseline: { date: '2026-10-27', followers: 90, snapshot_date: '2026-10-26' },
+      t0: { date: '2026-11-10', followers: 100, snapshot_date: '2026-11-09' },
+      t7: { date: '2026-11-17', followers: 115, snapshot_date: '2026-11-16', delta: 15, delta_pct: 15 },
+      t14: { date: '2026-11-24', followers: 130, snapshot_date: '2026-11-23', delta: 30, delta_pct: 30 },
+    });
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/api/v1/campaigns',
+      headers: authHeaders(owner),
+      payload: {
+        name: 'Cross promo rate duplicate',
+        kind: 'cross_promo',
+        target_page_id: page1,
+        settings,
+      },
+    });
+    expect(second.statusCode).toBe(201);
+    const secondId = second.json<{ data: { id: string } }>().data.id;
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/campaigns/${secondId}/targets`,
+      headers: authHeaders(owner),
+      payload: { page_ids: [page2], group_ids: [], tag_ids: [] },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/campaigns/${secondId}/contents`,
+      headers: authHeaders(owner),
+      payload: { content_item_ids: [template.itemId] },
+    });
+    const secondPreview = (await preview(owner, secondId)).json<PreviewResponse>();
+    expect(secondPreview.warnings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'CROSS_PROMO_RATE', pageId: page2 })]),
+    );
+    const limited = await generate(owner, secondId, randomUUID(), secondPreview.plan_hash);
+    expect(limited.statusCode).toBe(422);
+    expect(limited.json<{ error: { code: string } }>().error.code).toBe('CROSS_PROMO_RATE');
+  });
+
   it('enforces campaign.manage and filters manager targets by publish grant/capability; cross-tenant is 404', async () => {
     const [viewer, manager, otherOwner] = await Promise.all([
       login(viewerEmail, orgSlugA),
@@ -551,11 +727,30 @@ interface PreviewResponse {
     scheduledAtUtc: string;
     versionId: string;
     approvalId: string;
+    renderedBody?: string | null;
+    renderedLink?: string | null;
   }>;
   warnings: Array<{ code: string; pageId?: string; contentId?: string }>;
   excluded: Array<{ code: string; pageId?: string; contentId?: string }>;
   plan_hash: string;
   counts: { pages: number; contents: number; planned: number; excluded: number; warnings: number };
+}
+
+interface SourceSuggestionsResponse {
+  target: { page_id: string; followers: number | null };
+  data: Array<{ page_id: string; followers: number | null; same_brand: boolean }>;
+}
+
+interface GrowthResponse {
+  data: {
+    campaign_id: string;
+    target_page_id: string;
+    published_count: number;
+    baseline: { date: string; followers: number | null; snapshot_date: string | null };
+    t0: { date: string; followers: number | null; snapshot_date: string | null };
+    t7: { date: string; followers: number | null; snapshot_date: string | null; delta: number | null; delta_pct: number | null };
+    t14: { date: string; followers: number | null; snapshot_date: string | null; delta: number | null; delta_pct: number | null };
+  };
 }
 
 interface GenerationResponse {
