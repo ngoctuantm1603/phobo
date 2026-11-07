@@ -25,6 +25,12 @@ export const masterKeysSchema = z
     return keys;
   });
 
+const metaGraphVersionSchema = z
+  .string()
+  .trim()
+  .regex(/^v\d+\.\d+$/, 'META_GRAPH_VERSION phải có dạng vNN.N')
+  .default('v26.0');
+
 export const baseEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().url(),
@@ -54,6 +60,7 @@ export const apiEnvSchema = baseEnvSchema
     MEDIA_PATH: z.string().trim().min(1).default('/var/phobo/media'),
     META_APP_ID: z.string().trim().min(1).optional(),
     META_APP_SECRET: z.string().trim().min(1).optional(),
+    META_GRAPH_VERSION: metaGraphVersionSchema,
     META_REDIRECT_URI: z.string().url().default('http://localhost:3000/api/v1/meta/connect/callback'),
     META_SCOPES: z
       .string()
@@ -89,7 +96,7 @@ export const workerEnvSchema = baseEnvSchema.extend({
   MEDIA_PATH: z.string().trim().min(1).default('/var/phobo/media'),
   META_APP_ID: z.string().trim().min(1).optional(),
   META_APP_SECRET: z.string().trim().min(1).optional(),
-  META_GRAPH_VERSION: z.string().trim().min(1).optional(),
+  META_GRAPH_VERSION: metaGraphVersionSchema,
   OUTBOX_POLL_MS: z.coerce.number().int().min(100).max(60_000).default(2_000),
   OUTBOX_STALE_MS: z.coerce
     .number()

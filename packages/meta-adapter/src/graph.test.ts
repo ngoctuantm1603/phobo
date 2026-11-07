@@ -667,13 +667,31 @@ describe('GraphMetaAdapter', () => {
     expect(JSON.stringify(logger.info.mock.calls)).not.toContain('sensitive-token');
   });
 
-  it('createMetaAdapter đọc env tối thiểu và không nhận thiếu secret', () => {
+  it('createMetaAdapter đọc env tối thiểu, mặc định v26.0 và không nhận thiếu secret', () => {
     expect(() => createMetaAdapter({ META_APP_ID: 'a' })).toThrow('META_APP_SECRET');
-    expect(
-      createMetaAdapter(
-        { META_APP_ID: 'a', META_APP_SECRET: 'b', META_GRAPH_VERSION: 'v26.0' },
-        { fetch: queuedFetch().fetch },
-      ),
-    ).toBeInstanceOf(GraphMetaAdapter);
+    const adapter = createMetaAdapter(
+      { META_APP_ID: 'a', META_APP_SECRET: 'b' },
+      { fetch: queuedFetch().fetch },
+    );
+    expect(adapter).toBeInstanceOf(GraphMetaAdapter);
+    expect(new URL(adapter.buildAuthorizeUrl('state', 'https://app.test/callback', [])).pathname).toBe(
+      '/v26.0/dialog/oauth',
+    );
   });
+
+  it.each(['v26.0', 'v27.0'])(
+    'createMetaAdapter dùng META_GRAPH_VERSION=%s cho Graph/OAuth URL',
+    async (graphVersion) => {
+      const mock = queuedFetch(response({ data: [] }));
+      const adapter = createMetaAdapter(
+        { META_APP_ID: 'a', META_APP_SECRET: 'b', META_GRAPH_VERSION: graphVersion },
+        { fetch: mock.fetch },
+      );
+      expect(
+        new URL(adapter.buildAuthorizeUrl('state', 'https://app.test/callback', ['pages_show_list'])).pathname,
+      ).toBe(`/${graphVersion}/dialog/oauth`);
+      await adapter.listManagedPages('user-token');
+      expect(new URL(mock.calls[0]!.url).pathname).toBe(`/${graphVersion}/me/accounts`);
+    },
+  );
 });
