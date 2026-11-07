@@ -27,6 +27,7 @@ import { UnconfiguredMetaAdapter } from './unconfigured-meta.adapter.js';
         return createMetaAdapter({
           META_APP_ID: cfg.META_APP_ID,
           META_APP_SECRET: cfg.META_APP_SECRET,
+          META_GRAPH_VERSION: cfg.META_GRAPH_VERSION,
         });
       },
     },
