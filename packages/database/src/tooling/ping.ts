@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '../generated/prisma/client.js';
 import { getBasePrisma } from '../client.js';
 
 // Nơi duy nhất được dùng raw query (lint boundary). Chỉ ping, không nhận input người dùng.

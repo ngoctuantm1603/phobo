@@ -17,14 +17,10 @@
       "default": "./dist/testing/index.js"
     }
   },
-  "prisma": {
-    "schema": "prisma/schema.prisma",
-    "seed": "tsx --conditions=development src/seed.ts"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "generate": "prisma generate",
+    "generate": "prisma generate && node scripts/generate-tenant-metadata.mjs",
     "prisma:validate": "dotenv -e ../../.env -- prisma validate",
     "migrate:dev": "dotenv -e ../../.env -- prisma migrate dev",
     "migrate:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
@@ -37,10 +33,11 @@
   "dependencies": {
     "@phobo/auth": "workspace:*",
     "@phobo/shared": "workspace:*",
-    "@prisma/client": "^6.1.0"
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1"
   },
   "devDependencies": {
-    "prisma": "^6.1.0",
+    "prisma": "7.10.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^3.0.0"

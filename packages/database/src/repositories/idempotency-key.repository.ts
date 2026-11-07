@@ -1,4 +1,4 @@
-import type { IdempotencyKey, Prisma } from '@prisma/client';
+import type { IdempotencyKey, Prisma } from '../generated/prisma/client.js';
 import { TenantRepository, assertTenantRow } from './base.js';
 
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;

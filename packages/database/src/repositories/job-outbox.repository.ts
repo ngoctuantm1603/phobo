@@ -1,4 +1,4 @@
-import type { JobOutbox, OutboxKind, Prisma } from '@prisma/client';
+import type { JobOutbox, OutboxKind, Prisma } from '../generated/prisma/client.js';
 import { SystemRepository, TenantRepository } from './base.js';
 import { claimOutboxBatch } from '../tooling/claim.js';
 import { queryJobFailureCounts } from '../tooling/notification-alert-queries.js';

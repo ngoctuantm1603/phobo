@@ -1,4 +1,4 @@
-export { PrismaClient, Prisma } from '@prisma/client';
+export { PrismaClient, Prisma } from './generated/prisma/client.js';
 export type {
   Organization,
   User,
@@ -45,7 +45,7 @@ export type {
   Campaign,
   CampaignKind,
   CampaignStatus,
-} from '@prisma/client';
+} from './generated/prisma/client.js';
 export { getBasePrisma, disconnectPrisma } from './client.js';
 export {
   createTenantClient,

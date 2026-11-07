@@ -1,4 +1,4 @@
-import type { MediaAsset, MediaKind, MediaStatus, Prisma } from '@prisma/client';
+import type { MediaAsset, MediaKind, MediaStatus, Prisma } from '../generated/prisma/client.js';
 import {
   SystemRepository,
   TenantRepository,

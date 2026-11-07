@@ -1,4 +1,4 @@
-import type { Invitation, MembershipRole } from '@prisma/client';
+import type { Invitation, MembershipRole } from '../generated/prisma/client.js';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 
 export interface CreateInvitationInput {

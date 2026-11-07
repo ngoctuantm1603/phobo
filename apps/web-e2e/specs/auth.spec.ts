@@ -6,9 +6,11 @@ import {
   VIEWER_EMAIL,
   VIEWER_PASSWORD,
 } from '../fixtures/constants.js';
+import { resetOwnerAuthFixture } from '../fixtures/db.js';
 import { enterTotp, expectOverview, login } from '../fixtures/ui.js';
 
 test('login, forced MFA, MFA challenge and viewer RBAC', async ({ page }) => {
+  await resetOwnerAuthFixture();
   let secret = '';
   await test.step('unauthenticated route preserves returnTo', async () => {
     await page.goto('/admin');

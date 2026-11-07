@@ -1,6 +1,7 @@
 import type { SystemContext, TenantContext } from '@phobo/shared';
-import type { PrismaClient } from '@prisma/client';
-import { createSystemClient, createTenantClient } from '../tenant-client.js';
+import type { PrismaClient } from '../generated/prisma/client.js';
+import { getBasePrisma } from '../client.js';
+import { scopeTenantTransaction } from '../tenant-client.js';
 import type { SystemTx, TenantTx } from './base.js';
 
 export interface TxOptions {
@@ -20,8 +21,8 @@ export async function withTenantTx<T>(
   opts: TxOptions = {},
   prisma?: PrismaClient,
 ): Promise<T> {
-  const client = createTenantClient(ctx, prisma);
-  return client.$transaction(async (tx) => fn(tx as unknown as TenantTx), opts);
+  const client = prisma ?? getBasePrisma();
+  return client.$transaction(async (tx) => fn(scopeTenantTransaction(ctx, tx) as unknown as TenantTx), opts);
 }
 
 export async function withSystemTx<T>(
@@ -30,6 +31,7 @@ export async function withSystemTx<T>(
   opts: TxOptions = {},
   prisma?: PrismaClient,
 ): Promise<T> {
-  const client = createSystemClient(ctx, prisma);
+  if (ctx.kind !== 'system' || !ctx.reason) throw new Error('withSystemTx cần SystemContext có reason');
+  const client = prisma ?? getBasePrisma();
   return client.$transaction(async (tx) => fn(tx as unknown as SystemTx), opts);
 }

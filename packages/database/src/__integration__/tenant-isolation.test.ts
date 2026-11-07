@@ -6,7 +6,10 @@ import {
   disconnectPrisma,
   getBasePrisma,
   TenantViolationError,
+  withTenantTx,
 } from '../index.js';
+import { MODEL_TABLE_NAMES, TENANT_SCOPED_MODEL_NAMES } from '../generated/prisma/tenant-metadata.js';
+import { listOrganizationScopedTables } from '../tooling/tenant-metadata-check.js';
 import { deleteTestOrgs } from '../testing/index.js';
 
 // Acceptance DB-00: tenant A không đọc/sửa/xóa được row của tenant B, và không tạo được row cho tenant khác.
@@ -40,6 +43,29 @@ afterAll(async () => {
 });
 
 describe('tenant isolation', () => {
+  it('generated tenant metadata matches every real organization_id column', async () => {
+    const columns = await listOrganizationScopedTables();
+    const expected = [...TENANT_SCOPED_MODEL_NAMES].map((model) => MODEL_TABLE_NAMES[model]).sort();
+    expect(columns.sort()).toEqual(expected);
+  });
+
+  it('interactive tenant transaction sees its writes and rolls back every query', async () => {
+    const key = `tx7-${Date.now()}`;
+    const ctx = tenantContext(orgA, null);
+    await expect(
+      withTenantTx(ctx, async (tx) => {
+        expect('$transaction' in tx).toBe(false);
+        const created = await tx.featureFlag.create({ data: { key, enabled: true } });
+        expect((await tx.featureFlag.findFirst({ where: { key } }))?.id).toBe(created.id);
+        expect(
+          (await tx.featureFlag.updateMany({ where: { id: created.id }, data: { enabled: false } })).count,
+        ).toBe(1);
+        throw new Error('test rollback');
+      }),
+    ).rejects.toThrow('test rollback');
+    expect(await sys.featureFlag.count({ where: { organizationId: orgA, key } })).toBe(0);
+  });
+
   it('findMany chỉ thấy row của org mình', async () => {
     const dbA = createTenantClient(tenantContext(orgA, null), getBasePrisma());
     const rows = await dbA.auditLog.findMany({ where: { action: { startsWith: 'test.' } } });

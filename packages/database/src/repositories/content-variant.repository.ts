@@ -1,4 +1,4 @@
-import type { ContentVariant, MediaMode, Prisma } from '@prisma/client';
+import type { ContentVariant, MediaMode, Prisma } from '../generated/prisma/client.js';
 import { TenantRepository, assertTenantRow, assertTenantRows } from './base.js';
 import { withTenantTx } from './unit-of-work.js';
 

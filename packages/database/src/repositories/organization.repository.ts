@@ -1,4 +1,4 @@
-import type { Organization, OrganizationStatus, Prisma } from '@prisma/client';
+import type { Organization, OrganizationStatus, Prisma } from '../generated/prisma/client.js';
 import { SystemRepository } from './base.js';
 
 export interface CreateOrganizationInput {

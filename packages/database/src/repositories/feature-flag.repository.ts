@@ -1,4 +1,4 @@
-import type { FeatureFlag, Prisma } from '@prisma/client';
+import type { FeatureFlag, Prisma } from '../generated/prisma/client.js';
 import { getFeatureFlagDefault } from '@phobo/shared';
 import { SystemRepository, TenantRepository } from './base.js';
 import { createSystemClient } from '../tenant-client.js';

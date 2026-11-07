@@ -1,4 +1,4 @@
-import type { Session } from '@prisma/client';
+import type { Session } from '../generated/prisma/client.js';
 import type { TenantContext } from '@phobo/shared';
 import { SystemRepository, TenantRepository, assertTenantRows } from './base.js';
 

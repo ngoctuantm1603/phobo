@@ -1,4 +1,4 @@
-import type { ActorType, AuditLog, Prisma } from '@prisma/client';
+import type { ActorType, AuditLog, Prisma } from '../generated/prisma/client.js';
 import type { SystemContext, TenantContext } from '@phobo/shared';
 import {
   SystemRepository,

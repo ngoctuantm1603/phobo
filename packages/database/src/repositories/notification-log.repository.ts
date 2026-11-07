@@ -1,4 +1,4 @@
-import type { NotificationLog } from '@prisma/client';
+import type { NotificationLog } from '../generated/prisma/client.js';
 import {
   SystemRepository,
   TenantRepository,

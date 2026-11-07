@@ -1,4 +1,4 @@
-import type { PageGroup } from '@prisma/client';
+import type { PageGroup } from '../generated/prisma/client.js';
 import { assertTenantRow, assertTenantRows, TenantRepository } from './base.js';
 import { withTenantTx } from './unit-of-work.js';
 

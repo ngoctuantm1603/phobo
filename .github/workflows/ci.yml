@@ -168,6 +168,18 @@ jobs:
           echo "phobo-api:ci bytes=$bytes"
           # 436 MB on 2026-11-06: Prisma query engine + generated client + native argon2.
           test "$bytes" -lt $((450 * 1024 * 1024))
+      - name: Build migrate production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: migrate
+          push: false
+          load: true
+          tags: phobo-migrate:ci
+          build-args: PHOBO_VERSION=${{ github.sha }}
+          cache-from: type=gha,scope=ops02-migrate
+          cache-to: type=gha,mode=max,scope=ops02-migrate
       - name: Build worker production image
         uses: docker/build-push-action@v6
         with:
@@ -208,8 +220,8 @@ jobs:
           MEDIA_PATH=/tmp/phobo-media
           EOF
 
-          docker run --rm --network host --env-file .phobo-ci/container.env phobo-api:ci pnpm db:migrate
-          docker run --rm --network host --env-file .phobo-ci/container.env phobo-api:ci pnpm db:seed
+          docker run --rm --network host --env-file .phobo-ci/container.env phobo-migrate:ci pnpm db:migrate
+          docker run --rm --network host --env-file .phobo-ci/container.env phobo-migrate:ci pnpm db:seed
           docker run --rm phobo-worker:ci ffprobe -version
 
           api_id="$(docker run -d --network host --env-file .phobo-ci/container.env phobo-api:ci)"

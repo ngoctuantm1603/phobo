@@ -1,4 +1,4 @@
-import type { PageGrant, PageGrantPermission } from '@prisma/client';
+import type { PageGrant, PageGrantPermission } from '../generated/prisma/client.js';
 import { TenantRepository, assertTenantRows } from './base.js';
 import { withTenantTx } from './unit-of-work.js';
 
