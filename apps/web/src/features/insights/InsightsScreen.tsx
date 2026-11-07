@@ -91,6 +91,18 @@ interface TrendLine {
   previous?: boolean;
 }
 
+export interface CrossPromoInsightRow {
+  campaignId: string;
+  name: string;
+  targetPageName: string | null;
+  publishedCount: number;
+  t0Followers: number | null;
+  t7Delta: number | null;
+  t7DeltaPct: number | null;
+  t14Delta: number | null;
+  t14DeltaPct: number | null;
+}
+
 const CHART_COLORS = ['#2563eb', '#dc2626', '#059669', '#7c3aed', '#d97706', '#0891b2', '#4f46e5', '#be123c'];
 
 export default function InsightsScreen() {
@@ -125,6 +137,9 @@ export default function InsightsScreen() {
     direction: 'desc',
   });
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
+  const [dashboardTab, setDashboardTab] = useState<'overview' | 'cross_promo'>('overview');
+  const [crossPromoRows, setCrossPromoRows] = useState<CrossPromoInsightRow[]>([]);
+  const [crossPromoBusy, setCrossPromoBusy] = useState(false);
 
   useEffect(() => {
     void loadPickers();
@@ -166,6 +181,41 @@ export default function InsightsScreen() {
     }
     if (groupsResponse.ok) setGroups(normalizeNamedRows(await groupsResponse.json()));
     if (brandsResponse.ok) setBrands(normalizeNamedRows(await brandsResponse.json()));
+  }
+
+  async function loadCrossPromoCampaigns() {
+    setCrossPromoBusy(true);
+    try {
+      const response = await apiFetch('/api/v1/campaigns?limit=200', { credentials: 'include' });
+      const body = await safeJson(response);
+      if (!response.ok) {
+        setError(apiError(body, 'Không tải được chiến dịch đẩy chéo.'));
+        setCrossPromoRows([]);
+        return;
+      }
+      const campaigns = extractArray(body, ['data']).flatMap((rawCampaign) => {
+        const campaign = asRecord(rawCampaign);
+        const id = asString(campaign.id);
+        if (!id || asString(campaign.kind) !== 'cross_promo') return [];
+        return [{ id, name: asString(campaign.name) ?? id }];
+      });
+      const rows = await Promise.all(
+        campaigns.map(async (campaign) => {
+          const growthResponse = await apiFetch(
+            `/api/v1/campaigns/${encodeURIComponent(campaign.id)}/growth`,
+            { credentials: 'include' },
+          );
+          const growthBody = await safeJson(growthResponse);
+          return normalizeCrossPromoGrowthRow(campaign, growthResponse.ok ? growthBody : null);
+        }),
+      );
+      setCrossPromoRows(rows);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Không tải được chiến dịch đẩy chéo.');
+      setCrossPromoRows([]);
+    } finally {
+      setCrossPromoBusy(false);
+    }
   }
 
   async function loadDashboard(event?: FormEvent) {
@@ -494,6 +544,88 @@ export default function InsightsScreen() {
           <p className="mt-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
         )}
         {notice && <p className="mt-4 rounded border border-green-200 bg-green-50 p-3 text-sm">{notice}</p>}
+
+        <div className="mt-6 flex gap-2" role="tablist" aria-label="Insights">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={dashboardTab === 'overview'}
+            className={`rounded border px-4 py-2 text-sm ${dashboardTab === 'overview' ? 'bg-slate-900 text-white' : 'bg-white'}`}
+            onClick={() => setDashboardTab('overview')}
+          >
+            Tổng quan
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={dashboardTab === 'cross_promo'}
+            className={`rounded border px-4 py-2 text-sm ${dashboardTab === 'cross_promo' ? 'bg-slate-900 text-white' : 'bg-white'}`}
+            onClick={() => {
+              setDashboardTab('cross_promo');
+              void loadCrossPromoCampaigns();
+            }}
+          >
+            Đẩy chéo
+          </button>
+        </div>
+
+        {dashboardTab === 'cross_promo' && (
+          <section className="mt-4 rounded-xl border bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-medium">Hiệu quả chiến dịch đẩy chéo</h2>
+                <p className="mt-1 text-xs text-slate-500">Followers của Page mục tiêu tại T0, T0+7 và T0+14.</p>
+              </div>
+              <button
+                type="button"
+                className="rounded border px-3 py-2 text-sm"
+                disabled={crossPromoBusy}
+                onClick={() => void loadCrossPromoCampaigns()}
+              >
+                {crossPromoBusy ? 'Đang tải...' : 'Tải lại'}
+              </button>
+            </div>
+            <div className="mt-4 overflow-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left">
+                    <th className="p-2">Chiến dịch</th>
+                    <th className="p-2">Page mục tiêu</th>
+                    <th className="p-2">T0</th>
+                    <th className="p-2">T0+7</th>
+                    <th className="p-2">T0+14</th>
+                    <th className="p-2">Đã đăng</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {crossPromoRows.map((row) => (
+                    <tr className="border-b" key={row.campaignId}>
+                      <td className="p-2">
+                        <a className="font-medium underline" href={`/campaigns/${encodeURIComponent(row.campaignId)}`}>
+                          {row.name}
+                        </a>
+                      </td>
+                      <td className="p-2">{row.targetPageName ?? '—'}</td>
+                      <td className="p-2">{formatMetric(row.t0Followers)}</td>
+                      <td className="p-2">{formatCrossPromoDelta(row.t7Delta, row.t7DeltaPct)}</td>
+                      <td className="p-2">{formatCrossPromoDelta(row.t14Delta, row.t14DeltaPct)}</td>
+                      <td className="p-2">{row.publishedCount}</td>
+                    </tr>
+                  ))}
+                  {!crossPromoRows.length && !crossPromoBusy && (
+                    <tr>
+                      <td className="p-3 text-slate-500" colSpan={6}>
+                        Chưa có chiến dịch đẩy chéo.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        <div className={dashboardTab === 'overview' ? '' : 'hidden'}>
 
         <section className="mt-6 rounded-xl border bg-white p-5">
           <form className="space-y-4" onSubmit={loadDashboard}>
@@ -927,6 +1059,7 @@ export default function InsightsScreen() {
             </table>
           </div>
         </section>
+        </div>
       </div>
     </main>
   );
@@ -1110,6 +1243,35 @@ function normalizeInsightPages(raw: unknown): InsightPageView[] {
       },
     ];
   });
+}
+
+export function normalizeCrossPromoGrowthRow(
+  campaign: { id: string; name: string },
+  raw: unknown,
+): CrossPromoInsightRow {
+  const root = asRecord(raw);
+  const data = asRecord(root.data ?? raw);
+  const t0 = asRecord(data.t0);
+  const t7 = asRecord(data.t7);
+  const t14 = asRecord(data.t14);
+  return {
+    campaignId: campaign.id,
+    name: campaign.name,
+    targetPageName: asString(data.target_page_name) ?? asString(data.targetPageName),
+    publishedCount: asNumber(data.published_count) ?? asNumber(data.publishedCount) ?? 0,
+    t0Followers: asNumber(t0.followers),
+    t7Delta: asNumber(t7.delta),
+    t7DeltaPct: asNumber(t7.delta_pct) ?? asNumber(t7.deltaPct),
+    t14Delta: asNumber(t14.delta),
+    t14DeltaPct: asNumber(t14.delta_pct) ?? asNumber(t14.deltaPct),
+  };
+}
+
+export function formatCrossPromoDelta(delta: number | null, deltaPct: number | null): string {
+  if (delta === null && deltaPct === null) return '—';
+  const absolute = delta === null ? '—' : `${delta > 0 ? '+' : ''}${delta}`;
+  const percent = deltaPct === null ? '—' : `${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(1)}%`;
+  return `${absolute} (${percent})`;
 }
 
 function normalizeMetricTotals(raw: unknown): Partial<Record<InsightMetric, number>> {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   escapeCsvCell,
+  formatCrossPromoDelta,
   formatDelta,
   localizeSyncError,
+  normalizeCrossPromoGrowthRow,
   normalizeSummaryRows,
   sortComparisonRows,
   sortSummaryRows,
@@ -79,5 +81,30 @@ describe('WEB-04 báo cáo insights', () => {
       { pageId: 'b', name: 'B', current: 12, previous: 10, changePercent: 20 },
     ];
     expect(sortComparisonRows(rows, 'changePercent', 'asc')[0]?.name).toBe('A');
+  });
+  it('normalize growth cross promo từ contract snake_case', () => {
+    const row = normalizeCrossPromoGrowthRow(
+      { id: 'campaign-1', name: 'Đẩy chéo Hà Nội' },
+      {
+        data: {
+          target_page_name: 'Page mục tiêu',
+          published_count: 4,
+          t0: { followers: 1000 },
+          t7: { delta: 120, delta_pct: 12 },
+          t14: { delta: 250, delta_pct: 25 },
+        },
+      },
+    );
+    expect(row).toMatchObject({
+      campaignId: 'campaign-1',
+      targetPageName: 'Page mục tiêu',
+      publishedCount: 4,
+      t0Followers: 1000,
+      t14DeltaPct: 25,
+    });
+  });
+  it('format delta cross promo giữ cả số tuyệt đối và phần trăm', () => {
+    expect(formatCrossPromoDelta(120, 12)).toBe('+120 (+12.0%)');
+    expect(formatCrossPromoDelta(null, null)).toBe('—');
   });
 });

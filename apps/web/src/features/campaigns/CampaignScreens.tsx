@@ -10,6 +10,10 @@ import { browserTimezone, formatDateTime } from '../../lib/format';
 
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled';
 
+export type CampaignKind = 'standard' | 'cross_promo';
+
+export type CampaignWizardStep = 1 | 2 | 3 | 4 | 5;
+
 export type CampaignScheduleMode = 'fixed_slots' | 'interval';
 
 export type CampaignDistribution = 'round_robin' | 'all_contents_each_page';
@@ -33,6 +37,9 @@ export interface CampaignRow {
   id: string;
   name: string;
   status: CampaignStatus;
+  kind?: CampaignKind;
+  targetPageId?: string | null;
+  target_page_id?: string | null;
   brandId: string | null;
   startsAt: string;
   endsAt: string | null;
@@ -75,6 +82,13 @@ export interface CampaignPreviewRow {
   approvalId: string;
   pageName: string;
   contentTitle: string;
+  renderedBody?: string | null;
+  rendered_body?: string | null;
+  renderedLink?: string | null;
+  rendered_link?: string | null;
+  message?: string | null;
+  link?: string | null;
+  payload?: { message?: string | null; link?: string | null } | null;
 }
 
 export interface CampaignPreviewResult {
@@ -94,12 +108,41 @@ export interface CampaignProgressView {
   lastPublishedAt: string | null;
 }
 
+export interface CampaignGrowthPoint {
+  date: string | null;
+  followers: number | null;
+  delta: number | null;
+  deltaPct: number | null;
+}
+
+export interface CampaignGrowthView {
+  campaignId: string;
+  targetPageId: string | null;
+  targetPageName: string | null;
+  publishedCount: number;
+  baseline: CampaignGrowthPoint;
+  t0: CampaignGrowthPoint;
+  t7: CampaignGrowthPoint;
+  t14: CampaignGrowthPoint;
+  baselineComparison: { delta: number | null; deltaPct: number | null };
+}
+
+export interface CampaignSourceSuggestion {
+  pageId: string;
+  name: string;
+  followers: number | null;
+  brandId: string | null;
+  sameBrand: boolean;
+  sharedGroupIds: string[];
+}
+
 export function CampaignListScreen({ creationOnly = false }: { creationOnly?: boolean } = {}) {
   const navigate = useNavigate();
   const [rows, setRows] = useState<CampaignRow[]>([]);
   const [brands, setBrands] = useState<Array<{ id: string; name: string }>>([]);
   const [name, setName] = useState('');
   const [brandId, setBrandId] = useState('');
+  const [kind, setKind] = useState<CampaignKind>('standard');
   const [timezone, setTimezone] = useState(() => browserTimezone());
   const [usesBrowserTimezone, setUsesBrowserTimezone] = useState(true);
   const [mode, setMode] = useState<CampaignScheduleMode>('fixed_slots');
@@ -181,6 +224,7 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
         headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
         body: JSON.stringify({
           name: name.trim(),
+          kind,
           ...(brandId ? { brand_id: brandId } : {}),
           starts_at: startIso,
           ends_at: endIso,
@@ -197,7 +241,7 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
       }
       setMessage('Đã tạo campaign draft.');
       await loadCampaigns();
-      navigate('/campaigns/' + encodeURIComponent(body.data.id) + '?step=2');
+      navigate('/campaigns/' + encodeURIComponent(body.data.id) + (kind === 'cross_promo' ? '?step=1' : '?step=2'));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Không tạo được campaign.');
     } finally {
@@ -263,6 +307,18 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
                         {brand.name}
                       </option>
                     ))}
+                  </select>
+                </label>
+                <label className="text-sm">
+                  Loại chiến dịch
+                  <select
+                    aria-label="Loại chiến dịch"
+                    className="mt-1 w-full rounded border p-2"
+                    value={kind}
+                    onChange={(event) => setKind(event.target.value as CampaignKind)}
+                  >
+                    <option value="standard">Đăng thường</option>
+                    <option value="cross_promo">Đẩy chéo Page</option>
                   </select>
                 </label>
                 <label className="text-sm">
@@ -427,6 +483,9 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [contentIds, setContentIds] = useState<string[]>([]);
+  const [targetPageId, setTargetPageId] = useState('');
+  const [sourceSuggestions, setSourceSuggestions] = useState<CampaignSourceSuggestion[]>([]);
+  const [growth, setGrowth] = useState<CampaignGrowthView | null>(null);
   const [name, setName] = useState('');
   const [timezone, setTimezone] = useState('');
   const [mode, setMode] = useState<CampaignScheduleMode>('fixed_slots');
@@ -444,7 +503,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(() =>
+  const [wizardStep, setWizardStep] = useState<CampaignWizardStep>(() =>
     campaignWizardStepFromSearch(window.location.search),
   );
   const [draggedContentId, setDraggedContentId] = useState<string | null>(null);
@@ -459,7 +518,13 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   function hydrateCampaign(row: CampaignDetailRow) {
     setCampaign(row);
     setName(row.name);
-    setPageIds(row.targets.map((target) => target.facebookPageId));
+    const nextTargetPageId = campaignTargetPageId(row) ?? '';
+    setTargetPageId(nextTargetPageId);
+    setPageIds(
+      row.targets
+        .map((target) => target.facebookPageId)
+        .filter((pageId) => !nextTargetPageId || pageId !== nextTargetPageId),
+    );
     setContentIds(row.contents.map((item) => item.contentItemId));
     setGroupIds([]);
     setTagIds([]);
@@ -493,6 +558,17 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       return;
     }
     hydrateCampaign(body.data);
+    const nextTargetPageId = campaignTargetPageId(body.data);
+    if (campaignKind(body.data) === 'cross_promo') {
+      if (nextTargetPageId) await Promise.all([loadGrowth(), loadSourceSuggestions(nextTargetPageId, false)]);
+      else {
+        setGrowth(null);
+        setSourceSuggestions([]);
+      }
+    } else {
+      setGrowth(null);
+      setSourceSuggestions([]);
+    }
   }
 
   async function loadPickers() {
@@ -513,6 +589,38 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       const organization = (await organizationResponse.json()) as { timezone?: string };
       if (organization.timezone) setTimezone((current) => current || organization.timezone || '');
     }
+  }
+
+  async function loadSourceSuggestions(pageId: string, prefill: boolean) {
+    const response = await apiFetch(
+      '/api/v1/campaigns/source-suggestions?target_page_id=' + encodeURIComponent(pageId),
+      { credentials: 'include' },
+    );
+    if (!response.ok) {
+      setSourceSuggestions([]);
+      return;
+    }
+    const suggestions = normalizeCampaignSourceSuggestions(await response.json());
+    setSourceSuggestions(suggestions);
+    if (prefill) {
+      setPageIds((current) => [
+        ...new Set([
+          ...current.filter((currentPageId) => currentPageId !== pageId),
+          ...suggestions.map((row) => row.pageId),
+        ]),
+      ]);
+    }
+  }
+
+  async function loadGrowth() {
+    const response = await apiFetch(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/growth`, {
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      setGrowth(null);
+      return;
+    }
+    setGrowth(normalizeCampaignGrowth(await response.json()));
   }
 
   async function loadProgress(silent = false) {
@@ -573,19 +681,36 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   }
 
   async function saveTargets() {
+    const crossPromo = campaignKind(campaign) === 'cross_promo';
+    if (crossPromo && !targetPageId) {
+      setError('Cần chọn Page mục tiêu cho chiến dịch đẩy chéo.');
+      return;
+    }
+    if (crossPromo) {
+      const targetResult = await campaignMutation(
+        `/api/v1/campaigns/${encodeURIComponent(campaignId)}`,
+        { method: 'PATCH', body: JSON.stringify({ target_page_id: targetPageId }) },
+        'Đã lưu Page mục tiêu.',
+      );
+      if (!targetResult.ok) return;
+    }
     const result = await campaignMutation(
       `/api/v1/campaigns/${encodeURIComponent(campaignId)}/targets`,
       {
         method: 'PUT',
-        body: JSON.stringify({ page_ids: pageIds, group_ids: groupIds, tag_ids: tagIds }),
+        body: JSON.stringify({
+          page_ids: pageIds.filter((pageId) => !targetPageId || pageId !== targetPageId),
+          group_ids: crossPromo ? [] : groupIds,
+          tag_ids: crossPromo ? [] : tagIds,
+        }),
       },
-      'Đã lưu Page targets.',
+      crossPromo ? 'Đã lưu Page mục tiêu và Page nguồn.' : 'Đã lưu Page targets.',
     );
     if (result.ok) {
       setPreview(null);
       setGenerationKey(null);
       await loadCampaign();
-      setWizardStep(3);
+      setWizardStep(crossPromo ? 4 : 3);
     }
   }
 
@@ -599,7 +724,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
       setPreview(null);
       setGenerationKey(null);
       await loadCampaign();
-      setWizardStep(4);
+      setWizardStep(campaignKind(campaign) === 'cross_promo' ? 5 : 4);
     }
   }
 
@@ -641,7 +766,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
         setPreview(null);
         setGenerationKey(null);
         await loadCampaign();
-        setWizardStep(2);
+        setWizardStep(campaignKind(campaign) === 'cross_promo' ? 3 : 2);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Cấu hình lịch không hợp lệ.');
@@ -702,8 +827,16 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
   }
 
   const editable = campaign.status === 'draft' || campaign.status === 'paused';
+  const crossPromo = campaignKind(campaign) === 'cross_promo';
+  const scheduleStep = crossPromo ? 2 : 1;
+  const targetsStep = crossPromo ? 3 : 2;
+  const contentsStep = crossPromo ? 4 : 3;
+  const previewStep = crossPromo ? 5 : 4;
   const warningCount = preview?.warnings.length ?? 0;
   const exclusionCount = preview?.excluded.length ?? 0;
+  const targetPage = pages.find((page) => page.id === targetPageId) ?? null;
+  const recommendedSourceIds = sourceSuggestions.map((row) => row.pageId);
+  const sourceFollowers = Object.fromEntries(sourceSuggestions.map((row) => [row.pageId, row.followers]));
 
   return (
     <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
@@ -787,13 +920,52 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           )}
         </section>
 
-        <CampaignWizardNav step={wizardStep} onStepChange={setWizardStep} />
+        {crossPromo && <CampaignGrowthCard growth={growth} onReload={() => void loadGrowth()} />}
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 2 ? '' : 'hidden'}`}>
+        <CampaignWizardNav step={wizardStep} onStepChange={setWizardStep} crossPromo={crossPromo} />
+
+        {crossPromo && (
+          <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 1 ? '' : 'hidden'}`}>
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 1</div>
+            <h2 className="font-medium">Chọn Page mục tiêu</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Page mục tiêu sẽ được nhắc tên và gắn link trong nội dung đẩy chéo. Page này không xuất hiện trong
+              danh sách Page nguồn.
+            </p>
+            <label className="mt-4 block text-sm">
+              Page mục tiêu
+              <select
+                aria-label="Page mục tiêu"
+                className="mt-1 w-full rounded border p-2"
+                disabled={!editable}
+                value={targetPageId}
+                onChange={(event) => {
+                  const nextTargetId = event.target.value;
+                  setTargetPageId(nextTargetId);
+                  setSourceSuggestions([]);
+                  setPageIds([]);
+                  if (nextTargetId) {
+                    setWizardStep(3);
+                    void loadSourceSuggestions(nextTargetId, true);
+                  }
+                }}
+              >
+                <option value="">Chọn Page mục tiêu</option>
+                {pages.map((page) => (
+                  <option key={page.id} value={page.id}>
+                    {page.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+        )}
+
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === targetsStep ? '' : 'hidden'}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 2</div>
-              <h2 className="font-medium">Chọn Page</h2>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước {targetsStep}</div>
+              <h2 className="font-medium">{crossPromo ? 'Chọn Page nguồn' : 'Chọn Page'}</h2>
             </div>
             <button
               className="rounded border px-3 py-2 text-sm"
@@ -806,39 +978,58 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           {!editable && (
             <p className="mt-2 text-xs text-amber-700">Chỉ sửa targets khi campaign draft hoặc paused.</p>
           )}
-          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          {crossPromo && targetPage && (
+            <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
+              <div className="font-medium">Page nguồn gợi ý</div>
+              <p className="mt-1 text-xs text-slate-600">
+                Ưu tiên cùng brand/nhóm và followers không thấp hơn {targetPage.name}. Đã tick sẵn{' '}
+                {recommendedSourceIds.length} Page phù hợp.
+              </p>
+            </div>
+          )}
+          <div className={`mt-4 grid gap-4 ${crossPromo ? '' : 'lg:grid-cols-3'}`}>
             <CampaignCheckboxList
-              title="Page trực tiếp"
-              rows={pages.map((page) => ({ id: page.id, label: `${page.name} · ${page.status}` }))}
+              title={crossPromo ? 'Page nguồn' : 'Page trực tiếp'}
+              rows={pages
+                .filter((page) => !crossPromo || page.id !== targetPageId)
+                .map((page) => ({
+                  id: page.id,
+                  label: `${page.name} · ${page.status}${sourceFollowers[page.id] !== undefined && sourceFollowers[page.id] !== null ? ` · ${sourceFollowers[page.id]} followers` : ''}`,
+                }))}
               selected={pageIds}
               onChange={setPageIds}
               disabled={!editable}
             />
-            <CampaignCheckboxList
-              title="Nhóm Page (resolve khi lưu)"
-              rows={groups.map((group) => ({ id: group.id, label: group.name }))}
-              selected={groupIds}
-              onChange={setGroupIds}
-              disabled={!editable}
-            />
-            <CampaignCheckboxList
-              title="Nhãn Page (resolve khi lưu)"
-              rows={tags.map((tag) => ({ id: tag.id, label: tag.name }))}
-              selected={tagIds}
-              onChange={setTagIds}
-              disabled={!editable}
-            />
+            {!crossPromo && (
+              <>
+                <CampaignCheckboxList
+                  title="Nhóm Page (resolve khi lưu)"
+                  rows={groups.map((group) => ({ id: group.id, label: group.name }))}
+                  selected={groupIds}
+                  onChange={setGroupIds}
+                  disabled={!editable}
+                />
+                <CampaignCheckboxList
+                  title="Nhãn Page (resolve khi lưu)"
+                  rows={tags.map((tag) => ({ id: tag.id, label: tag.name }))}
+                  selected={tagIds}
+                  onChange={setTagIds}
+                  disabled={!editable}
+                />
+              </>
+            )}
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            Đã chọn {pageIds.length} Page trực tiếp · {groupIds.length} nhóm · {tagIds.length} nhãn. Nhóm/nhãn
-            được API resolve thành Page cụ thể khi lưu.
+            {crossPromo
+              ? `Đã chọn ${pageIds.length} Page nguồn. Mỗi Page nguồn tối đa 1 bài/ngày cho cùng Page mục tiêu.`
+              : `Đã chọn ${pageIds.length} Page trực tiếp · ${groupIds.length} nhóm · ${tagIds.length} nhãn. Nhóm/nhãn được API resolve thành Page cụ thể khi lưu.`}
           </p>
         </section>
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 3 ? '' : 'hidden'}`}>
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === contentsStep ? '' : 'hidden'}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 3</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước {contentsStep}</div>
               <h2 className="font-medium">Chọn nội dung đã approved</h2>
             </div>
             <button
@@ -866,8 +1057,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           />
         </section>
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 1 ? '' : 'hidden'}`}>
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 1</div>
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === scheduleStep ? '' : 'hidden'}`}>
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước {scheduleStep}</div>
           <h2 className="font-medium">Lịch và phân phối</h2>
           <form className="mt-4 space-y-4" onSubmit={saveSettings}>
             <div className="grid gap-3 md:grid-cols-3">
@@ -1016,10 +1207,10 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           </form>
         </section>
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 4 ? '' : 'hidden'}`}>
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === previewStep ? '' : 'hidden'}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 4</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước {previewStep}</div>
               <h2 className="font-medium">Preview</h2>
               <p className="mt-1 text-xs text-slate-500">Preview chỉ đọc, không ghi publication.</p>
             </div>
@@ -1052,7 +1243,7 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           )}
         </section>
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === 4 ? '' : 'hidden'}`}>
+        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === previewStep ? '' : 'hidden'}`}>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-medium">Generate</h2>
@@ -1169,18 +1360,22 @@ export function CampaignCheckboxList({
 export function CampaignWizardNav({
   step,
   onStepChange,
+  crossPromo = false,
 }: {
-  step: 1 | 2 | 3 | 4;
-  onStepChange: (step: 1 | 2 | 3 | 4) => void;
+  step: CampaignWizardStep;
+  onStepChange: (step: CampaignWizardStep) => void;
+  crossPromo?: boolean;
 }) {
-  const labels = ['Thiết lập', 'Targets', 'Nội dung', 'Preview'] as const;
+  const labels = crossPromo
+    ? (['Page mục tiêu', 'Thiết lập', 'Page nguồn', 'Nội dung', 'Preview'] as const)
+    : (['Thiết lập', 'Targets', 'Nội dung', 'Preview'] as const);
   return (
     <nav
       aria-label="Các bước tạo chiến dịch"
-      className="mt-6 grid gap-2 rounded-xl border bg-white p-3 sm:grid-cols-4"
+      className={`mt-6 grid gap-2 rounded-xl border bg-white p-3 ${crossPromo ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}
     >
       {labels.map((label, index) => {
-        const value = (index + 1) as 1 | 2 | 3 | 4;
+        const value = (index + 1) as CampaignWizardStep;
         return (
           <button
             key={label}
@@ -1288,9 +1483,62 @@ export function campaignPreviewRowHasConflict(
   );
 }
 
-export function campaignWizardStepFromSearch(search: string): 1 | 2 | 3 | 4 {
+export function campaignWizardStepFromSearch(search: string): CampaignWizardStep {
   const raw = Number(new URLSearchParams(search).get('step'));
-  return raw === 2 || raw === 3 || raw === 4 ? raw : 1;
+  return raw === 2 || raw === 3 || raw === 4 || raw === 5 ? raw : 1;
+}
+
+export function CampaignGrowthCard({
+  growth,
+  onReload,
+}: {
+  growth: CampaignGrowthView | null;
+  onReload?: () => void;
+}) {
+  return (
+    <section className="mt-6 rounded-xl border bg-white p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-medium">Hiệu quả đẩy chéo</h2>
+          <p className="mt-1 text-xs text-slate-500">Theo dõi followers tại T0, T0+7, T0+14 và so với 14 ngày trước T0.</p>
+        </div>
+        {onReload && (
+          <button type="button" className="rounded border px-3 py-1 text-sm" onClick={onReload}>
+            Tải lại
+          </button>
+        )}
+      </div>
+      {growth ? (
+        <>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <CampaignGrowthMetric label="Baseline" point={growth.baseline} />
+            <CampaignGrowthMetric label="T0" point={growth.t0} />
+            <CampaignGrowthMetric label="T0+7" point={growth.t7} />
+            <CampaignGrowthMetric label="T0+14" point={growth.t14} />
+          </div>
+          <p className="mt-3 text-sm text-slate-600">
+            {growth.targetPageName ?? 'Page mục tiêu'} · {growth.publishedCount} publication đã đăng · so baseline{' '}
+            {formatGrowthDelta(growth.baselineComparison.delta, growth.baselineComparison.deltaPct)}
+          </p>
+        </>
+      ) : (
+        <p className="mt-3 text-sm text-slate-500">Chưa có dữ liệu growth cho Page mục tiêu.</p>
+      )}
+    </section>
+  );
+}
+
+function CampaignGrowthMetric({ label, point }: { label: string; point: CampaignGrowthPoint }) {
+  return (
+    <div className="rounded border p-3 text-sm">
+      <div className="text-xs font-medium text-slate-500">{label}</div>
+      <div className="mt-1 text-xl font-semibold">{point.followers ?? '—'}</div>
+      <div className="mt-1 text-xs text-slate-500">{point.date ?? 'Chưa có snapshot'}</div>
+      {(point.delta !== null || point.deltaPct !== null) && (
+        <div className="mt-1 text-xs">{formatGrowthDelta(point.delta, point.deltaPct)}</div>
+      )}
+    </div>
+  );
 }
 
 export function CampaignMetric({ label, value }: { label: string; value: number }) {
@@ -1347,6 +1595,7 @@ export function CampaignPreviewTable({
             <th className="p-2">Thời gian</th>
             <th className="p-2">Page</th>
             <th className="p-2">Nội dung</th>
+            <th className="p-2">Nội dung sau render</th>
             <th className="p-2">Version</th>
           </tr>
         </thead>
@@ -1362,13 +1611,19 @@ export function CampaignPreviewTable({
                 <td className="p-2 whitespace-nowrap">{formatDateTime(item.scheduledAtUtc)}</td>
                 <td className="p-2">{item.pageName}</td>
                 <td className="p-2">{item.contentTitle}</td>
+                <td className="max-w-xl p-2">
+                  <div className="whitespace-pre-wrap break-words">{campaignPreviewRendered(item).body ?? '—'}</div>
+                  {campaignPreviewRendered(item).link && (
+                    <div className="mt-1 break-all text-xs text-slate-500">{campaignPreviewRendered(item).link}</div>
+                  )}
+                </td>
                 <td className="p-2 font-mono text-xs">{item.versionId.slice(0, 8)}</td>
               </tr>
             );
           })}
           {plan.length === 0 && (
             <tr>
-              <td className="p-3 text-slate-500" colSpan={4}>
+              <td className="p-3 text-slate-500" colSpan={5}>
                 Không có item hợp lệ để generate.
               </td>
             </tr>
@@ -1407,6 +1662,107 @@ export function CampaignWarnings({
       </ul>
     </div>
   );
+}
+
+export function campaignKind(row: unknown): CampaignKind {
+  return campaignRecord(row).kind === 'cross_promo' ? 'cross_promo' : 'standard';
+}
+
+export function campaignTargetPageId(row: unknown): string | null {
+  const source = campaignRecord(row);
+  return campaignString(source.targetPageId) ?? campaignString(source.target_page_id);
+}
+
+export function normalizeCampaignSourceSuggestions(raw: unknown): CampaignSourceSuggestion[] {
+  const root = campaignRecord(raw);
+  const rows = Array.isArray(root.data) ? root.data : [];
+  return rows.flatMap((rawRow) => {
+    const row = campaignRecord(rawRow);
+    const pageId = campaignString(row.page_id) ?? campaignString(row.pageId) ?? campaignString(row.id);
+    if (!pageId) return [];
+    return [
+      {
+        pageId,
+        name: campaignString(row.name) ?? pageId,
+        followers: campaignNumber(row.followers),
+        brandId: campaignString(row.brand_id) ?? campaignString(row.brandId),
+        sameBrand: row.same_brand === true || row.sameBrand === true,
+        sharedGroupIds: (Array.isArray(row.shared_group_ids)
+          ? row.shared_group_ids
+          : Array.isArray(row.sharedGroupIds)
+            ? row.sharedGroupIds
+            : []
+        ).flatMap((value) => {
+          const id = campaignString(value);
+          return id ? [id] : [];
+        }),
+      },
+    ];
+  });
+}
+
+export function normalizeCampaignGrowth(raw: unknown): CampaignGrowthView | null {
+  const root = campaignRecord(raw);
+  const data = campaignRecord(root.data ?? raw);
+  const campaignId = campaignString(data.campaign_id) ?? campaignString(data.campaignId);
+  if (!campaignId) return null;
+  const normalizePoint = (value: unknown): CampaignGrowthPoint => {
+    const point = campaignRecord(value);
+    return {
+      date: campaignString(point.date),
+      followers: campaignNumber(point.followers),
+      delta: campaignNumber(point.delta),
+      deltaPct: campaignNumber(point.delta_pct) ?? campaignNumber(point.deltaPct),
+    };
+  };
+  const baselineComparison = campaignRecord(data.baseline_comparison ?? data.baselineComparison);
+  return {
+    campaignId,
+    targetPageId: campaignString(data.target_page_id) ?? campaignString(data.targetPageId),
+    targetPageName: campaignString(data.target_page_name) ?? campaignString(data.targetPageName),
+    publishedCount: campaignNumber(data.published_count) ?? campaignNumber(data.publishedCount) ?? 0,
+    baseline: normalizePoint(data.baseline),
+    t0: normalizePoint(data.t0),
+    t7: normalizePoint(data.t7),
+    t14: normalizePoint(data.t14),
+    baselineComparison: {
+      delta: campaignNumber(baselineComparison.delta),
+      deltaPct: campaignNumber(baselineComparison.delta_pct) ?? campaignNumber(baselineComparison.deltaPct),
+    },
+  };
+}
+
+export function campaignPreviewRendered(item: CampaignPreviewRow): { body: string | null; link: string | null } {
+  const payload = campaignRecord(item.payload);
+  return {
+    body:
+      item.renderedBody ??
+      item.rendered_body ??
+      item.message ??
+      campaignString(payload.message),
+    link: item.renderedLink ?? item.rendered_link ?? item.link ?? campaignString(payload.link),
+  };
+}
+
+export function formatGrowthDelta(delta: number | null, deltaPct: number | null): string {
+  if (delta === null && deltaPct === null) return '—';
+  const absolute = delta === null ? '—' : `${delta > 0 ? '+' : ''}${delta}`;
+  const percent = deltaPct === null ? '—' : `${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(1)}%`;
+  return `${absolute} (${percent})`;
+}
+
+function campaignRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function campaignString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function campaignNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 export function campaignToggleIds<T extends string | number>(current: T[], value: T): T[] {
