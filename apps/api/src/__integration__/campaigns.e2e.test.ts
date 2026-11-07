@@ -368,7 +368,8 @@ describe('CAMPAIGN-01 API integration', () => {
       payload: { name: 'Cross promo draft', kind: 'cross_promo', settings },
     });
     expect(draft.statusCode).toBe(201);
-    const campaignId = draft.json<{ data: { id: string; kind: string; targetPageId: string | null } }>().data.id;
+    const campaignId = draft.json<{ data: { id: string; kind: string; targetPageId: string | null } }>().data
+      .id;
     expect(draft.json<{ data: { kind: string; targetPageId: string | null } }>().data).toMatchObject({
       kind: 'cross_promo',
       targetPageId: null,
@@ -408,7 +409,9 @@ describe('CAMPAIGN-01 API integration', () => {
       target: { page_id: page1, followers: 130 },
       data: [expect.objectContaining({ page_id: page2, followers: 250, same_brand: true })],
     });
-    expect(suggestions.json<SourceSuggestionsResponse>().data.some((row) => row.page_id === page3)).toBe(false);
+    expect(suggestions.json<SourceSuggestionsResponse>().data.some((row) => row.page_id === page3)).toBe(
+      false,
+    );
 
     const template = await createApprovedContent(
       'Cross promo template',
@@ -440,9 +443,7 @@ describe('CAMPAIGN-01 API integration', () => {
     const previewBody = previewResponse.json<PreviewResponse>();
     expect(previewBody.plan).toHaveLength(1);
     expect(previewBody.plan[0]?.renderedBody).toContain(`@[campaign-page-1-${stamp}]`);
-    expect(previewBody.plan[0]?.renderedBody).toContain(
-      `https://www.facebook.com/campaign-page-1-${stamp}`,
-    );
+    expect(previewBody.plan[0]?.renderedBody).toContain(`https://www.facebook.com/campaign-page-1-${stamp}`);
 
     const generated = await generate(owner, campaignId, randomUUID(), previewBody.plan_hash);
     expect(generated.statusCode).toBe(201);
@@ -748,8 +749,20 @@ interface GrowthResponse {
     published_count: number;
     baseline: { date: string; followers: number | null; snapshot_date: string | null };
     t0: { date: string; followers: number | null; snapshot_date: string | null };
-    t7: { date: string; followers: number | null; snapshot_date: string | null; delta: number | null; delta_pct: number | null };
-    t14: { date: string; followers: number | null; snapshot_date: string | null; delta: number | null; delta_pct: number | null };
+    t7: {
+      date: string;
+      followers: number | null;
+      snapshot_date: string | null;
+      delta: number | null;
+      delta_pct: number | null;
+    };
+    t14: {
+      date: string;
+      followers: number | null;
+      snapshot_date: string | null;
+      delta: number | null;
+      delta_pct: number | null;
+    };
   };
 }
 

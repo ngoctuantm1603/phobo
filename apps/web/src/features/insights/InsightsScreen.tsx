@@ -574,7 +574,9 @@ export default function InsightsScreen() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-medium">Hiệu quả chiến dịch đẩy chéo</h2>
-                <p className="mt-1 text-xs text-slate-500">Followers của Page mục tiêu tại T0, T0+7 và T0+14.</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Followers của Page mục tiêu tại T0, T0+7 và T0+14.
+                </p>
               </div>
               <button
                 type="button"
@@ -601,7 +603,10 @@ export default function InsightsScreen() {
                   {crossPromoRows.map((row) => (
                     <tr className="border-b" key={row.campaignId}>
                       <td className="p-2">
-                        <a className="font-medium underline" href={`/campaigns/${encodeURIComponent(row.campaignId)}`}>
+                        <a
+                          className="font-medium underline"
+                          href={`/campaigns/${encodeURIComponent(row.campaignId)}`}
+                        >
                           {row.name}
                         </a>
                       </td>
@@ -626,439 +631,440 @@ export default function InsightsScreen() {
         )}
 
         <div className={dashboardTab === 'overview' ? '' : 'hidden'}>
-
-        <section className="mt-6 rounded-xl border bg-white p-5">
-          <form className="space-y-4" onSubmit={loadDashboard}>
-            <div className="flex flex-wrap gap-2" aria-label="Khoảng ngày nhanh">
-              {[7, 30, 90].map((days) => (
-                <button
-                  key={days}
-                  className="rounded border px-3 py-1 text-sm"
-                  type="button"
-                  onClick={() => applyPreset(days as 7 | 30 | 90)}
-                >
-                  {days} ngày
-                </button>
-              ))}
-            </div>
-            <div className="grid gap-3 md:grid-cols-5">
-              <label className="text-sm">
-                Từ ngày
-                <input
-                  className="mt-1 w-full rounded border p-2"
-                  type="date"
-                  value={from}
-                  onChange={(event) => setFrom(event.target.value)}
-                />
-              </label>
-              <label className="text-sm">
-                Đến ngày
-                <input
-                  className="mt-1 w-full rounded border p-2"
-                  type="date"
-                  value={to}
-                  onChange={(event) => setTo(event.target.value)}
-                />
-              </label>
-              <label className="text-sm">
-                Granularity
-                <select
-                  className="mt-1 w-full rounded border p-2"
-                  value={granularity}
-                  onChange={(event) => setGranularity(event.target.value as Granularity)}
-                >
-                  <option value="day">Ngày</option>
-                  <option value="week">Tuần</option>
-                  <option value="month">Tháng</option>
-                </select>
-              </label>
-              <label className="text-sm">
-                Nhóm Page
-                <select
-                  className="mt-1 w-full rounded border p-2"
-                  value={groupId}
-                  onChange={(event) => setGroupId(event.target.value)}
-                >
-                  <option value="">Tất cả nhóm</option>
-                  {groups.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-sm">
-                Brand
-                <select
-                  className="mt-1 w-full rounded border p-2"
-                  value={brandId}
-                  onChange={(event) => setBrandId(event.target.value)}
-                >
-                  <option value="">Tất cả brand</option>
-                  {brands.map((brand) => (
-                    <option key={brand.id} value={brand.id}>
-                      {brand.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div>
-                <div className="text-sm font-medium">Page trực tiếp</div>
-                <div className="mt-2 grid max-h-48 gap-2 overflow-auto rounded border p-2 sm:grid-cols-2">
-                  {pages.map((page) => (
-                    <label className="flex items-center gap-2 text-sm" key={page.id}>
-                      <input
-                        type="checkbox"
-                        checked={pageIds.includes(page.id)}
-                        onChange={() => togglePage(page.id)}
-                      />
-                      <span className="truncate">
-                        {page.name} · {page.status}
-                      </span>
-                    </label>
-                  ))}
-                  {pages.length === 0 && (
-                    <span className="text-sm text-slate-500">Không có Page được phép xem.</span>
-                  )}
-                </div>
+          <section className="mt-6 rounded-xl border bg-white p-5">
+            <form className="space-y-4" onSubmit={loadDashboard}>
+              <div className="flex flex-wrap gap-2" aria-label="Khoảng ngày nhanh">
+                {[7, 30, 90].map((days) => (
+                  <button
+                    key={days}
+                    className="rounded border px-3 py-1 text-sm"
+                    type="button"
+                    onClick={() => applyPreset(days as 7 | 30 | 90)}
+                  >
+                    {days} ngày
+                  </button>
+                ))}
               </div>
-              <div>
-                <div className="text-sm font-medium">Metrics</div>
-                <div className="mt-2 grid gap-2 rounded border p-2 sm:grid-cols-2">
-                  {METRICS.map((metric) => (
-                    <label className="flex items-center gap-2 text-sm" key={metric.value}>
-                      <input
-                        type="checkbox"
-                        checked={metrics.includes(metric.value)}
-                        onChange={() => toggleMetric(metric.value)}
-                      />
-                      {metric.label}
-                    </label>
-                  ))}
-                </div>
-                <p className="mt-2 text-xs text-slate-500">Bảng compare dùng metric đầu tiên đang chọn.</p>
+              <div className="grid gap-3 md:grid-cols-5">
+                <label className="text-sm">
+                  Từ ngày
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    type="date"
+                    value={from}
+                    onChange={(event) => setFrom(event.target.value)}
+                  />
+                </label>
+                <label className="text-sm">
+                  Đến ngày
+                  <input
+                    className="mt-1 w-full rounded border p-2"
+                    type="date"
+                    value={to}
+                    onChange={(event) => setTo(event.target.value)}
+                  />
+                </label>
+                <label className="text-sm">
+                  Granularity
+                  <select
+                    className="mt-1 w-full rounded border p-2"
+                    value={granularity}
+                    onChange={(event) => setGranularity(event.target.value as Granularity)}
+                  >
+                    <option value="day">Ngày</option>
+                    <option value="week">Tuần</option>
+                    <option value="month">Tháng</option>
+                  </select>
+                </label>
+                <label className="text-sm">
+                  Nhóm Page
+                  <select
+                    className="mt-1 w-full rounded border p-2"
+                    value={groupId}
+                    onChange={(event) => setGroupId(event.target.value)}
+                  >
+                    <option value="">Tất cả nhóm</option>
+                    {groups.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm">
+                  Brand
+                  <select
+                    className="mt-1 w-full rounded border p-2"
+                    value={brandId}
+                    onChange={(event) => setBrandId(event.target.value)}
+                  >
+                    <option value="">Tất cả brand</option>
+                    {brands.map((brand) => (
+                      <option key={brand.id} value={brand.id}>
+                        {brand.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
-            </div>
 
-            <div className="flex flex-wrap gap-2">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={comparePrevious}
-                  onChange={(event) => setComparePrevious(event.target.checked)}
-                />
-                So sánh kỳ trước
-              </label>
-              <button className="rounded border px-4 py-2 text-sm" disabled={busy} type="submit">
-                {busy ? 'Đang tải...' : 'Áp dụng bộ lọc'}
-              </button>
-              <button
-                className="rounded border px-4 py-2 text-sm"
-                disabled={busy}
-                type="button"
-                onClick={() => void requestSync()}
-              >
-                Sync thủ công
-              </button>
-              <button
-                className="rounded border px-4 py-2 text-sm"
-                disabled={exporting}
-                type="button"
-                onClick={() => void exportXlsx()}
-              >
-                {exporting ? 'Đang export...' : 'Export XLSX'}
-              </button>
-            </div>
-            {syncProgress && (
-              <div className="text-xs text-slate-600" role="status">
-                Sync: {syncProgress.done}/{syncProgress.total} Page đã được xếp hàng.
-                <progress
-                  className="ml-2 align-middle"
-                  max={Math.max(syncProgress.total, 1)}
-                  value={syncProgress.done}
-                />
-              </div>
-            )}
-          </form>
-        </section>
-
-        <section className="mt-6 rounded-xl border bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-medium">Xu hướng</h2>
-              <p className="mt-1 text-xs text-slate-500">
-                {insightPages.length} Page sau grant/filter · {trendLines.length} series
-              </p>
-            </div>
-            <div className="text-xs text-slate-500">
-              {from} → {to}
-            </div>
-          </div>
-          <div className="mt-4 overflow-x-auto">
-            <TrendChart lines={trendLines} />
-          </div>
-        </section>
-
-        <section className="mt-6 rounded-xl border bg-white p-5">
-          <h2 className="font-medium">Tổng hợp theo Page</h2>
-          <div className="mt-3 overflow-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b text-left">
-                  <th className="p-2">Page</th>
-                  <th className="p-2">Followers</th>
-                  {metrics.map((metric) => (
-                    <th className="p-2" key={metric}>
-                      {metric}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {insightPages.map((page) => (
-                  <tr className="border-b" key={page.pageId}>
-                    <td className="p-2">
-                      {page.name}
-                      {page.sharpDrop && (
-                        <span className="ml-2 rounded bg-red-100 px-2 py-0.5 text-xs text-red-700">
-                          Giảm mạnh
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div>
+                  <div className="text-sm font-medium">Page trực tiếp</div>
+                  <div className="mt-2 grid max-h-48 gap-2 overflow-auto rounded border p-2 sm:grid-cols-2">
+                    {pages.map((page) => (
+                      <label className="flex items-center gap-2 text-sm" key={page.id}>
+                        <input
+                          type="checkbox"
+                          checked={pageIds.includes(page.id)}
+                          onChange={() => togglePage(page.id)}
+                        />
+                        <span className="truncate">
+                          {page.name} · {page.status}
                         </span>
-                      )}
-                      <div className="font-mono text-[11px] text-slate-400">{page.pageId}</div>
-                    </td>
-                    <td className="p-2">{formatMetric(page.followers)}</td>
+                      </label>
+                    ))}
+                    {pages.length === 0 && (
+                      <span className="text-sm text-slate-500">Không có Page được phép xem.</span>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-sm font-medium">Metrics</div>
+                  <div className="mt-2 grid gap-2 rounded border p-2 sm:grid-cols-2">
+                    {METRICS.map((metric) => (
+                      <label className="flex items-center gap-2 text-sm" key={metric.value}>
+                        <input
+                          type="checkbox"
+                          checked={metrics.includes(metric.value)}
+                          onChange={() => toggleMetric(metric.value)}
+                        />
+                        {metric.label}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-slate-500">Bảng compare dùng metric đầu tiên đang chọn.</p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={comparePrevious}
+                    onChange={(event) => setComparePrevious(event.target.checked)}
+                  />
+                  So sánh kỳ trước
+                </label>
+                <button className="rounded border px-4 py-2 text-sm" disabled={busy} type="submit">
+                  {busy ? 'Đang tải...' : 'Áp dụng bộ lọc'}
+                </button>
+                <button
+                  className="rounded border px-4 py-2 text-sm"
+                  disabled={busy}
+                  type="button"
+                  onClick={() => void requestSync()}
+                >
+                  Sync thủ công
+                </button>
+                <button
+                  className="rounded border px-4 py-2 text-sm"
+                  disabled={exporting}
+                  type="button"
+                  onClick={() => void exportXlsx()}
+                >
+                  {exporting ? 'Đang export...' : 'Export XLSX'}
+                </button>
+              </div>
+              {syncProgress && (
+                <div className="text-xs text-slate-600" role="status">
+                  Sync: {syncProgress.done}/{syncProgress.total} Page đã được xếp hàng.
+                  <progress
+                    className="ml-2 align-middle"
+                    max={Math.max(syncProgress.total, 1)}
+                    value={syncProgress.done}
+                  />
+                </div>
+              )}
+            </form>
+          </section>
+
+          <section className="mt-6 rounded-xl border bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-medium">Xu hướng</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  {insightPages.length} Page sau grant/filter · {trendLines.length} series
+                </p>
+              </div>
+              <div className="text-xs text-slate-500">
+                {from} → {to}
+              </div>
+            </div>
+            <div className="mt-4 overflow-x-auto">
+              <TrendChart lines={trendLines} />
+            </div>
+          </section>
+
+          <section className="mt-6 rounded-xl border bg-white p-5">
+            <h2 className="font-medium">Tổng hợp theo Page</h2>
+            <div className="mt-3 overflow-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left">
+                    <th className="p-2">Page</th>
+                    <th className="p-2">Followers</th>
                     {metrics.map((metric) => (
-                      <td className="p-2" key={metric}>
-                        {formatMetric(page.totals[metric] ?? null)}
-                        {comparePrevious && (
-                          <div className="text-xs text-slate-500">
-                            Kỳ trước: {formatMetric(page.previous?.totals[metric] ?? null)}
-                          </div>
-                        )}
-                        {comparePrevious && (
-                          <div className={deltaColor(page.deltaPct[metric] ?? null)}>
-                            Δ {formatDelta(page.deltaPct[metric] ?? null)}
-                          </div>
-                        )}
-                      </td>
+                      <th className="p-2" key={metric}>
+                        {metric}
+                      </th>
                     ))}
                   </tr>
-                ))}
-                {insightPages.length === 0 && (
-                  <tr>
-                    <td className="p-3 text-slate-500" colSpan={metrics.length + 2}>
-                      Chưa có dữ liệu trong khoảng đã chọn.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                </thead>
+                <tbody>
+                  {insightPages.map((page) => (
+                    <tr className="border-b" key={page.pageId}>
+                      <td className="p-2">
+                        {page.name}
+                        {page.sharpDrop && (
+                          <span className="ml-2 rounded bg-red-100 px-2 py-0.5 text-xs text-red-700">
+                            Giảm mạnh
+                          </span>
+                        )}
+                        <div className="font-mono text-[11px] text-slate-400">{page.pageId}</div>
+                      </td>
+                      <td className="p-2">{formatMetric(page.followers)}</td>
+                      {metrics.map((metric) => (
+                        <td className="p-2" key={metric}>
+                          {formatMetric(page.totals[metric] ?? null)}
+                          {comparePrevious && (
+                            <div className="text-xs text-slate-500">
+                              Kỳ trước: {formatMetric(page.previous?.totals[metric] ?? null)}
+                            </div>
+                          )}
+                          {comparePrevious && (
+                            <div className={deltaColor(page.deltaPct[metric] ?? null)}>
+                              Δ {formatDelta(page.deltaPct[metric] ?? null)}
+                            </div>
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                  {insightPages.length === 0 && (
+                    <tr>
+                      <td className="p-3 text-slate-500" colSpan={metrics.length + 2}>
+                        Chưa có dữ liệu trong khoảng đã chọn.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-        <section className="mt-6 rounded-xl border bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex gap-2" role="tablist" aria-label="Báo cáo tổng hợp">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={summaryTab === 'brand'}
-                className={`rounded border px-3 py-2 text-sm ${summaryTab === 'brand' ? 'bg-slate-900 text-white' : ''}`}
-                onClick={() => void loadSummary('brand')}
-              >
-                Theo brand
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={summaryTab === 'group'}
-                className={`rounded border px-3 py-2 text-sm ${summaryTab === 'group' ? 'bg-slate-900 text-white' : ''}`}
-                onClick={() => void loadSummary('group')}
-              >
-                Theo nhóm
+          <section className="mt-6 rounded-xl border bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex gap-2" role="tablist" aria-label="Báo cáo tổng hợp">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={summaryTab === 'brand'}
+                  className={`rounded border px-3 py-2 text-sm ${summaryTab === 'brand' ? 'bg-slate-900 text-white' : ''}`}
+                  onClick={() => void loadSummary('brand')}
+                >
+                  Theo brand
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={summaryTab === 'group'}
+                  className={`rounded border px-3 py-2 text-sm ${summaryTab === 'group' ? 'bg-slate-900 text-white' : ''}`}
+                  onClick={() => void loadSummary('group')}
+                >
+                  Theo nhóm
+                </button>
+              </div>
+              <button type="button" className="rounded border px-3 py-2 text-sm" onClick={exportSummaryCsv}>
+                Xuất CSV bảng tổng hợp
               </button>
             </div>
-            <button type="button" className="rounded border px-3 py-2 text-sm" onClick={exportSummaryCsv}>
-              Xuất CSV bảng tổng hợp
-            </button>
-          </div>
-          <div className="mt-3 overflow-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b text-left">
-                  {(
-                    [
-                      ['name', 'Tên'],
-                      ['pageCount', 'Số Page'],
-                      ['total', 'Tổng metric'],
-                      ['followers', 'Followers'],
-                      ['deltaPct', 'Δ %'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <th className="p-2" key={key}>
-                      <button type="button" className="underline" onClick={() => toggleSummarySort(key)}>
-                        {label}
-                        {summarySort.key === key ? (summarySort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
-                      </button>
-                    </th>
-                  ))}
-                  <th className="p-2">Top tăng</th>
-                  <th className="p-2">Top giảm</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedSummary.map((row) => (
-                  <tr className="border-b" key={row.id}>
-                    <td className="p-2">{row.name}</td>
-                    <td className="p-2">{row.pageCount}</td>
-                    <td className="p-2">{formatMetric(row.total)}</td>
-                    <td className="p-2">{formatMetric(row.followers)}</td>
-                    <td className={`p-2 ${deltaColor(row.deltaPct)}`}>{formatDelta(row.deltaPct)}</td>
-                    <td className="p-2">{row.topUp.map((item) => item.name).join(', ') || '—'}</td>
-                    <td className="p-2">{row.topDown.map((item) => item.name).join(', ') || '—'}</td>
-                  </tr>
-                ))}
-                {!sortedSummary.length && (
-                  <tr>
-                    <td colSpan={7} className="p-3 text-slate-500">
-                      Chưa có dữ liệu tổng hợp.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="mt-6 rounded-xl border bg-white p-5">
-          <h2 className="font-medium">So sánh với kỳ trước · {metrics[0] ?? '—'}</h2>
-          <div className="mt-3 overflow-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b text-left">
-                  {(
-                    [
-                      ['name', 'Page'],
-                      ['current', 'Kỳ này'],
-                      ['previous', 'Kỳ trước'],
-                      ['changePercent', 'Thay đổi'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <th className="p-2" key={key}>
-                      <button className="underline" type="button" onClick={() => toggleCompareSort(key)}>
-                        {label}
-                        {compareSort.key === key ? (compareSort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
-                      </button>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {sortedComparison.map((row) => (
-                  <tr className="border-b" key={row.pageId}>
-                    <td className="p-2">{row.name}</td>
-                    <td className="p-2">{formatMetric(row.current)}</td>
-                    <td className="p-2">{formatMetric(row.previous)}</td>
-                    <td className="p-2">
-                      <span className={deltaColor(row.changePercent)}>{formatDelta(row.changePercent)}</span>
-                    </td>
-                  </tr>
-                ))}
-                {comparison.length === 0 && (
-                  <tr>
-                    <td className="p-3 text-slate-500" colSpan={4}>
-                      Chưa có dữ liệu so sánh.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="mt-6 rounded-xl border bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-medium">Lịch sử sync và lỗi</h2>
-              <p className="mt-1 text-xs text-slate-500">Theo dõi run gần đây của từng Page.</p>
-            </div>
-            <select
-              className="rounded border p-2 text-sm"
-              value={syncPageId}
-              onChange={(event) => setSyncPageId(event.target.value)}
-            >
-              <option value="">Chọn Page</option>
-              {pages.map((page) => (
-                <option key={page.id} value={page.id}>
-                  {page.name}
-                </option>
-              ))}
-            </select>
-            {syncPageId && (
-              <button
-                type="button"
-                className="rounded border px-3 py-2 text-sm"
-                onClick={() => void loadSyncRuns(syncPageId)}
-              >
-                Làm mới lịch sử
-              </button>
-            )}
-          </div>
-          {syncError && (
-            <p role="alert" className="mt-2 text-sm text-red-700">
-              {syncError}
-            </p>
-          )}
-          <div className="mt-3 overflow-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b text-left">
-                  <th className="p-2">Bắt đầu</th>
-                  <th className="p-2">Range</th>
-                  <th className="p-2">Status</th>
-                  <th className="p-2">Lỗi</th>
-                  <th className="p-2">Kết thúc</th>
-                </tr>
-              </thead>
-              <tbody>
-                {syncRuns.map((run) => (
-                  <tr className="border-b" key={run.id}>
-                    <td className="p-2 whitespace-nowrap">{formatDateTime(run.startedAt)}</td>
-                    <td className="p-2 whitespace-nowrap">
-                      {run.rangeStart} → {run.rangeEnd}
-                    </td>
-                    <td className="p-2">{syncStatusLabel(run.status)}</td>
-                    <td className="p-2 max-w-md break-words text-red-700">
-                      {localizeSyncError(run.error)}
-                      {run.status === 'failed' && (
-                        <button
-                          className="ml-2 underline"
-                          type="button"
-                          onClick={() => void retrySyncPage(run)}
-                        >
-                          Đồng bộ lại
+            <div className="mt-3 overflow-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left">
+                    {(
+                      [
+                        ['name', 'Tên'],
+                        ['pageCount', 'Số Page'],
+                        ['total', 'Tổng metric'],
+                        ['followers', 'Followers'],
+                        ['deltaPct', 'Δ %'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <th className="p-2" key={key}>
+                        <button type="button" className="underline" onClick={() => toggleSummarySort(key)}>
+                          {label}
+                          {summarySort.key === key ? (summarySort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
                         </button>
-                      )}
-                    </td>
-                    <td className="p-2 whitespace-nowrap">
-                      {run.finishedAt ? formatDateTime(run.finishedAt) : '—'}
-                    </td>
+                      </th>
+                    ))}
+                    <th className="p-2">Top tăng</th>
+                    <th className="p-2">Top giảm</th>
                   </tr>
+                </thead>
+                <tbody>
+                  {sortedSummary.map((row) => (
+                    <tr className="border-b" key={row.id}>
+                      <td className="p-2">{row.name}</td>
+                      <td className="p-2">{row.pageCount}</td>
+                      <td className="p-2">{formatMetric(row.total)}</td>
+                      <td className="p-2">{formatMetric(row.followers)}</td>
+                      <td className={`p-2 ${deltaColor(row.deltaPct)}`}>{formatDelta(row.deltaPct)}</td>
+                      <td className="p-2">{row.topUp.map((item) => item.name).join(', ') || '—'}</td>
+                      <td className="p-2">{row.topDown.map((item) => item.name).join(', ') || '—'}</td>
+                    </tr>
+                  ))}
+                  {!sortedSummary.length && (
+                    <tr>
+                      <td colSpan={7} className="p-3 text-slate-500">
+                        Chưa có dữ liệu tổng hợp.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="mt-6 rounded-xl border bg-white p-5">
+            <h2 className="font-medium">So sánh với kỳ trước · {metrics[0] ?? '—'}</h2>
+            <div className="mt-3 overflow-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left">
+                    {(
+                      [
+                        ['name', 'Page'],
+                        ['current', 'Kỳ này'],
+                        ['previous', 'Kỳ trước'],
+                        ['changePercent', 'Thay đổi'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <th className="p-2" key={key}>
+                        <button className="underline" type="button" onClick={() => toggleCompareSort(key)}>
+                          {label}
+                          {compareSort.key === key ? (compareSort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedComparison.map((row) => (
+                    <tr className="border-b" key={row.pageId}>
+                      <td className="p-2">{row.name}</td>
+                      <td className="p-2">{formatMetric(row.current)}</td>
+                      <td className="p-2">{formatMetric(row.previous)}</td>
+                      <td className="p-2">
+                        <span className={deltaColor(row.changePercent)}>
+                          {formatDelta(row.changePercent)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {comparison.length === 0 && (
+                    <tr>
+                      <td className="p-3 text-slate-500" colSpan={4}>
+                        Chưa có dữ liệu so sánh.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="mt-6 rounded-xl border bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-medium">Lịch sử sync và lỗi</h2>
+                <p className="mt-1 text-xs text-slate-500">Theo dõi run gần đây của từng Page.</p>
+              </div>
+              <select
+                className="rounded border p-2 text-sm"
+                value={syncPageId}
+                onChange={(event) => setSyncPageId(event.target.value)}
+              >
+                <option value="">Chọn Page</option>
+                {pages.map((page) => (
+                  <option key={page.id} value={page.id}>
+                    {page.name}
+                  </option>
                 ))}
-                {syncRuns.length === 0 && (
-                  <tr>
-                    <td className="p-3 text-slate-500" colSpan={5}>
-                      Chưa có sync run cho Page này.
-                    </td>
+              </select>
+              {syncPageId && (
+                <button
+                  type="button"
+                  className="rounded border px-3 py-2 text-sm"
+                  onClick={() => void loadSyncRuns(syncPageId)}
+                >
+                  Làm mới lịch sử
+                </button>
+              )}
+            </div>
+            {syncError && (
+              <p role="alert" className="mt-2 text-sm text-red-700">
+                {syncError}
+              </p>
+            )}
+            <div className="mt-3 overflow-auto">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left">
+                    <th className="p-2">Bắt đầu</th>
+                    <th className="p-2">Range</th>
+                    <th className="p-2">Status</th>
+                    <th className="p-2">Lỗi</th>
+                    <th className="p-2">Kết thúc</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                </thead>
+                <tbody>
+                  {syncRuns.map((run) => (
+                    <tr className="border-b" key={run.id}>
+                      <td className="p-2 whitespace-nowrap">{formatDateTime(run.startedAt)}</td>
+                      <td className="p-2 whitespace-nowrap">
+                        {run.rangeStart} → {run.rangeEnd}
+                      </td>
+                      <td className="p-2">{syncStatusLabel(run.status)}</td>
+                      <td className="p-2 max-w-md break-words text-red-700">
+                        {localizeSyncError(run.error)}
+                        {run.status === 'failed' && (
+                          <button
+                            className="ml-2 underline"
+                            type="button"
+                            onClick={() => void retrySyncPage(run)}
+                          >
+                            Đồng bộ lại
+                          </button>
+                        )}
+                      </td>
+                      <td className="p-2 whitespace-nowrap">
+                        {run.finishedAt ? formatDateTime(run.finishedAt) : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                  {syncRuns.length === 0 && (
+                    <tr>
+                      <td className="p-3 text-slate-500" colSpan={5}>
+                        Chưa có sync run cho Page này.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
       </div>
     </main>

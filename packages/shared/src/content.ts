@@ -101,7 +101,10 @@ export function validateTemplateVariables(
   return issues;
 }
 
-export function renderCrossPromoTemplate(body: string | null, target: CrossPromoTemplateTarget): string | null {
+export function renderCrossPromoTemplate(
+  body: string | null,
+  target: CrossPromoTemplateTarget,
+): string | null {
   if (body === null) return null;
   const variables = templateVariables(body);
   const invalid = variables.find((variable) => !CROSS_PROMO_TEMPLATE_VARIABLES.has(variable));

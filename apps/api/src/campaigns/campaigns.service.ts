@@ -147,8 +147,7 @@ export class CampaignsService {
       })
       .filter((page) => page.eligible_group)
       .filter(
-        (page) =>
-          targetFollowers !== null && page.followers !== null && page.followers >= targetFollowers,
+        (page) => targetFollowers !== null && page.followers !== null && page.followers >= targetFollowers,
       )
       .map(({ eligible_group: _eligibleGroup, ...page }) => page)
       .sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0) || a.name.localeCompare(b.name));
@@ -364,9 +363,7 @@ export class CampaignsService {
     const settings = campaignSettingsSchema.parse(campaign.settings);
     const planningSettings = campaign.kind === 'cross_promo' ? withCrossPromoRateLimit(settings) : settings;
     const targetPage =
-      campaign.kind === 'cross_promo'
-        ? await this.requireTargetPage(ctx, db, campaign.targetPageId)
-        : null;
+      campaign.kind === 'cross_promo' ? await this.requireTargetPage(ctx, db, campaign.targetPageId) : null;
     if (actor.role !== 'owner' && actor.role !== 'admin') {
       actor.pageGrants ??= await new PageGrantRepository(ctx, db).mapForUser(actor.userId);
     }
@@ -481,7 +478,14 @@ export class CampaignsService {
         if (
           campaign.kind === 'cross_promo' &&
           campaign.targetPageId &&
-          (await this.hasCrossPromoRateConflict(ctx, db, campaign.targetPageId, item.pageId, at, settings.timezone))
+          (await this.hasCrossPromoRateConflict(
+            ctx,
+            db,
+            campaign.targetPageId,
+            item.pageId,
+            at,
+            settings.timezone,
+          ))
         ) {
           warnings.push({
             code: 'CROSS_PROMO_RATE',
@@ -1046,7 +1050,14 @@ function utcFromLocalMidnight(day: string, timezone: string): Date {
   let candidate = naiveUtc;
   for (let index = 0; index < 3; index++) {
     const parts = zonedParts(new Date(candidate), timezone);
-    const represented = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+    const represented = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute,
+      parts.second,
+    );
     candidate += naiveUtc - represented;
   }
   return new Date(candidate);

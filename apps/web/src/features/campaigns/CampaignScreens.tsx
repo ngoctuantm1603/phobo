@@ -241,7 +241,9 @@ export function CampaignListScreen({ creationOnly = false }: { creationOnly?: bo
       }
       setMessage('Đã tạo campaign draft.');
       await loadCampaigns();
-      navigate('/campaigns/' + encodeURIComponent(body.data.id) + (kind === 'cross_promo' ? '?step=1' : '?step=2'));
+      navigate(
+        '/campaigns/' + encodeURIComponent(body.data.id) + (kind === 'cross_promo' ? '?step=1' : '?step=2'),
+      );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Không tạo được campaign.');
     } finally {
@@ -929,8 +931,8 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước 1</div>
             <h2 className="font-medium">Chọn Page mục tiêu</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Page mục tiêu sẽ được nhắc tên và gắn link trong nội dung đẩy chéo. Page này không xuất hiện trong
-              danh sách Page nguồn.
+              Page mục tiêu sẽ được nhắc tên và gắn link trong nội dung đẩy chéo. Page này không xuất hiện
+              trong danh sách Page nguồn.
             </p>
             <label className="mt-4 block text-sm">
               Page mục tiêu
@@ -961,10 +963,14 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           </section>
         )}
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === targetsStep ? '' : 'hidden'}`}>
+        <section
+          className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === targetsStep ? '' : 'hidden'}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước {targetsStep}</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Bước {targetsStep}
+              </div>
               <h2 className="font-medium">{crossPromo ? 'Chọn Page nguồn' : 'Chọn Page'}</h2>
             </div>
             <button
@@ -1026,10 +1032,14 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           </p>
         </section>
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === contentsStep ? '' : 'hidden'}`}>
+        <section
+          className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === contentsStep ? '' : 'hidden'}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước {contentsStep}</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Bước {contentsStep}
+              </div>
               <h2 className="font-medium">Chọn nội dung đã approved</h2>
             </div>
             <button
@@ -1057,8 +1067,12 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           />
         </section>
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === scheduleStep ? '' : 'hidden'}`}>
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước {scheduleStep}</div>
+        <section
+          className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === scheduleStep ? '' : 'hidden'}`}
+        >
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Bước {scheduleStep}
+          </div>
           <h2 className="font-medium">Lịch và phân phối</h2>
           <form className="mt-4 space-y-4" onSubmit={saveSettings}>
             <div className="grid gap-3 md:grid-cols-3">
@@ -1207,10 +1221,14 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           </form>
         </section>
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === previewStep ? '' : 'hidden'}`}>
+        <section
+          className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === previewStep ? '' : 'hidden'}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bước {previewStep}</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Bước {previewStep}
+              </div>
               <h2 className="font-medium">Preview</h2>
               <p className="mt-1 text-xs text-slate-500">Preview chỉ đọc, không ghi publication.</p>
             </div>
@@ -1243,7 +1261,9 @@ export function CampaignDetailScreen({ campaignId }: { campaignId: string }) {
           )}
         </section>
 
-        <section className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === previewStep ? '' : 'hidden'}`}>
+        <section
+          className={`mt-6 rounded-xl border bg-white p-5 ${wizardStep === previewStep ? '' : 'hidden'}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-medium">Generate</h2>
@@ -1500,7 +1520,9 @@ export function CampaignGrowthCard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-medium">Hiệu quả đẩy chéo</h2>
-          <p className="mt-1 text-xs text-slate-500">Theo dõi followers tại T0, T0+7, T0+14 và so với 14 ngày trước T0.</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Theo dõi followers tại T0, T0+7, T0+14 và so với 14 ngày trước T0.
+          </p>
         </div>
         {onReload && (
           <button type="button" className="rounded border px-3 py-1 text-sm" onClick={onReload}>
@@ -1517,8 +1539,8 @@ export function CampaignGrowthCard({
             <CampaignGrowthMetric label="T0+14" point={growth.t14} />
           </div>
           <p className="mt-3 text-sm text-slate-600">
-            {growth.targetPageName ?? 'Page mục tiêu'} · {growth.publishedCount} publication đã đăng · so baseline{' '}
-            {formatGrowthDelta(growth.baselineComparison.delta, growth.baselineComparison.deltaPct)}
+            {growth.targetPageName ?? 'Page mục tiêu'} · {growth.publishedCount} publication đã đăng · so
+            baseline {formatGrowthDelta(growth.baselineComparison.delta, growth.baselineComparison.deltaPct)}
           </p>
         </>
       ) : (
@@ -1612,9 +1634,13 @@ export function CampaignPreviewTable({
                 <td className="p-2">{item.pageName}</td>
                 <td className="p-2">{item.contentTitle}</td>
                 <td className="max-w-xl p-2">
-                  <div className="whitespace-pre-wrap break-words">{campaignPreviewRendered(item).body ?? '—'}</div>
+                  <div className="whitespace-pre-wrap break-words">
+                    {campaignPreviewRendered(item).body ?? '—'}
+                  </div>
                   {campaignPreviewRendered(item).link && (
-                    <div className="mt-1 break-all text-xs text-slate-500">{campaignPreviewRendered(item).link}</div>
+                    <div className="mt-1 break-all text-xs text-slate-500">
+                      {campaignPreviewRendered(item).link}
+                    </div>
                   )}
                 </td>
                 <td className="p-2 font-mono text-xs">{item.versionId.slice(0, 8)}</td>
@@ -1732,14 +1758,13 @@ export function normalizeCampaignGrowth(raw: unknown): CampaignGrowthView | null
   };
 }
 
-export function campaignPreviewRendered(item: CampaignPreviewRow): { body: string | null; link: string | null } {
+export function campaignPreviewRendered(item: CampaignPreviewRow): {
+  body: string | null;
+  link: string | null;
+} {
   const payload = campaignRecord(item.payload);
   return {
-    body:
-      item.renderedBody ??
-      item.rendered_body ??
-      item.message ??
-      campaignString(payload.message),
+    body: item.renderedBody ?? item.rendered_body ?? item.message ?? campaignString(payload.message),
     link: item.renderedLink ?? item.rendered_link ?? item.link ?? campaignString(payload.link),
   };
 }

@@ -34,7 +34,9 @@ export type UpdateCampaignInput = Partial<
 >;
 
 export class CampaignRepository extends TenantRepository {
-  async list(query: CursorQuery & { status?: CampaignStatus; kind?: CampaignKind } = {}): Promise<Page<Campaign>> {
+  async list(
+    query: CursorQuery & { status?: CampaignStatus; kind?: CampaignKind } = {},
+  ): Promise<Page<Campaign>> {
     const limit = clampLimit(query.limit);
     const rows = await this.db.campaign.findMany({
       where: {

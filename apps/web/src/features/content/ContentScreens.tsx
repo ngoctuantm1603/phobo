@@ -13,7 +13,11 @@ import { showToast } from '../../components/Toast';
 
 export type ContentTypeName = 'text' | 'photo' | 'multi_photo' | 'link' | 'video' | 'reel' | 'story';
 
-export const CROSS_PROMO_TEMPLATE_VARIABLES = ['{{target.name}}', '{{target.mention}}', '{{target.link}}'] as const;
+export const CROSS_PROMO_TEMPLATE_VARIABLES = [
+  '{{target.name}}',
+  '{{target.mention}}',
+  '{{target.link}}',
+] as const;
 
 export interface ContentListRow {
   id: string;
