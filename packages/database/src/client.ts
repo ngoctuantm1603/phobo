@@ -6,11 +6,16 @@ let base: PrismaClient | undefined;
 /** Client gốc không scope tenant. KHÔNG export ra ngoài package cho product code; dùng createTenantClient/createSystemClient. */
 export function getBasePrisma(): PrismaClient {
   if (!base) {
+    const connectionString = process.env.DATABASE_URL ?? '';
+    const schema = connectionString ? new URL(connectionString).searchParams.get('schema') : null;
     base = new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: process.env.DATABASE_URL,
-        connectionTimeoutMillis: 5_000,
-      }),
+      adapter: new PrismaPg(
+        {
+          connectionString,
+          connectionTimeoutMillis: 5_000,
+        },
+        schema ? { schema } : undefined,
+      ),
       log: process.env.PRISMA_LOG === '1' ? ['query', 'warn', 'error'] : ['warn', 'error'],
     });
   }
