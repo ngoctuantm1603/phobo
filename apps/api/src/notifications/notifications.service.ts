@@ -354,9 +354,10 @@ async function weeklyPreviewPayload(ctx: TenantContext, now: Date): Promise<Reco
   const previousDate = new Date(currentDate);
   previousDate.setUTCDate(previousDate.getUTCDate() - 7);
   const since = new Date(now.getTime() - 7 * 24 * 60 * 60_000);
+  const metrics = new PageMetricSnapshotRepository(ctx);
   const [currentRows, previousRows, publications, reconnectConnections] = await Promise.all([
-    PageMetricSnapshotRepository.latestLifetimeAt(ctx, pageIds, currentDate),
-    PageMetricSnapshotRepository.latestLifetimeAt(ctx, pageIds, previousDate),
+    metrics.latestLifetimeAt(pageIds, currentDate),
+    metrics.latestLifetimeAt(pageIds, previousDate),
     new PublicationSystemRepository(systemContext('notification-weekly-preview')).dailyDigestCounts(
       ctx.organizationId,
       since,

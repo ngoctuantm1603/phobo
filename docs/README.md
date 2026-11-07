@@ -22,6 +22,8 @@ pnpm dev:web        # http://localhost:5173
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm test:integration && pnpm build
 ```
 
+Integration test dùng fixture riêng trên PostgreSQL local. `admin.e2e.test.ts` đặt outbox fixture ở mốc thời gian tương lai và chỉ dịch clock trong process test khi đọc pending/stale; worker local dùng đồng hồ thật nên không thể claim/watchdog các dòng này và không làm sai số. Không cần tắt worker trước khi chạy integration.
+
 ## Kiểm thử đầu-cuối (QA-01)
 
 Playwright kiểm tra 6 luồng trên trình duyệt thật: đăng nhập/MFA và phân quyền, nội dung và media, chiến dịch, lịch đăng, tổ chức/Page, thông báo và quản trị. Bộ test dùng tài khoản fixture riêng và dữ liệu có prefix `E2E-`; không kết nối Meta thật.

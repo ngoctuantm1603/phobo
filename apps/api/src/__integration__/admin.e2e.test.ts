@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '@phobo/auth';
 import { createSystemClient, disconnectPrisma } from '@phobo/database';
 import { deleteTestOrgs, deleteTestUsers } from '@phobo/database/testing';
@@ -9,6 +9,7 @@ const sys = createSystemClient(systemContext('ops-e2e-setup'));
 const stamp = Date.now();
 const password = 'OPS-01-Test-Password!';
 const orgSlug = `ops-a-${stamp}`;
+const outboxFixtureNow = new Date(Date.now() + 365 * 24 * 60 * 60_000);
 const emails = {
   owner: `ops-owner-${stamp}@test.local`,
   admin: `ops-admin-${stamp}@test.local`,
@@ -40,7 +41,7 @@ beforeAll(async () => {
       aggregateId: `ops-pending-${stamp}`,
       generation: 1,
       payload: { secret: 'must-not-leak' },
-      availableAt: new Date(Date.now() - 11 * 60_000),
+      availableAt: new Date(outboxFixtureNow.getTime() - 11 * 60_000),
       lastError: 'x'.repeat(400),
     },
   });
@@ -51,11 +52,13 @@ beforeAll(async () => {
       aggregateId: `ops-stale-${stamp}`,
       generation: 1,
       payload: { secret: 'must-not-leak-stale' },
-      availableAt: new Date(Date.now() - 20 * 60_000),
-      dispatchedAt: new Date(Date.now() - 10 * 60_000),
+      availableAt: new Date(outboxFixtureNow.getTime() - 20 * 60_000),
+      dispatchedAt: new Date(outboxFixtureNow.getTime() - 10 * 60_000),
     },
   });
 });
+
+afterEach(() => vi.useRealTimers());
 
 afterAll(async () => {
   await sys.featureFlag.deleteMany({ where: { key: 'native_scheduling', organizationId: null } });
@@ -67,6 +70,7 @@ afterAll(async () => {
 
 describe('OPS-01 admin endpoints', () => {
   it('health giữ @Authenticated: viewer 200 và outbox cũ làm degraded', async () => {
+    useOutboxFixtureClock();
     const viewer = await login(emails.viewer);
     const response = await app.inject({
       method: 'GET',
@@ -96,6 +100,7 @@ describe('OPS-01 admin endpoints', () => {
   });
 
   it('outbox chỉ Owner/Admin, lọc pending/stale và không lộ payload', async () => {
+    useOutboxFixtureClock();
     const viewer = await login(emails.viewer);
     const denied = await app.inject({
       method: 'GET',
@@ -128,6 +133,7 @@ describe('OPS-01 admin endpoints', () => {
   });
 
   it('queues chỉ Owner/Admin và trả đủ queue + outbox counters', async () => {
+    useOutboxFixtureClock();
     const viewer = await login(emails.viewer);
     const denied = await app.inject({
       method: 'GET',
@@ -256,4 +262,9 @@ async function login(email: string) {
 function cookieHeader(setCookie: string | string[] | undefined): string {
   const values = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
   return values.map((value) => value.split(';', 1)[0]).join('; ');
+}
+
+function useOutboxFixtureClock() {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(outboxFixtureNow);
 }

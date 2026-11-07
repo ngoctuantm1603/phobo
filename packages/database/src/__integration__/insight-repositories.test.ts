@@ -211,13 +211,9 @@ describe('INSIGHTS-01 database contracts', () => {
     expect(latest.find((row) => row.metric === 'followers_count')?.value).toBe(120n);
 
     expect(
-      await PageMetricSnapshotRepository.latestLifetimeAt(
-        tenantCtx(A),
-        [pageId],
-        new Date('2026-10-31T23:59:59.000Z'),
-      ),
+      await repo.latestLifetimeAt([pageId], new Date('2026-10-31T23:59:59.000Z')),
     ).toEqual([{ facebookPageId: pageId, value: 100n }]);
-    expect(await PageMetricSnapshotRepository.latestLifetimeAt(tenantCtx(A), [pageId], DAY)).toEqual([
+    expect(await repo.latestLifetimeAt([pageId], DAY)).toEqual([
       { facebookPageId: pageId, value: 120n },
     ]);
 
