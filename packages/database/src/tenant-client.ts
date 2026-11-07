@@ -34,7 +34,7 @@ export function scopeTenantTransaction(ctx: TenantContext, tx: Prisma.Transactio
           get(delegate, operation) {
             const method = Reflect.get(delegate, operation, delegate) as unknown;
             if (typeof method !== 'function' || typeof operation !== 'string') return method;
-            return (args: unknown, ...otherArgs: unknown[]) =>
+            return async (args: unknown, ...otherArgs: unknown[]) =>
               Reflect.apply(method, delegate, [
                 scopeArgs(model, operation, args, ctx.organizationId),
                 ...otherArgs,
