@@ -216,6 +216,34 @@ export async function setupDatabaseFixtures(): Promise<void> {
   await disconnectDatabase();
 }
 
+/**
+ * Auth spec is stateful: it enables owner MFA midway through the scenario.
+ * Playwright retries the whole test without rerunning globalSetup, so restore
+ * the owner auth baseline at the start of every attempt.
+ */
+export async function resetOwnerAuthFixture(): Promise<void> {
+  assertSafeE2eDatabaseEnvironment();
+  const db = await systemDb('web-e2e-auth-attempt-reset');
+  try {
+    const owner = await db.user.findUniqueOrThrow({
+      where: { email: OWNER_EMAIL },
+      select: { id: true },
+    });
+    await db.session.deleteMany({ where: { userId: owner.id } });
+    await db.mfaChallenge.deleteMany({ where: { userId: owner.id } });
+    await db.user.update({
+      where: { id: owner.id },
+      data: {
+        mfaSecretEnc: null,
+        mfaEnabled: false,
+        mfaLastUsedStep: null,
+      },
+    });
+  } finally {
+    await disconnectDatabase();
+  }
+}
+
 export async function readFixtureState(): Promise<FixtureState> {
   return JSON.parse(await readFile(DB_STATE_PATH, 'utf8')) as FixtureState;
 }
