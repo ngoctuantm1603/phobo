@@ -5,7 +5,7 @@ import {
   PublicationRepository,
   withTenantTx,
 } from '@phobo/database';
-import { MetaApiError, type PublishedPost } from '@phobo/meta-adapter';
+import { MetaApiError, metaErrorLogFields, type PublishedPost } from '@phobo/meta-adapter';
 import { publicationFingerprint, reconcileRetryDelayMs, tenantContext } from '@phobo/shared';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
 import type { ProcessorContext } from './registry.js';
@@ -136,7 +136,11 @@ export async function processReconcile(job: OutboxJob, ctx: ProcessorContext): P
   } catch (error) {
     unavailable = true;
     ctx.logger.warn(
-      { publicationId: row.id, errorClass: error instanceof MetaApiError ? error.kind : 'RECONCILE_ERROR' },
+      {
+        publicationId: row.id,
+        errorClass: error instanceof MetaApiError ? error.kind : 'RECONCILE_ERROR',
+        ...(error instanceof MetaApiError ? metaErrorLogFields(error, 'reconcile') : {}),
+      },
       'publication reconciliation unavailable',
     );
   }
@@ -239,6 +243,7 @@ async function reconcilePublishedVideoPermalink(
       {
         publicationId: row.id,
         errorClass: error instanceof MetaApiError ? error.kind : 'RECONCILE_ERROR',
+        ...(error instanceof MetaApiError ? metaErrorLogFields(error, 'reconcile') : {}),
       },
       'published video permalink reconciliation unavailable',
     );

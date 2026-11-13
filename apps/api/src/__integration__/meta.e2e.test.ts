@@ -55,6 +55,13 @@ beforeAll(async () => {
     category: 'Other',
     tasks: ['MODERATE'],
   });
+  for (let index = 4; index <= 6; index++) {
+    fake.addPage({
+      id: 'provider-page-' + index + '-' + stamp,
+      name: 'Meta Page ' + index,
+      tasks: index % 2 === 0 ? ['ANALYZE'] : ['CREATE_CONTENT', 'MODERATE'],
+    });
+  }
 
   const [a, b] = await Promise.all([
     sys.organization.create({ data: { name: 'Meta A', slug: 'meta-a-' + stamp } }),
@@ -160,7 +167,7 @@ describe('META-01 OAuth/connect/pages e2e', () => {
       headers: { cookie: authA.cookies },
     });
     expect(first.statusCode).toBe(200);
-    expect(first.json<{ data: unknown[] }>().data).toHaveLength(3);
+    expect(first.json<{ data: unknown[] }>().data).toHaveLength(6);
     expect(JSON.stringify(first.json())).not.toContain('fake-page-token');
 
     const second = await app.inject({
@@ -180,22 +187,35 @@ describe('META-01 OAuth/connect/pages e2e', () => {
     expect(cross.statusCode).toBe(404);
   });
 
-  it('import 2/3 page, re-import giữ brand_id, revoke giữ row nhưng disconnect', async () => {
+  it('import 6 pages từ tasks, không gọi checkCapabilities/Page token, re-import giữ brand_id', async () => {
     const auth = await login(emailA, 'meta-a-' + stamp);
     const page1 = 'provider-page-1-' + stamp;
     const page2 = 'provider-page-2-' + stamp;
+    const selectedIds = Array.from({ length: 6 }, (_, index) => 'provider-page-' + (index + 1) + '-' + stamp);
+    const capabilityCallsBefore = fake.callCount('checkCapabilities');
     const imported = await app.inject({
       method: 'POST',
       url: '/api/v1/meta/connections/' + connectionId + '/import-pages',
       headers: authHeaders(auth),
-      payload: { page_ids: [page1, page2] },
+      payload: { page_ids: selectedIds },
     });
     expect(imported.statusCode).toBe(201);
+    expect(fake.callCount('checkCapabilities')).toBe(capabilityCallsBefore);
     const rows = await sys.facebookPage.findMany({
       where: { organizationId: orgA, metaConnectionId: connectionId },
       orderBy: { providerPageId: 'asc' },
     });
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(6);
+    expect(rows[0]?.capabilities).toMatchObject({
+      canPublish: true,
+      canManageEngagement: true,
+      canReadInsights: true,
+    });
+    expect(rows[2]?.capabilities).toMatchObject({
+      canPublish: false,
+      canManageEngagement: true,
+      canReadInsights: false,
+    });
     expect(rows.every((row) => row.pageTokenEnc.startsWith('enc:v1:'))).toBe(true);
     expect(rows.every((row) => Array.isArray(row.tasks) && row.tasks.length > 0)).toBe(true);
     expect(rows.every((row) => row.capabilityCheckedAt !== null)).toBe(true);
@@ -216,7 +236,7 @@ describe('META-01 OAuth/connect/pages e2e', () => {
       await sys.facebookPage.count({
         where: { organizationId: orgA, metaConnectionId: connectionId },
       }),
-    ).toBe(2);
+    ).toBe(6);
     expect(await sys.facebookPage.findUniqueOrThrow({ where: { id: rows[0]!.id } })).toMatchObject({
       brandId: brand.id,
       status: 'active',
@@ -235,7 +255,7 @@ describe('META-01 OAuth/connect/pages e2e', () => {
     const after = await sys.facebookPage.findMany({
       where: { organizationId: orgA, metaConnectionId: connectionId },
     });
-    expect(after).toHaveLength(2);
+    expect(after).toHaveLength(6);
     expect(after.every((page) => page.status === 'disconnected')).toBe(true);
   });
 
@@ -280,7 +300,7 @@ describe('META-01 OAuth/connect/pages e2e', () => {
     });
     expect(importAgain.statusCode).toBe(201);
 
-    fake.failNext('checkCapabilities', 'PERMISSION', undefined, 190);
+    fake.failNext('listManagedPages', 'PERMISSION', undefined, 190);
     const refresh = await app.inject({
       method: 'POST',
       url: '/api/v1/meta/connections/' + connectionId + '/refresh-capabilities',
@@ -301,7 +321,6 @@ describe('META-01 OAuth/connect/pages e2e', () => {
       }),
     ).toBe(1);
 
-    fake.failNext('checkCapabilities', 'PERMISSION');
     const repeated = await app.inject({
       method: 'POST',
       url: '/api/v1/meta/connections/' + connectionId + '/refresh-capabilities',

@@ -3,10 +3,11 @@ import {
   FeatureFlagRepository,
   InsightSyncRunRepository,
   JobOutboxRepository,
+  MetaConnectionRepository,
   PageMetricSnapshotRepository,
   withTenantTx,
 } from '@phobo/database';
-import { MetaApiError, type InternalMetric, type MetricPoint } from '@phobo/meta-adapter';
+import { MetaApiError, metaErrorLogFields, type InternalMetric, type MetricPoint } from '@phobo/meta-adapter';
 import { tenantContext } from '@phobo/shared';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
 import { markConnectionNeedsReconnect } from '../meta-connection.js';
@@ -98,7 +99,9 @@ export async function processInsightsSync(job: OutboxJob, ctx: ProcessorContext)
 
   const pages = new FacebookPageRepository(org);
   const page = await pages.findById(input.pageId);
-  if (!page) return;
+  if (!page || page.providerPageId.startsWith('seed-') || page.status !== 'active') return;
+  const connection = await new MetaConnectionRepository(org).findById(page.metaConnectionId);
+  if (!connection || connection.status !== 'active') return;
   const runs = new InsightSyncRunRepository(org);
   const runId =
     input.runId ??
@@ -181,6 +184,14 @@ export async function processInsightsSync(job: OutboxJob, ctx: ProcessorContext)
         });
       }
     });
-    ctx.logger.warn({ pageId: page.id, errorClass, attempt: input.attempt }, 'insights sync failed');
+    ctx.logger.warn(
+      {
+        pageId: page.id,
+        errorClass,
+        attempt: input.attempt,
+        ...(error instanceof MetaApiError ? metaErrorLogFields(error, 'insights_sync') : {}),
+      },
+      'insights sync failed',
+    );
   }
 }

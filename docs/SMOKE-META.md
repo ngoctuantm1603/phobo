@@ -25,3 +25,11 @@ Chạy thêm khi có thời gian hoặc trước khi đổi `META_GRAPH_VERSION`
 | Revoke     | Thu hồi connection trên `/meta/connections`; Page đã import vẫn được giữ đúng thiết kế.                                 | Tạo lại connection nếu môi trường test còn cần dùng.        |
 
 Sau smoke, xóa các bài/media test trên Facebook, giữ connection test chỉ khi còn cần kiểm tra tiếp. Chỉ đổi các dòng Meta trong [`BAN-GIAO-CHECKLIST.md`](./BAN-GIAO-CHECKLIST.md) từ **Chờ** sang **Đạt** khi các bước bắt buộc ở trên đã đạt trên môi trường thật.
+
+## Smoke 13/11/2026 — lỗi đã gặp và nhận biết qua log
+
+- `import-pages` trả 502 dù `/me/accounts` trả đủ Page: nguyên nhân cũ là lấy `tasks` bằng `GET /me?fields=tasks` với Page token. Capability phải lấy trực tiếp từ `tasks` của từng Page ở `/me/accounts`: `CREATE_CONTENT` => `canPublish`, `MODERATE` => `canManageEngagement`, `ANALYZE` => `canReadInsights`.
+- Log `warn` Meta cần có `operation`, `httpStatus`, `code`, `error_subcode`, `type`, `fbtrace_id` và `message` đã redact. Không ghi access token, App Secret hoặc `appsecret_proof`; đối chiếu `fbtrace_id` khi làm việc với Meta.
+- OAuth callback trả về `localhost:3000/meta/connections` gây 404 nếu frontend chạy riêng `:5173`: đặt `WEB_PUBLIC_URL=http://localhost:5173` trong env API ở dev; bỏ biến này trong triển khai Caddy cùng origin để giữ redirect tương đối.
+- `insights_sync` không được enqueue hay gọi Meta cho Page có provider id `seed-*` hoặc connection không active. Kiểm tra log worker sau cron để xác nhận không còn lỗi token giả.
+- Smoke lại với Meta thật thuộc trách nhiệm Claude sau khi merge; test trong PR chỉ dùng fake adapter, không gửi request thật.

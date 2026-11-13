@@ -3,6 +3,7 @@ import {
   BrandRepository,
   DomainEventRepository,
   FacebookPageRepository,
+  MetaConnectionRepository,
   PageGroupRepository,
   PageTagRepository,
   withTenantTx,
@@ -176,15 +177,23 @@ export class PageManagementService {
     const pages = new FacebookPageRepository(ctx);
     const row = await pages.findById(id);
     if (!row) throw missingPage();
-    const token = await this.secrets.reveal(ctx, row.pageTokenEnc, {
-      resourceType: 'facebook_pages',
-      resourceId: id,
-      aadField: 'page_token',
-      capability: 'page.capability_recheck',
+    const connection = await new MetaConnectionRepository(ctx).findById(row.metaConnectionId);
+    if (!connection || connection.status !== 'active' || !connection.userTokenEnc) {
+      throw new AppError(ErrorCodes.META_PERMISSION, 'Kết nối Meta cần được kết nối lại', 502);
+    }
+    const userToken = await this.secrets.reveal(ctx, connection.userTokenEnc, {
+      resourceType: 'meta_connections',
+      resourceId: connection.id,
+      aadField: 'user_token',
+      capability: 'meta.refresh_capabilities',
     });
     let capabilities: PageCapabilities;
     try {
-      capabilities = await this.adapter.checkCapabilities(token, AbortSignal.timeout(8_000));
+      capabilities = await this.adapter.checkCapabilities(
+        userToken,
+        row.providerPageId,
+        AbortSignal.timeout(8_000),
+      );
     } catch (error) {
       if (error instanceof MetaApiError && error.message === 'META_NOT_CONFIGURED') {
         throw new AppError(ErrorCodes.META_UNAVAILABLE, 'META_NOT_CONFIGURED', 503);

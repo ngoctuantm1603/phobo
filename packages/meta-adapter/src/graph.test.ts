@@ -125,7 +125,9 @@ describe('GraphMetaAdapter', () => {
 
   it('B4/B5 map capabilities, snapshot và insights metricMap ngược', async () => {
     const mock = queuedFetch(
-      response({ tasks: ['CREATE_CONTENT', 'ANALYZE'] }),
+      response({
+        data: [{ id: '101', name: 'Test', access_token: 'page-token', tasks: ['CREATE_CONTENT', 'ANALYZE'] }],
+      }),
       response({ followers_count: 1234 }),
       response({
         data: [
@@ -143,11 +145,13 @@ describe('GraphMetaAdapter', () => {
       }),
     );
     const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
-    await expect(adapter.checkCapabilities('page-token')).resolves.toMatchObject({
+    await expect(adapter.checkCapabilities('user-token', '101')).resolves.toMatchObject({
       canPublish: true,
       canReadInsights: true,
       canManageEngagement: false,
     });
+    expect(new URL(mock.calls[0]!.url).pathname).toBe('/v26.0/me/accounts');
+    expect((mock.calls[0]!.init?.headers as Headers).get('authorization')).toBe('Bearer user-token');
     await expect(adapter.getPageSnapshot('page-token', '101')).resolves.toEqual({ followers: 1234 });
     await expect(
       adapter.getPageInsights('page-token', '101', ['post_engagements', 'media_views'], {

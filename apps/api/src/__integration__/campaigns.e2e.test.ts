@@ -15,8 +15,19 @@ const ownerEmail = `campaign-owner-${stamp}@test.local`;
 const managerEmail = `campaign-manager-${stamp}@test.local`;
 const viewerEmail = `campaign-viewer-${stamp}@test.local`;
 const otherOwnerEmail = `campaign-other-owner-${stamp}@test.local`;
-const startAt = '2026-11-10T00:00:00+07:00';
-const endAt = '2026-11-10T23:59:00+07:00';
+// Anchor campaign schedules to tomorrow in Vietnam so this suite never expires.
+// Calendar arithmetic is done in UTC on the local date string (DST-free in VN).
+const vnToday = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+}).format(new Date());
+const vnDay = (offset: number): string =>
+  new Date(Date.parse(vnToday + 'T00:00:00.000Z') + offset * 86_400_000).toISOString().slice(0, 10);
+const vnStamp = (offset: number, time: string): string => `${vnDay(offset)}T${time}+07:00`;
+const startAt = vnStamp(1, '00:00:00');
+const endAt = vnStamp(1, '23:59:00');
 const settings = {
   timezone: 'Asia/Ho_Chi_Minh',
   schedule: {
@@ -149,7 +160,10 @@ describe('CAMPAIGN-01 API integration', () => {
     expect(secondBody.plan_hash).toBe(firstBody.plan_hash);
     expect(secondBody.plan).toEqual(firstBody.plan);
     expect(new Set(firstBody.plan.map((item) => item.scheduledAtUtc))).toEqual(
-      new Set(['2026-11-10T02:00:00.000Z', '2026-11-10T07:00:00.000Z']),
+      new Set([
+        new Date(vnStamp(1, '09:00:00')).toISOString(),
+        new Date(vnStamp(1, '14:00:00')).toISOString(),
+      ]),
     );
     expect(await readOnlyCounters(mainCampaignId)).toEqual(before);
   });
@@ -296,8 +310,8 @@ describe('CAMPAIGN-01 API integration', () => {
       schedule: {
         ...settings.schedule,
         slots: ['09:00'],
-        startAt: '2026-11-11T00:00:00+07:00',
-        endAt: '2026-11-11T23:59:00+07:00',
+        startAt: vnStamp(2, '00:00:00'),
+        endAt: vnStamp(2, '23:59:00'),
       },
     };
     const [campaignA, campaignB] = await Promise.all([
@@ -345,12 +359,12 @@ describe('CAMPAIGN-01 API integration', () => {
     });
     await sys.pageMetricSnapshot.createMany({
       data: [
-        ['2026-10-26', page1, 90n],
-        ['2026-11-09', page1, 100n],
-        ['2026-11-16', page1, 115n],
-        ['2026-11-23', page1, 130n],
-        ['2026-11-23', page2, 250n],
-        ['2026-11-23', page3, 100n],
+        [vnDay(-14), page1, 90n],
+        [vnDay(0), page1, 100n],
+        [vnDay(7), page1, 115n],
+        [vnDay(14), page1, 130n],
+        [vnDay(14), page2, 250n],
+        [vnDay(14), page3, 100n],
       ].map(([day, facebookPageId, value]) => ({
         organizationId: orgA,
         facebookPageId: facebookPageId as string,
@@ -455,7 +469,7 @@ describe('CAMPAIGN-01 API integration', () => {
 
     await sys.publication.update({
       where: { id: publication.id },
-      data: { status: 'published', publishedAt: new Date('2026-11-10T02:01:00.000Z') },
+      data: { status: 'published', publishedAt: new Date(vnStamp(1, '09:01:00')) },
     });
     const growth = await app.inject({
       method: 'GET',
@@ -467,10 +481,10 @@ describe('CAMPAIGN-01 API integration', () => {
       campaign_id: campaignId,
       target_page_id: page1,
       published_count: 1,
-      baseline: { date: '2026-10-27', followers: 90, snapshot_date: '2026-10-26' },
-      t0: { date: '2026-11-10', followers: 100, snapshot_date: '2026-11-09' },
-      t7: { date: '2026-11-17', followers: 115, snapshot_date: '2026-11-16', delta: 15, delta_pct: 15 },
-      t14: { date: '2026-11-24', followers: 130, snapshot_date: '2026-11-23', delta: 30, delta_pct: 30 },
+      baseline: { date: vnDay(-13), followers: 90, snapshot_date: vnDay(-14) },
+      t0: { date: vnDay(1), followers: 100, snapshot_date: vnDay(0) },
+      t7: { date: vnDay(8), followers: 115, snapshot_date: vnDay(7), delta: 15, delta_pct: 15 },
+      t14: { date: vnDay(15), followers: 130, snapshot_date: vnDay(14), delta: 30, delta_pct: 30 },
     });
 
     const viewer = await login(viewerEmail, orgSlugA);
@@ -629,8 +643,8 @@ describe('CAMPAIGN-01 API integration', () => {
       schedule: {
         ...settings.schedule,
         slots: ['11:00', '12:00'],
-        startAt: '2026-11-12T00:00:00+07:00',
-        endAt: '2026-11-12T23:59:00+07:00',
+        startAt: vnStamp(3, '00:00:00'),
+        endAt: vnStamp(3, '23:59:00'),
       },
     };
     const campaignId = await createCampaignRow(
@@ -682,7 +696,7 @@ describe('CAMPAIGN-01 API integration', () => {
     expect(generated.statusCode).toBe(201);
 
     const publication = await sys.publication.findFirstOrThrow({ where: { campaignId } });
-    const publishedAt = new Date('2026-11-10T02:01:00.000Z');
+    const publishedAt = new Date(vnStamp(1, '09:01:00'));
     await sys.publication.update({
       where: { id: publication.id },
       data: { status: 'published', publishedAt, providerPostId: `provider-${stamp}` },

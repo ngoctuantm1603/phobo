@@ -21,7 +21,7 @@ describe('FakeMetaAdapter', () => {
     expect(second.pages.map((page) => page.id)).toEqual(['p3']);
     expect(second.next).toBeUndefined();
     await expect(fake.getPageSnapshot('ignored', 'p1')).resolves.toEqual({ followers: 10 });
-    await expect(fake.checkCapabilities('fake-page-token-p1')).resolves.toMatchObject({
+    await expect(fake.checkCapabilities('user-token', 'p1')).resolves.toMatchObject({
       canPublish: true,
       canReadInsights: true,
       canManageEngagement: true,

@@ -8,7 +8,7 @@ import {
   SeedCommentRepository,
   withTenantTx,
 } from '@phobo/database';
-import { MetaApiError, type FrozenPayload } from '@phobo/meta-adapter';
+import { MetaApiError, metaErrorLogFields, type FrozenPayload } from '@phobo/meta-adapter';
 import { publicationRetryDelayMs, reconcileRetryDelayMs, tenantContext } from '@phobo/shared';
 import type { StorageAdapter } from '@phobo/storage';
 import type { OutboxJob } from '../dispatcher/dispatcher.js';
@@ -193,6 +193,12 @@ export async function processPublish(job: OutboxJob, ctx: ProcessorContext): Pro
 
   const errorClass =
     outcome === 'ok' ? null : failure instanceof MetaApiError ? failure.kind : 'SENT_UNKNOWN';
+  if (failure instanceof MetaApiError) {
+    ctx.logger.warn(
+      { publicationId: row.id, errorClass, ...metaErrorLogFields(failure, 'publish') },
+      'Meta publish failed',
+    );
+  }
   const errorMessage = failure instanceof Error ? failure.message.slice(0, 256) : null;
   const now = new Date();
   const retryMs = outcome === 'not_sent' && attemptNo < 5 ? publicationRetryDelayMs(attemptNo) : null;
