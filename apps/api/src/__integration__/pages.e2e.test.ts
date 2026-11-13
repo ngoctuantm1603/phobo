@@ -430,7 +430,7 @@ describe('RBAC-01 pages e2e', () => {
       id: providerPage1,
       name: 'E2E Page 1',
       pageToken: 'fake-recheck-token',
-      capabilities: { canPublish: true, canReadInsights: true, canManageEngagement: true },
+      tasks: ['CREATE_CONTENT', 'ANALYZE', 'MODERATE'],
     });
     await sys.facebookPage.update({
       where: { id: page1 },
@@ -438,7 +438,7 @@ describe('RBAC-01 pages e2e', () => {
         capabilities: { canPublish: false, canReadInsights: true, canManageEngagement: true },
       },
     });
-    const reveal = vi.spyOn(SecretsService.prototype, 'reveal').mockResolvedValue('fake-recheck-token');
+    const reveal = vi.spyOn(SecretsService.prototype, 'reveal').mockResolvedValue('fake-user-token');
     try {
       const first = await app.inject({
         method: 'POST',
@@ -446,6 +446,15 @@ describe('RBAC-01 pages e2e', () => {
         headers: authHeaders(admin),
       });
       expect(first.statusCode).toBe(201);
+      expect(reveal).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        expect.objectContaining({
+          resourceType: 'meta_connections',
+          aadField: 'user_token',
+          capability: 'meta.refresh_capabilities',
+        }),
+      );
       expect(first.json<{ changed: boolean }>().changed).toBe(true);
       const firstCount = await sys.domainEvent.count({
         where: { organizationId: orgA, type: 'page.capability_changed', aggregateId: page1 },
@@ -517,7 +526,7 @@ describe('RBAC-01 pages e2e', () => {
         aggregateId: page.metaConnectionId,
       },
     });
-    const reveal = vi.spyOn(SecretsService.prototype, 'reveal').mockResolvedValue('fake-recheck-token');
+    const reveal = vi.spyOn(SecretsService.prototype, 'reveal').mockResolvedValue('fake-user-token');
     try {
       await sys.metaConnection.update({
         where: { id: page.metaConnectionId },
@@ -547,14 +556,16 @@ describe('RBAC-01 pages e2e', () => {
       expect(firstCount).toBe(reconnectBefore + 1);
 
       await sys.facebookPage.update({ where: { id: page1 }, data: { status: 'active' } });
-      fake.failNext('checkCapabilities', 'PERMISSION');
+      const callsBefore = fake.callCount('checkCapabilities');
       const denied = await app.inject({
         method: 'POST',
         url: '/api/v1/pages/' + page1 + '/recheck-capabilities',
         headers: authHeaders(admin),
       });
       expect(denied.statusCode).toBe(502);
-      expect((await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } })).status).toBe('limited');
+      // A non-active connection is rejected before token reveal or any Graph call.
+      expect(fake.callCount('checkCapabilities')).toBe(callsBefore);
+      expect((await sys.facebookPage.findUniqueOrThrow({ where: { id: page1 } })).status).toBe('active');
       expect(
         await sys.domainEvent.count({
           where: {

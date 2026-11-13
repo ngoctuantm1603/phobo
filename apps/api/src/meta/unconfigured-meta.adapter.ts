@@ -15,7 +15,7 @@ export class UnconfiguredMetaAdapter implements MetaAdapter {
   async listManagedPages(): Promise<never> {
     return this.unavailable();
   }
-  async checkCapabilities(): Promise<never> {
+  async checkCapabilities(_userToken: string, _pageId: string, _signal?: AbortSignal): Promise<never> {
     return this.unavailable();
   }
   async getPageSnapshot(): Promise<never> {

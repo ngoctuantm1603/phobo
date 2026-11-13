@@ -185,16 +185,9 @@ export class GraphMetaAdapter implements MetaAdapter {
 
   async checkCapabilities(
     userToken: string,
-    pageIdOrSignal?: string | AbortSignal,
+    pageId: string,
     signal?: AbortSignal,
   ): Promise<PageCapabilities> {
-    if (typeof pageIdOrSignal !== 'string') {
-      throw new MetaApiError(
-        'FATAL',
-        'Capability recheck requires a user token and Page ID from /me/accounts',
-      );
-    }
-    const pageId = pageIdOrSignal;
     let cursor: string | undefined;
     for (let index = 0; index < 100; index++) {
       const result = await this.listManagedPages(userToken, cursor, signal);

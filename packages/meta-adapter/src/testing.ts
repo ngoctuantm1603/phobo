@@ -163,11 +163,10 @@ export class FakeMetaAdapter implements MetaAdapter {
 
   async checkCapabilities(
     _userToken: string,
-    pageIdOrSignal?: string | AbortSignal,
+    pageId: string,
     _signal?: AbortSignal,
   ): Promise<PageCapabilities> {
     this.before('checkCapabilities');
-    const pageId = typeof pageIdOrSignal === 'string' ? pageIdOrSignal : this.pageByToken(_userToken).page.id;
     return capabilitiesFromTasks(this.pageById(pageId).page.tasks);
   }
 

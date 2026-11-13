@@ -222,11 +222,7 @@ export interface MetaAdapter {
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<{ pages: ManagedPage[]; next?: string }>;
-  checkCapabilities(
-    userToken: string,
-    pageIdOrSignal?: string | AbortSignal,
-    signal?: AbortSignal,
-  ): Promise<PageCapabilities>;
+  checkCapabilities(userToken: string, pageId: string, signal?: AbortSignal): Promise<PageCapabilities>;
   getPageSnapshot(pageToken: string, pageId: string, signal?: AbortSignal): Promise<{ followers: number }>;
   getPageInsights(
     pageToken: string,
