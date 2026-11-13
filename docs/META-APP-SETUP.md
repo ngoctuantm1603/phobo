@@ -87,6 +87,7 @@ META_APP_ID=<app-id>
 META_APP_SECRET=<app-secret>
 META_GRAPH_VERSION=v26.0
 META_REDIRECT_URI=http://localhost:3000/api/v1/meta/connect/callback
+WEB_PUBLIC_URL=http://localhost:5173
 META_SCOPES=pages_show_list,pages_read_engagement,pages_manage_posts,read_insights
 ```
 
@@ -124,3 +125,5 @@ Nguồn Meta: [Basic Settings — bảo vệ/reset App Secret](https://developer
 | Development chạy được nhưng Live lỗi với người khác | Kiểm tra App Review/Advanced Access và Business Verification cho các permission cần dùng.                                          |
 | Không thấy Page cần import                          | Tài khoản đăng nhập phải có quyền quản lý Page/Business đó và phải cấp đủ quyền trong OAuth.                                       |
 | PhoBo báo `META_NOT_CONFIGURED`                     | Kiểm tra `META_APP_ID`, `META_APP_SECRET`, restart API/worker rồi thử lại. Không dán secret vào ticket/chat để nhờ kiểm tra.       |
+
+Khi API va web chay khac origin o local, dat WEB_PUBLIC_URL=http://localhost:5173 de callback OAuth quay lai frontend; bo bien nay neu Caddy cung origin. Chi chap nhan URL http(s) va khong doc origin tu query.

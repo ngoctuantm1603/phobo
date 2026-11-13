@@ -1,5 +1,6 @@
 import {
   MetaApiError,
+  capabilitiesFromTasks,
   type FrozenPayload,
   type InternalMetric,
   type ManagedPage,
@@ -160,9 +161,14 @@ export class FakeMetaAdapter implements MetaAdapter {
     return nextIndex < all.length ? { pages, next: encodeCursor(nextIndex) } : { pages };
   }
 
-  async checkCapabilities(pageToken: string, _signal?: AbortSignal): Promise<PageCapabilities> {
+  async checkCapabilities(
+    _userToken: string,
+    pageIdOrSignal?: string | AbortSignal,
+    _signal?: AbortSignal,
+  ): Promise<PageCapabilities> {
     this.before('checkCapabilities');
-    return { ...this.pageByToken(pageToken).capabilities, checkedAt: this.now().toISOString() };
+    const pageId = typeof pageIdOrSignal === 'string' ? pageIdOrSignal : this.pageByToken(_userToken).page.id;
+    return capabilitiesFromTasks(this.pageById(pageId).page.tasks);
   }
 
   async getPageSnapshot(

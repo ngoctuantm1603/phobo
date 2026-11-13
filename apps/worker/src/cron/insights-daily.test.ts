@@ -1,7 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { scheduleInsightsDaily, type InsightsDailyDependencies } from './insights-daily.js';
+import {
+  eligibleInsightsPage,
+  scheduleInsightsDaily,
+  type InsightsDailyDependencies,
+} from './insights-daily.js';
 
 describe('INSIGHTS-01 daily cron', () => {
+  it('never schedules seed pages even with insights capability', () => {
+    expect(
+      eligibleInsightsPage({ providerPageId: 'seed-page-1', capabilities: { canReadInsights: true } }),
+    ).toBe(false);
+    expect(
+      eligibleInsightsPage({ providerPageId: 'real-page', capabilities: { canReadInsights: true } }),
+    ).toBe(true);
+  });
   it('schedules 3-day late-data window by Vietnam date and excludes flag-off organizations', async () => {
     const enqueue = vi.fn(async () => undefined);
     const deps: InsightsDailyDependencies = {

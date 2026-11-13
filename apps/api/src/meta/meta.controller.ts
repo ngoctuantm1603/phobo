@@ -69,7 +69,7 @@ export class MetaController {
       );
       return reply
         .status(302)
-        .header('location', '/meta/connections?connected=' + encodeURIComponent(connection.id))
+        .header('location', callbackLocation('connected', connection.id, getConfig().WEB_PUBLIC_URL))
         .send();
     } catch (error) {
       return redirectCallbackError(
@@ -144,8 +144,13 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown, status = 400): T {
 function redirectCallbackError(reply: FastifyReply, code: string) {
   return reply
     .status(302)
-    .header('location', '/meta/connections?error=' + encodeURIComponent(code.slice(0, 128)))
+    .header('location', callbackLocation('error', code.slice(0, 128), getConfig().WEB_PUBLIC_URL))
     .send();
+}
+
+export function callbackLocation(key: 'connected' | 'error', value: string, origin?: string): string {
+  const path = '/meta/connections?' + key + '=' + encodeURIComponent(value);
+  return origin ? new URL(path, origin).toString() : path;
 }
 
 function validation(): AppError {

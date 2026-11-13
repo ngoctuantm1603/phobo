@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   FacebookPageRepository,
   MetaConnectionRepository,
@@ -6,7 +6,14 @@ import {
   type FacebookPage,
   type MetaConnection,
 } from '@phobo/database';
-import { MetaApiError, type ManagedPage, type MetaAdapter, type PageCapabilities } from '@phobo/meta-adapter';
+import {
+  MetaApiError,
+  capabilitiesFromTasks,
+  metaErrorLogFields,
+  type ManagedPage,
+  type MetaAdapter,
+  type PageCapabilities,
+} from '@phobo/meta-adapter';
 import { AppError, ErrorCodes, tenantContext, type TenantContext } from '@phobo/shared';
 import { randomBytes } from 'node:crypto';
 import { AuditService, type AuditRequestMeta } from '../audit/audit.service.js';
@@ -37,6 +44,7 @@ interface ImportPrepared {
 
 @Injectable()
 export class MetaService {
+  private readonly logger = new Logger(MetaService.name);
   constructor(
     @Inject(META_ADAPTER) private readonly adapter: MetaAdapter,
     @Inject(MetaStateStore) private readonly state: MetaStateStore,
@@ -211,9 +219,7 @@ export class MetaService {
     }
     const prepared = await mapWithConcurrency(pageIds, 5, async (pageId): Promise<ImportPrepared> => {
       const page = selected.get(pageId)!;
-      const capabilities = await this.callMeta(() =>
-        this.adapter.checkCapabilities(page.pageToken, AbortSignal.timeout(8_000)),
-      );
+      const capabilities = capabilitiesFromTasks(page.tasks);
       return { page, capabilities };
     });
 
@@ -279,8 +285,25 @@ export class MetaService {
   }
 
   async refreshCapabilities(ctx: TenantContext, connectionId: string) {
-    await this.connection(ctx, connectionId);
+    const connection = await this.connection(ctx, connectionId);
+    if (connection.status === 'needs_reconnect') return { ok: true, needs_reconnect: true };
+    if (connection.status !== 'active') throw reconnectRequired();
     const pages = await new FacebookPageRepository(ctx).listForConnection(connectionId);
+    const userToken = await this.revealConnectionToken(ctx, connection, 'meta.refresh_capabilities');
+    let selected = new Map<string, ManagedPage>();
+    let fetchFailure: MetaApiError | undefined;
+    try {
+      selected = await this.fetchSelectedPages(
+        userToken,
+        new Set(pages.map((page) => page.providerPageId)),
+        true,
+      );
+    } catch (error) {
+      if (!(error instanceof MetaApiError) || (error.code !== 190 && error.kind !== 'PERMISSION')) {
+        throw mapMetaError(error);
+      }
+      fetchFailure = error;
+    }
     const updates: Array<{
       page: FacebookPage;
       capabilities?: PageCapabilities;
@@ -289,14 +312,15 @@ export class MetaService {
     }> = [];
     let needsReconnect = false;
     for (const page of pages) {
-      const pageToken = await this.secrets.reveal(ctx, page.pageTokenEnc, {
-        capability: 'meta.refresh_capabilities',
-        resourceType: 'facebook_pages',
-        resourceId: page.id,
-        aadField: 'page_token',
-      });
       try {
-        const capabilities = await this.adapter.checkCapabilities(pageToken, AbortSignal.timeout(8_000));
+        if (fetchFailure) throw fetchFailure;
+        const managed = selected.get(page.providerPageId);
+        if (!managed) {
+          needsReconnect = true;
+          updates.push({ page, status: 'limited', reconnectError: 'page_missing' });
+          continue;
+        }
+        const capabilities = capabilitiesFromTasks(managed.tasks);
         updates.push({ page, capabilities, status: 'active' });
       } catch (error) {
         if (error instanceof MetaApiError && error.code === 190) {
@@ -364,12 +388,15 @@ export class MetaService {
   private async fetchSelectedPages(
     userToken: string,
     wanted: Set<string>,
+    preserveMetaError = false,
   ): Promise<Map<string, ManagedPage>> {
     const found = new Map<string, ManagedPage>();
+    if (wanted.size === 0) return found;
     let cursor: string | undefined;
     for (let pageNo = 0; pageNo < 100; pageNo++) {
-      const result = await this.callMeta(() =>
-        this.adapter.listManagedPages(userToken, cursor, AbortSignal.timeout(8_000)),
+      const result = await this.callMeta(
+        () => this.adapter.listManagedPages(userToken, cursor, AbortSignal.timeout(8_000)),
+        preserveMetaError,
       );
       for (const page of result.pages) {
         if (wanted.has(page.id)) found.set(page.id, page);
@@ -380,10 +407,14 @@ export class MetaService {
     return found;
   }
 
-  private async callMeta<T>(fn: () => Promise<T>): Promise<T> {
+  private async callMeta<T>(fn: () => Promise<T>, preserveMetaError = false): Promise<T> {
     try {
       return await fn();
     } catch (error) {
+      if (error instanceof MetaApiError) {
+        this.logger.warn(metaErrorLogFields(error, 'meta.service'));
+        if (preserveMetaError) throw error;
+      }
       throw mapMetaError(error);
     }
   }

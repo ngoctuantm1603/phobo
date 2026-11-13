@@ -11,6 +11,18 @@ import type { OutboxJob } from '../dispatcher/dispatcher.js';
 const TZ = 'Asia/Ho_Chi_Minh';
 const DAY_MS = 86_400_000;
 
+export function eligibleInsightsPage(page: {
+  providerPageId: string;
+  archivedAt?: Date | null;
+  capabilities: unknown;
+}): boolean {
+  return (
+    !page.providerPageId.startsWith('seed-') &&
+    !page.archivedAt &&
+    (page.capabilities as { canReadInsights?: boolean } | null)?.canReadInsights === true
+  );
+}
+
 function dayInVietnam(date: Date): string {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: TZ,
@@ -53,13 +65,7 @@ const defaults: InsightsDailyDependencies = {
     const pages = await new FacebookPageRepository(tenantContext(organizationId, null)).exportRows({
       status: 'active',
     });
-    return pages
-      .filter(
-        (page) =>
-          !page.archivedAt &&
-          (page.capabilities as { canReadInsights?: boolean } | null)?.canReadInsights === true,
-      )
-      .map((page) => page.id);
+    return pages.filter(eligibleInsightsPage).map((page) => page.id);
   },
   async enqueue(organizationId, pageId, generation, since, until) {
     await new JobOutboxRepository(tenantContext(organizationId, null)).enqueue({

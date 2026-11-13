@@ -15,6 +15,18 @@ describe('masterKeysSchema', () => {
 });
 
 describe('parseEnv', () => {
+  it('validates WEB_PUBLIC_URL as optional http(s)', () => {
+    const base = {
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      PHOBO_MASTER_KEYS: `k1:${key32}`,
+      SESSION_SECRET: 'x'.repeat(40),
+    };
+    expect(parseEnv(apiEnvSchema, base).WEB_PUBLIC_URL).toBeUndefined();
+    expect(parseEnv(apiEnvSchema, { ...base, WEB_PUBLIC_URL: 'http://localhost:5173' }).WEB_PUBLIC_URL).toBe(
+      'http://localhost:5173',
+    );
+    expect(() => parseEnv(apiEnvSchema, { ...base, WEB_PUBLIC_URL: 'javascript:alert(1)' })).toThrow();
+  });
   it('báo lỗi rõ ràng khi thiếu biến', () => {
     expect(() => parseEnv(apiEnvSchema, {})).toThrow(/DATABASE_URL/);
   });

@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import { redactString } from '@phobo/shared';
 
 export interface MetaAdapterConfig {
   /** Graph API version — cấu hình, không rải trong code nghiệp vụ (OQ-009). */
@@ -38,10 +39,41 @@ export class MetaApiError extends Error {
     public readonly code?: number,
     public readonly subcode?: number,
     public readonly retryAfterMs?: number,
+    public readonly details?: {
+      operation?: MetaOperation;
+      httpStatus?: number;
+      type?: string;
+      fbtrace_id?: string;
+      metaMessage?: string;
+    },
   ) {
     super(message);
     this.name = 'MetaApiError';
   }
+}
+
+/** Safe structured record for API/worker logs; never serialize the original error object. */
+export function metaErrorLogFields(error: MetaApiError, fallbackOperation: string) {
+  return {
+    operation: error.details?.operation ?? fallbackOperation,
+    httpStatus: error.details?.httpStatus,
+    code: error.code,
+    error_subcode: error.subcode,
+    type: error.details?.type ? redactString(error.details.type) : undefined,
+    fbtrace_id: error.details?.fbtrace_id ? redactString(error.details.fbtrace_id) : undefined,
+    message: redactString(error.details?.metaMessage ?? error.message),
+  };
+}
+
+/** Page tasks belong to the /me/accounts edge, never to a Page node. */
+export function capabilitiesFromTasks(tasks: readonly string[]): PageCapabilities {
+  const assigned = new Set(tasks);
+  return {
+    canPublish: assigned.has('CREATE_CONTENT'),
+    canManageEngagement: assigned.has('MODERATE'),
+    canReadInsights: assigned.has('ANALYZE'),
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 /** Phân loại lỗi theo ARCHITECTURE-v0.2 §6. Dùng chung cho mọi call để state machine quyết định retry/reconcile. */
@@ -190,7 +222,11 @@ export interface MetaAdapter {
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<{ pages: ManagedPage[]; next?: string }>;
-  checkCapabilities(pageToken: string, signal?: AbortSignal): Promise<PageCapabilities>;
+  checkCapabilities(
+    userToken: string,
+    pageIdOrSignal?: string | AbortSignal,
+    signal?: AbortSignal,
+  ): Promise<PageCapabilities>;
   getPageSnapshot(pageToken: string, pageId: string, signal?: AbortSignal): Promise<{ followers: number }>;
   getPageInsights(
     pageToken: string,

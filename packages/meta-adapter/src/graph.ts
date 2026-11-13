@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import {
   DEFAULT_META_CONFIG,
   MetaApiError,
+  capabilitiesFromTasks,
   classifyGraphError,
   type FrozenPayload,
   type InternalMetric,
@@ -30,6 +31,9 @@ interface GraphErrorBody {
   error?: {
     code?: number;
     error_subcode?: number;
+    type?: string;
+    message?: string;
+    fbtrace_id?: string;
   };
 }
 
@@ -179,19 +183,27 @@ export class GraphMetaAdapter implements MetaAdapter {
     return next ? { pages, next } : { pages };
   }
 
-  async checkCapabilities(pageToken: string, signal?: AbortSignal): Promise<PageCapabilities> {
-    const response = await this.requestJson<{ tasks?: string[] }>('checkCapabilities', 'me', {
-      token: pageToken,
-      query: { fields: 'tasks' },
-      signal,
-    });
-    const tasks = new Set(response.tasks ?? []);
-    return {
-      canPublish: tasks.has('CREATE_CONTENT'),
-      canManageEngagement: tasks.has('MODERATE'),
-      canReadInsights: tasks.has('ANALYZE'),
-      checkedAt: new Date().toISOString(),
-    };
+  async checkCapabilities(
+    userToken: string,
+    pageIdOrSignal?: string | AbortSignal,
+    signal?: AbortSignal,
+  ): Promise<PageCapabilities> {
+    if (typeof pageIdOrSignal !== 'string') {
+      throw new MetaApiError(
+        'FATAL',
+        'Capability recheck requires a user token and Page ID from /me/accounts',
+      );
+    }
+    const pageId = pageIdOrSignal;
+    let cursor: string | undefined;
+    for (let index = 0; index < 100; index++) {
+      const result = await this.listManagedPages(userToken, cursor, signal);
+      const page = result.pages.find((item) => item.id === pageId);
+      if (page) return capabilitiesFromTasks(page.tasks);
+      if (!result.next) break;
+      cursor = result.next;
+    }
+    throw new MetaApiError('PERMISSION', 'Page không có trong /me/accounts');
   }
 
   async getPageSnapshot(
@@ -700,7 +712,13 @@ export class GraphMetaAdapter implements MetaAdapter {
             : undefined;
         if (kind === 'NOT_SENT' && retryAfterMs)
           this.limiter.penalize(this.config.appId, options.pageId, retryAfterMs);
-        throw new MetaApiError(kind, graphErrorMessage(response.status, code), code, subcode, retryAfterMs);
+        throw new MetaApiError(kind, graphErrorMessage(response.status, code), code, subcode, retryAfterMs, {
+          operation: op,
+          httpStatus: response.status,
+          type: data.error?.type,
+          fbtrace_id: data.error?.fbtrace_id,
+          metaMessage: data.error?.message,
+        });
       }
       return data as T;
     } catch (error) {
