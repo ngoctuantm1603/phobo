@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-11-07T05:32:28.873Z",
+  "updatedAt": "2026-11-16T07:39:06.293Z",
   "sources": {
     "graph-api-changelog": {
       "url": "https://developers.facebook.com/docs/graph-api/changelog/?locale=en_US",
-      "hash": "68b048e51b09838db4163c6ebbc0d3de328ec7329d9cdfe5e76d67900b8dc890",
-      "capturedAt": "2026-11-07T05:32:28.873Z"
+      "hash": "8fb219b31c5ffdd1bb641f3fa4f247561a4ec5369a0275e449d1d8e982a77616",
+      "capturedAt": "2026-11-16T07:39:06.293Z"
     },
     "graph-api-versions": {
       "url": "https://developers.facebook.com/docs/graph-api/changelog/versions/?locale=en_US",
