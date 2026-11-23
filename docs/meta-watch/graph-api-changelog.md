@@ -1,67 +1,41 @@
 # Meta Graph API Changelog
 
 - Nguồn: https://developers.facebook.com/docs/graph-api/changelog/?locale=en_US
-- Snapshot: 2026-11-07T05:32:28.873Z
-- SHA-256: `68b048e51b09838db4163c6ebbc0d3de328ec7329d9cdfe5e76d67900b8dc890`
+- Snapshot: 2026-11-23T08:35:05.105Z
+- SHA-256: `8fb219b31c5ffdd1bb641f3fa4f247561a4ec5369a0275e449d1d8e982a77616`
 
 ## Nội dung chuẩn hóa
 
 ```text
-Graph API
-
-- Overview
-
-- Get Started
-
-- Batch Requests
-
-- Debug Requests
-
-- Handle Errors
-
-- Field Expansion
-
-- Secure Requests
-
-- Changelog
-
-- Reference
-
-Version 26.0
-
 Changelog
+Updated : Oct 29, 2026
+
+Copy for LLM
+
+View as Markdown
 
 The latest Graph API version is:
 
 v27.0
 
 The Graph API and Marketing API changelogs document versioned and out-of-cycle changes, respective to the API.
-
 Related Changelogs
 
--
-Instagram Platform Changelog
+- Instagram Platform Changelog
 
--
-Marketing API Changelog
+- Marketing API Changelog
 
--
-Messenger Platform Changelog
-(includes Instagram Messaging)
+- Messenger Platform Changelog (includes Instagram Messaging)
 
--
-WhatsApp Business Platform Changelog
+- WhatsApp Business Platform Changelog
 
 Versioned Changes
 
 Versioned changes are changes introduced with the release of a new API version . Versioned changes typically apply to the newest version immediately and often will apply to other versions at a future date. The changelog accompanying each release indicates which changes apply to the current release and which changes apply to other versions.
-
 Refer to our Upgrade Guide to learn how to upgrade to a new API version.
-
 Out-Of-Cycle Changes
 
 Out-of-cycle changes are changes introduced outside of our normal, versioned release schedule and typically do not apply to a specific version. Instead, out-of-cycle changes usually apply to all API versions immediately. Because of this, out-of-cycle changes are introduced infrequently.
-
 Available Graph API Versions
 
 Version
@@ -69,6 +43,13 @@ Version
 Date Introduced
 
 Available Until
+
+v27.0
+
+November 4, 2026
+
+TBD
+
 v26.0
 
 July 29, 2026
@@ -162,6 +143,13 @@ Version
 Date Introduced
 
 Available Until
+
+v27.0
+
+November 4, 2026
+
+TBD
+
 v26.0
 
 July 29, 2026
