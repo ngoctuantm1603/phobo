@@ -188,7 +188,11 @@ export class FakeMetaAdapter implements MetaAdapter {
   ): Promise<MetricPoint[]> {
     this.before('getPageInsights');
     return this.pageById(pageId).insights.filter(
-      (point) => metrics.includes(point.metric) && point.date >= range.since && point.date <= range.until,
+      (point) =>
+        point.metric !== 'followers_count' &&
+        metrics.includes(point.metric) &&
+        point.date >= range.since &&
+        point.date <= range.until,
     );
   }
 

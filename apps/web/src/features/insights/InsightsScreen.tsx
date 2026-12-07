@@ -1037,7 +1037,9 @@ export default function InsightsScreen() {
                         {run.rangeStart} → {run.rangeEnd}
                       </td>
                       <td className="p-2">{syncStatusLabel(run.status)}</td>
-                      <td className="p-2 max-w-md break-words text-red-700">
+                      <td
+                        className={`p-2 max-w-md break-words ${syncRunMessageClass(run.status, run.error)}`}
+                      >
                         {localizeSyncError(run.error)}
                         {run.status === 'failed' && (
                           <button
@@ -1370,6 +1372,7 @@ function deltaColor(value: number | null): string {
 export function localizeSyncError(value: string | null): string {
   if (!value) return '—';
   const code = value.toUpperCase();
+  if (code === 'PARTIAL_METRICS') return 'Meta từ chối một số chỉ số; các chỉ số còn lại đã lưu.';
   if (code.includes('TOKEN') || code.includes('OAUTH') || code.includes('190'))
     return 'Token Meta đã hết hạn hoặc bị thu hồi. Hãy kết nối lại Page.';
   if (code.includes('PERMISSION') || code.includes('200'))
@@ -1381,6 +1384,10 @@ export function localizeSyncError(value: string | null): string {
   return value;
 }
 
+export function syncRunMessageClass(status: string, error: string | null): string {
+  return status === 'failed' ? 'text-red-700' : error ? 'text-amber-700' : 'text-slate-500';
+}
+
 function syncStatusLabel(value: string): string {
   return (
     (
@@ -1388,6 +1395,7 @@ function syncStatusLabel(value: string): string {
         pending: 'Đang chờ',
         running: 'Đang đồng bộ',
         completed: 'Thành công',
+        ok: 'Thành công',
         success: 'Thành công',
         failed: 'Thất bại',
       } as Record<string, string>
