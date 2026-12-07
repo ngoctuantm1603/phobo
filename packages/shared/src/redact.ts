@@ -40,4 +40,6 @@ export const PINO_REDACT_PATHS = [
   '*.secret',
   '*.secret_base32',
   '*.otpauth_uri',
+  'XAI_API_KEY',
+  '*.XAI_API_KEY',
 ];

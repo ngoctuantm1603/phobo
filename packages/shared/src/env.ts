@@ -61,6 +61,27 @@ export const apiEnvSchema = baseEnvSchema
     META_APP_ID: z.string().trim().min(1).optional(),
     META_APP_SECRET: z.string().trim().min(1).optional(),
     META_GRAPH_VERSION: metaGraphVersionSchema,
+    XAI_API_KEY: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => value || undefined),
+    XAI_BASE_URL: z
+      .string()
+      .url()
+      .refine((value) => new URL(value).protocol === 'https:', 'XAI_BASE_URL must use HTTPS')
+      .default('https://' + 'api.' + 'x.ai/v1'),
+    XAI_MODEL: z.string().trim().min(1).default('grok-4.7'),
+    AI_PROVIDER: z.enum(['grok', 'fake', 'off']).optional(),
+    AI_EXAMPLES_DISABLED_BRANDS: z
+      .string()
+      .default('')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((slug) => slug.trim())
+          .filter(Boolean),
+      ),
     META_REDIRECT_URI: z.string().url().default('http://localhost:3000/api/v1/meta/connect/callback'),
     WEB_PUBLIC_URL: z
       .string()
@@ -84,6 +105,13 @@ export const apiEnvSchema = baseEnvSchema
       .transform((value) => (value === undefined ? undefined : value === 'true')),
   })
   .superRefine((env, ctx) => {
+    if (env.AI_PROVIDER === 'grok' && !env.XAI_API_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['XAI_API_KEY'],
+        message: 'Grok requires XAI_API_KEY',
+      });
+    }
     if (!env.MFA_ENFORCE && env.NODE_ENV !== 'test') {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -91,7 +119,11 @@ export const apiEnvSchema = baseEnvSchema
         message: 'MFA_ENFORCE=false chỉ được phép khi NODE_ENV=test',
       });
     }
-  });
+  })
+  .transform((env) => ({
+    ...env,
+    AI_PROVIDER: env.AI_PROVIDER ?? (env.NODE_ENV === 'test' ? 'fake' : env.XAI_API_KEY ? 'grok' : 'off'),
+  }));
 
 export const workerEnvSchema = baseEnvSchema.extend({
   MEDIA_PATH: z.string().trim().min(1).default('/var/phobo/media'),

@@ -38,6 +38,18 @@ export type ContentItemDetail = Prisma.ContentItemGetPayload<{
 }>;
 
 export class ContentItemRepository extends TenantRepository {
+  async recentApprovedCaptions(brandId: string): Promise<string[]> {
+    const rows = await this.db.contentItem.findMany({
+      where: { brandId, status: 'approved', currentVersion: { body: { not: null } } },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: 5,
+      include: { currentVersion: { select: { body: true } } },
+    });
+    return assertTenantRows(rows, this.ctx, 'ContentItem').flatMap((row) =>
+      row.currentVersion?.body?.trim() ? [row.currentVersion.body.trim().slice(0, 600)] : [],
+    );
+  }
+
   async list(query: ContentItemListQuery = {}): Promise<Page<ContentItem>> {
     const limit = clampLimit(query.limit);
     const q = query.q?.trim();

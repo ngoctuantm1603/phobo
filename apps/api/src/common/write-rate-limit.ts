@@ -35,6 +35,7 @@ export class WriteRateLimiter {
   constructor(
     private readonly redisUrl?: string,
     keyPrefix?: string,
+    private readonly windowMs = WINDOW_MS,
   ) {
     // Integration files can create several app instances against one Redis service.
     // A per-instance test namespace prevents counters from one file/run leaking into another,
@@ -71,7 +72,7 @@ export class WriteRateLimiter {
         const result = await redis
           .multi()
           .incr(scopedKey)
-          .pexpire(scopedKey, WINDOW_MS, 'NX')
+          .pexpire(scopedKey, this.windowMs, 'NX')
           .pttl(scopedKey)
           .exec();
         if (!result || result.some(([error]) => error))
@@ -91,7 +92,7 @@ export class WriteRateLimiter {
     const next =
       old && old.expiresAt > now
         ? { count: old.count + 1, expiresAt: old.expiresAt }
-        : { count: 1, expiresAt: now + WINDOW_MS };
+        : { count: 1, expiresAt: now + this.windowMs };
     this.memory.set(scopedKey, next);
     return {
       allowed: next.count <= limit,
