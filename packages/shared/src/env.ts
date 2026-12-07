@@ -70,7 +70,7 @@ export const apiEnvSchema = baseEnvSchema
       .string()
       .url()
       .refine((value) => new URL(value).protocol === 'https:', 'XAI_BASE_URL must use HTTPS')
-      .default('https://' + 'api.' + 'x.ai/v1'),
+      .optional(),
     XAI_MODEL: z.string().trim().min(1).default('grok-4.7'),
     AI_PROVIDER: z.enum(['grok', 'fake', 'off']).optional(),
     AI_EXAMPLES_DISABLED_BRANDS: z

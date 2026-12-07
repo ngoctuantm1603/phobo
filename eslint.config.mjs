@@ -14,6 +14,10 @@ const metaLiteralRestriction = {
   selector: 'Literal[value=/facebook\\.com|fbcdn\\.net/]',
   message: 'Mọi call Meta phải qua packages/meta-adapter (ARCHITECTURE §1.2).',
 };
+const aiLiteralRestriction = {
+  selector: 'Literal[value=/api\\.x\\.ai/]',
+  message: 'Mọi call xAI phải qua packages/ai-adapter.',
+};
 
 const prismaClientRestriction = {
   paths: [
@@ -113,18 +117,24 @@ export default tseslint.config(
   // (a) Mặc định: cấm raw query (ARCHITECTURE §1.5) và cấm literal facebook.com (§1.2).
   {
     files: ['**/*.{ts,tsx}'],
-    ignores: ['packages/database/src/tooling/**', 'packages/meta-adapter/**'],
-    rules: { 'no-restricted-syntax': ['error', rawQueryRestriction, metaLiteralRestriction] },
+    ignores: ['packages/database/src/tooling/**', 'packages/meta-adapter/**', 'packages/ai-adapter/**'],
+    rules: {
+      'no-restricted-syntax': ['error', rawQueryRestriction, metaLiteralRestriction, aiLiteralRestriction],
+    },
   },
   // (b) tooling của database: được raw query, vẫn cấm facebook.com.
   {
     files: ['packages/database/src/tooling/**/*.ts'],
-    rules: { 'no-restricted-syntax': ['error', metaLiteralRestriction] },
+    rules: { 'no-restricted-syntax': ['error', metaLiteralRestriction, aiLiteralRestriction] },
   },
   // (c) meta-adapter: được facebook.com, vẫn cấm raw query.
   {
     files: ['packages/meta-adapter/**/*.ts'],
-    rules: { 'no-restricted-syntax': ['error', rawQueryRestriction] },
+    rules: { 'no-restricted-syntax': ['error', rawQueryRestriction, aiLiteralRestriction] },
+  },
+  {
+    files: ['packages/ai-adapter/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', rawQueryRestriction, metaLiteralRestriction] },
   },
   // API chỉ được chạm audit repository trong module audit; worker được phép dùng AuditWriter low-level.
   {
@@ -172,6 +182,7 @@ export default tseslint.config(
             ...databaseToolingRestriction.paths,
             { name: '@phobo/database', message: 'apps/web chỉ gọi /api/v1 (API-BOUNDARIES §4).' },
             { name: '@phobo/meta-adapter', message: 'apps/web không được gọi Meta (API-BOUNDARIES §4).' },
+            { name: '@phobo/ai-adapter', message: 'apps/web chỉ gọi AI qua /api/v1.' },
             { name: '@phobo/storage', message: 'apps/web không truy cập storage trực tiếp.' },
           ],
           patterns: [...prismaClientRestriction.patterns, ...databaseToolingRestriction.patterns],

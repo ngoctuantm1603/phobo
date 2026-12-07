@@ -128,6 +128,9 @@ if (!existsSync(envPath)) {
   console.log(`Go-live check: ${envFile}`);
   console.log('| Trạng thái | Hạng mục | Ghi chú |');
   console.log('| --- | --- | --- |');
+  if (!env.get('XAI_API_KEY')?.trim()) {
+    console.log('| CẢNH BÁO | XAI_API_KEY | Chưa cấu hình Grok thật; AI có thể tắt hoặc dùng fake. |');
+  }
   for (const [label, ok, detail] of checks) {
     console.log(`| ${ok ? 'ĐẠT' : 'THIẾU'} | ${label} | ${detail} |`);
   }

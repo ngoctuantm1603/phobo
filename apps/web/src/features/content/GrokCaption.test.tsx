@@ -25,7 +25,7 @@ async function open() {
   });
 }
 async function generate() {
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: /^Tạo$/ }));
 }
 afterEach(() => {
   cleanup();
