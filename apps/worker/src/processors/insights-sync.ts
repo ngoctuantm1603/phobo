@@ -152,7 +152,8 @@ export async function processInsightsSync(job: OutboxJob, ctx: ProcessorContext)
       })),
     ];
     await new PageMetricSnapshotRepository(org).upsertMany(snapshots);
-    await runs.finish(runId, { status: partial ? 'partial' : 'ok' });
+    // The existing DB enum has no partial state; preserve successful snapshots and mark the warning.
+    await runs.finish(runId, { status: 'ok', ...(partial ? { error: 'PARTIAL_METRICS' } : {}) });
     ctx.logger.info({ pageId: page.id, metrics: snapshots.length }, 'insights sync complete');
   } catch (error) {
     const errorClass = error instanceof MetaApiError ? error.kind : 'FATAL';

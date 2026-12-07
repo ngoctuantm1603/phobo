@@ -95,7 +95,7 @@ describe('INSIGHTS-FIX-01 worker persistence', () => {
     );
     expect(mockFetch).toHaveBeenCalledTimes(5);
     const run = await sys.insightSyncRun.findFirstOrThrow({ where: { facebookPageId: pageId } });
-    expect(run).toMatchObject({ status: 'partial', error: null });
+    expect(run).toMatchObject({ status: 'ok', error: 'PARTIAL_METRICS' });
     const rows = await sys.pageMetricSnapshot.findMany({ where: { facebookPageId: pageId } });
     expect(rows.map((row) => row.metric).sort()).toEqual([
       'followers_count',
