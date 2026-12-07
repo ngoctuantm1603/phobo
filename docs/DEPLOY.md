@@ -9,7 +9,7 @@ Tài liệu này mô tả gói deploy đã chuẩn bị trong repo. Các lệnh 
 - Linux x86_64/arm64 có Docker Engine **24+** và Docker Compose v2.
 - Tối thiểu **2 vCPU, 4 GB RAM**; cần tăng RAM nếu chạy nhiều publication/video đồng thời.
 - Disk phải đủ cho PostgreSQL, Redis AOF, image Docker, media và ít nhất một chu kỳ backup. Theo dõi riêng volume media vì video có thể tăng nhanh.
-- Có `git`, `bash`, `openssl`; nếu chạy backup ở direct mode cần thêm `postgresql-client-16`, `rsync`, `python3`, `sha256sum`. Trên Debian/Ubuntu đặt `/usr/lib/postgresql/16/bin` ở đầu PATH. Backup kiểm tra cả `pg_dump` và `pg_restore` là major 16 trước khi tạo dump; production dùng client trong container PostgreSQL 16, restore-test dùng container `postgres:16-alpine`. Riêng `restore-test.sh` ưu tiên `rsync -a` nhưng tự fallback sang `cp -a` nếu máy không có `rsync`; `backup.sh` direct mode vẫn cần `rsync`.
+- Có `git`, `bash`, `openssl`; nếu chạy backup ở direct mode cần thêm `postgresql-client-16`, `rsync`, `python3`, `sha256sum`. Trên Debian/Ubuntu đặt `/usr/lib/postgresql/16/bin` ở đầu PATH. Nếu distro không cung cấp client 16, dùng [repo PGDG chính thức](https://www.postgresql.org/download/linux/ubuntu/) với codename tương ứng, như job deploy-kit. Backup kiểm tra cả `pg_dump` và `pg_restore` là major 16 trước khi tạo dump; production dùng client trong container PostgreSQL 16, restore-test dùng container `postgres:16-alpine`. Riêng `restore-test.sh` ưu tiên `rsync -a` nhưng tự fallback sang `cp -a` nếu máy không có `rsync`; `backup.sh` direct mode vẫn cần `rsync`.
 - DNS/TLS chỉ cấu hình khi go-live. Dùng `<domain>` và `<VPS_HOST>` trong tài liệu/automation, không hardcode địa chỉ máy thật vào repo.
 
 ## 2. Chuẩn bị `.env.prod`
