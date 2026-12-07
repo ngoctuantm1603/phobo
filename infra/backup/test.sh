@@ -20,6 +20,10 @@ cat >"$fake_bin/pg_dump" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 output=""
+if [[ "${1:-}" == "--version" ]]; then
+  printf 'pg_dump (PostgreSQL) %s\n' "${PHOBO_TEST_DUMP_VERSION:-16.9}"
+  exit 0
+fi
 for arg in "$@"; do
   case "$arg" in
     --file=*) output="${arg#--file=}" ;;
@@ -27,6 +31,13 @@ for arg in "$@"; do
 done
 [[ -n "$output" ]]
 printf 'fake-custom-format-dump\n' >"$output"
+EOF
+
+cat >"$fake_bin/pg_restore" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${1:-}" == "--version" ]]
+printf 'pg_restore (PostgreSQL) %s\n' "${PHOBO_TEST_RESTORE_VERSION:-16.9}"
 EOF
 
 cat >"$fake_bin/psql" <<'EOF'
@@ -69,6 +80,8 @@ case "$action" in
   exec)
     args="$*"
     case "$args" in
+      *"pg_dump --version"*) printf 'pg_dump (PostgreSQL) 16.9\n' ;;
+      *"pg_restore --version"*) printf 'pg_restore (PostgreSQL) %s\n' "${PHOBO_TEST_CONTAINER_RESTORE_VERSION:-16.9}" ;;
       *pg_isready*) printf '1\n' ;;
       *pg_restore*) ;;
       *organizations*) printf '3\n' ;;
@@ -92,7 +105,7 @@ printf 'CALL\n' >>"${PHOBO_TEST_CURL_LOG:?}"
 printf '%s\n' "$@" >>"$PHOBO_TEST_CURL_LOG"
 EOF
 
-chmod +x "$fake_bin/pg_dump" "$fake_bin/psql" "$fake_bin/docker" "$fake_bin/curl"
+chmod +x "$fake_bin/pg_dump" "$fake_bin/pg_restore" "$fake_bin/psql" "$fake_bin/docker" "$fake_bin/curl"
 export PATH="$fake_bin:$PATH"
 export PG_DUMP_MODE=direct
 export MEDIA_MODE=direct
@@ -100,6 +113,18 @@ export DATABASE_URL='postgresql://test:secret@localhost:5432/phobo'
 export MEDIA_PATH="$media"
 export BACKUP_ROOT="$backups"
 export BACKUP_KEEP_DAYS=14
+
+if PHOBO_TEST_DUMP_VERSION=17.0 "$SCRIPT_DIR/backup.sh" >"$tmp/version-error.log" 2>&1; then
+  printf 'backup accepted PostgreSQL 17 pg_dump\n' >&2
+  exit 1
+fi
+grep -q 'PostgreSQL 16 clients required' "$tmp/version-error.log"
+if PHOBO_TEST_RESTORE_VERSION=15.9 "$SCRIPT_DIR/backup.sh" >"$tmp/version-error.log" 2>&1; then
+  printf 'backup accepted PostgreSQL 15 pg_restore\n' >&2
+  exit 1
+fi
+grep -q 'PostgreSQL 16 clients required' "$tmp/version-error.log"
+[[ ! -e "$backups/manifest.json" && ! -e "$backups/last-ok" ]]
 
 telegram_log="$tmp/telegram-curl.log"
 export PHOBO_TEST_CURL_LOG="$telegram_log"
@@ -171,6 +196,11 @@ assert len(manifest["media"]["sha256_samples"]) == 3
 PY
 
 "$SCRIPT_DIR/restore-test.sh"
+if PHOBO_TEST_CONTAINER_RESTORE_VERSION=15.9 "$SCRIPT_DIR/restore-test.sh" >"$tmp/version-error.log" 2>&1; then
+  printf 'restore-test accepted PostgreSQL 15 pg_restore\n' >&2
+  exit 1
+fi
+grep -q 'PostgreSQL 16 clients required' "$tmp/version-error.log"
 
 # A media change with identical byte count must still fail the sample hash check.
 sample_snapshot="$(dirname "$second_media")"
