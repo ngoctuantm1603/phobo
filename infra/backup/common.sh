@@ -29,6 +29,30 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
 }
 
+require_pg16_versions() {
+  local dump_version="$1"
+  local restore_version="$2"
+  local version_pattern='\(PostgreSQL\) 16([.[:space:]]|$)'
+  if [[ ! "$dump_version" =~ $version_pattern || ! "$restore_version" =~ $version_pattern ]]; then
+    die "PostgreSQL 16 clients required (pg_dump and pg_restore); found: $dump_version; $restore_version. Pin postgresql-client-16 or use postgres:16."
+  fi
+  log "PostgreSQL client preflight: $dump_version; $restore_version"
+}
+
+require_pg16_clients() {
+  local dump_version restore_version
+  if [[ "$PG_DUMP_MODE" == "direct" ]]; then
+    require_cmd pg_dump
+    require_cmd pg_restore
+    dump_version="$(pg_dump --version)" || die "cannot determine pg_dump version"
+    restore_version="$(pg_restore --version)" || die "cannot determine pg_restore version"
+  else
+    dump_version="$(compose exec -T postgres pg_dump --version)" || die "cannot determine container pg_dump version"
+    restore_version="$(compose exec -T postgres pg_restore --version)" || die "cannot determine container pg_restore version"
+  fi
+  require_pg16_versions "$dump_version" "$restore_version"
+}
+
 require_nonnegative_integer() {
   local name="$1"
   local value="$2"
