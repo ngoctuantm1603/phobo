@@ -7,6 +7,8 @@ settings:
 overrides:
   fastify: 5.12.8
   vitest: 5.1.0
+  cross-spawn: 7.1.1
+  effect: 3.22.1
 
 importers:
   .:
@@ -3233,10 +3235,10 @@ packages:
       }
     engines: { node: '>=18' }
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.1:
     resolution:
       {
-        integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==,
+        integrity: sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==,
       }
     engines: { node: '>= 8' }
 
@@ -3533,10 +3535,10 @@ packages:
         integrity: sha512-asLFVfWWtJ90ZyOUHMqk7/S2w2guQKxUI2itj3d92ADHhxUSbCMGi1f1cBcJ7xM1To+pE/Khbwo1yuNbMEPKeA==,
       }
 
-  effect@3.20.0:
+  effect@3.22.1:
     resolution:
       {
-        integrity: sha512-qMLfDJscrNG8p/aw+IkT9W7fgj50Z4wG5bLBy0Txsxz8iUHjDIkOgO3SV0WZfnQbNG2VJYb0b+rDLMrhM4+Krw==,
+        integrity: sha512-TNoXushmPOBAjJlthF5d2QwnX2xBPEtcNJr5XKNKbRLbDvBcOYkXlYDfvGfSA0zriwLFuCll5MDtNMAdZL17PQ==,
       }
 
   electron-to-chromium@1.5.477:
@@ -7281,7 +7283,7 @@ snapshots:
     dependencies:
       c12: 3.3.4
       deepmerge-ts: 8.0.2
-      effect: 3.20.0
+      effect: 3.22.1
       empathic: 2.0.0
     transitivePeerDependencies:
       - magicast
@@ -8195,7 +8197,7 @@ snapshots:
     dependencies:
       luxon: 3.7.2
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.1:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -8328,7 +8330,7 @@ snapshots:
 
   dotenv-cli@8.0.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.1
       dotenv: 16.6.1
       dotenv-expand: 10.0.0
       minimist: 1.2.8
@@ -8349,7 +8351,7 @@ snapshots:
     dependencies:
       readable-stream: 2.3.8
 
-  effect@3.20.0:
+  effect@3.22.1:
     dependencies:
       '@standard-schema/spec': 1.1.0
       fast-check: 3.23.2
@@ -8554,7 +8556,7 @@ snapshots:
       '@types/estree': 1.0.10
       ajv: 6.15.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.1
       debug: 4.4.3
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -8742,7 +8744,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.1
       signal-exit: 4.1.0
 
   fs-constants@1.0.0: {}

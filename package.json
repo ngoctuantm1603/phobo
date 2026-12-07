@@ -30,7 +30,9 @@
   "pnpm": {
     "overrides": {
       "fastify": "5.12.8",
-      "vitest": "5.1.0"
+      "vitest": "5.1.0",
+      "cross-spawn": "7.1.1",
+      "effect": "3.22.1"
     },
     "onlyBuiltDependencies": [
       "@node-rs/argon2",
