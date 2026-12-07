@@ -33,6 +33,7 @@ export default defineConfig({
       command: 'pnpm --dir ../.. --filter @phobo/api start',
       env: {
         PHOBO_VERSION: worktreeSha,
+        AI_PROVIDER: 'fake',
         NODE_OPTIONS: [
           process.env.NODE_OPTIONS,
           `--import=${new URL('./scripts/telegram-stub.mjs', import.meta.url).href}`,
@@ -59,6 +60,12 @@ export default defineConfig({
   ],
   projects: [
     { name: 'auth', testMatch: /auth\.spec\.ts/ },
+    {
+      name: 'ai-caption',
+      dependencies: ['auth'],
+      testMatch: /ai-caption\.spec\.ts/,
+      use: { storageState: OWNER_STORAGE_STATE },
+    },
     {
       name: 'content',
       dependencies: ['auth'],

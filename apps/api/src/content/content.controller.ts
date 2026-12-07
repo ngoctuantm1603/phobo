@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
 import {
   ContentStatuses,
   ContentTypes,
@@ -7,12 +7,13 @@ import {
   ErrorCodes,
   type TenantContext,
 } from '@phobo/shared';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { CurrentActor, CurrentTenant } from '../auth/auth.decorators.js';
 import type { RequestActor } from '../auth/auth.types.js';
 import { Can } from '../rbac/rbac.decorators.js';
 import { ContentService } from './content.service.js';
+import { CaptionService } from './caption.service.js';
 
 const uuid = z.string().uuid();
 const versionPayload = z
@@ -41,10 +42,42 @@ const variantPayload = z
   .strict();
 const decisionPayload = z.object({ version_id: uuid }).strict();
 const rejectPayload = decisionPayload.extend({ note: z.string().trim().min(1).max(2_000) }).strict();
+const captionPayload = z
+  .object({
+    brandId: uuid,
+    brief: z.string().trim().min(10).max(1000),
+    tone: z.enum(['than_thien', 'chuyen_nghiep', 'hai_huoc', 'ban_hang']),
+    length: z.enum(['ngan', 'vua', 'dai']),
+    count: z.number().int().min(1).max(3),
+    useExamples: z.boolean().default(true),
+  })
+  .strict();
 
 @Controller('content')
 export class ContentController {
-  constructor(@Inject(ContentService) private readonly service: ContentService) {}
+  constructor(
+    @Inject(ContentService) private readonly service: ContentService,
+    @Inject(CaptionService) private readonly captions: CaptionService,
+  ) {}
+
+  @Can('content.create')
+  @Get('ai/status')
+  aiStatus(@CurrentTenant() ctx: TenantContext, @Query('brandId') brandId?: string) {
+    return this.captions.status(ctx, brandId ? parse(uuid, brandId) : undefined);
+  }
+
+  @Can('content.create')
+  @Post('ai/caption-drafts')
+  @HttpCode(200)
+  captionDrafts(
+    @Body() raw: unknown,
+    @CurrentTenant() ctx: TenantContext,
+    @CurrentActor() actor: RequestActor,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.captions.generate(ctx, actor.userId, parse(captionPayload, raw), req, reply);
+  }
 
   @Can('content.view', { collection: true })
   @Get()

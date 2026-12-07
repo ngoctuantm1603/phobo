@@ -15,6 +15,28 @@ describe('masterKeysSchema', () => {
 });
 
 describe('parseEnv', () => {
+  it('selects the AI provider without exposing credentials', () => {
+    const base = {
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      PHOBO_MASTER_KEYS: `k1:${key32}`,
+      SESSION_SECRET: 'x'.repeat(40),
+      NODE_ENV: 'development',
+    };
+    expect(parseEnv(apiEnvSchema, base)).toMatchObject({ AI_PROVIDER: 'off', XAI_MODEL: 'grok-4.7' });
+    expect(parseEnv(apiEnvSchema, { ...base, NODE_ENV: 'test' }).AI_PROVIDER).toBe('fake');
+    expect(parseEnv(apiEnvSchema, { ...base, XAI_API_KEY: 'test-key' }).AI_PROVIDER).toBe('grok');
+    expect(
+      parseEnv(apiEnvSchema, { ...base, XAI_API_KEY: 'test-key', AI_PROVIDER: 'fake' }).AI_PROVIDER,
+    ).toBe('fake');
+    expect(parseEnv(apiEnvSchema, base).XAI_BASE_URL).toBeUndefined();
+    expect(
+      parseEnv(apiEnvSchema, { ...base, AI_EXAMPLES_DISABLED_BRANDS: ' a, b, ' }).AI_EXAMPLES_DISABLED_BRANDS,
+    ).toEqual(['a', 'b']);
+    expect(() => parseEnv(apiEnvSchema, { ...base, AI_PROVIDER: 'grok' })).toThrow(/XAI_API_KEY/);
+    expect(() => parseEnv(apiEnvSchema, { ...base, XAI_BASE_URL: 'http://localhost:1234' })).toThrow(
+      /XAI_BASE_URL/,
+    );
+  });
   it('validates WEB_PUBLIC_URL as optional http(s)', () => {
     const base = {
       DATABASE_URL: 'postgresql://u:p@localhost:5432/db',

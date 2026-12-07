@@ -49,6 +49,7 @@ export const AUDIT_ACTIONS = {
   'content.approve': { targetType: 'content', keys: ['itemId', 'versionId', 'contentId', 'pageId'] },
   'content.reject': { targetType: 'content', keys: ['itemId', 'versionId', 'contentId', 'pageId', 'reason'] },
   'content.archive': { targetType: 'content', keys: ['itemId'] },
+  'ai.caption_generated': { targetType: 'brand', keys: ['brandId', 'model', 'count', 'briefLength'] },
   'campaign.create': { targetType: 'campaign', keys: ['campaignId'] },
   'campaign.update': { targetType: 'campaign', keys: ['campaignId', 'changedKeys'] },
   'campaign.targets': { targetType: 'campaign', keys: ['campaignId', 'count'] },

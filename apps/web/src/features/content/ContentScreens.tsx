@@ -10,6 +10,7 @@ import type { MediaRow, MediaListResponse } from '../media/MediaScreen';
 import { requireCsrf } from '../meta/MetaConnectionsScreen';
 import type { PageRow } from '../pages/PagesScreen';
 import { showToast } from '../../components/Toast';
+import { GrokCaption, useCaptionBrands } from './GrokCaption';
 
 export type ContentTypeName = 'text' | 'photo' | 'multi_photo' | 'link' | 'video' | 'reel' | 'story';
 
@@ -81,6 +82,8 @@ export interface ContentDetailRow extends ContentListRow {
 
 export function ContentCreateScreen() {
   const { can } = useAuth();
+  const brands = useCaptionBrands(can('content.create'));
+  const [brandId, setBrandId] = useState('');
   const navigate = useNavigate();
   const [media, setMedia] = useState<MediaRow[]>([]);
   const [title, setTitle] = useState('');
@@ -158,6 +161,7 @@ export function ContentCreateScreen() {
         headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
         body: JSON.stringify({
           title: title.trim(),
+          brand_id: brandId || null,
           content_type: newType,
           body: body || null,
           link_url: linkUrl || null,
@@ -244,6 +248,26 @@ export function ContentCreateScreen() {
                 ))}
               </select>
             </div>
+            {brands.length > 0 && (
+              <label className="block text-sm">
+                Thương hiệu
+                <select
+                  className="ml-2 rounded border p-2"
+                  value={brandId}
+                  onChange={(e) => setBrandId(e.target.value)}
+                >
+                  <option value="">Chọn thương hiệu</option>
+                  {brands.map((brand) => (
+                    <option key={brand.id} value={brand.id}>
+                      {brand.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {can('content.create') && (
+              <GrokCaption key={brandId} brandId={brandId} body={body} onChange={setBody} />
+            )}
             <textarea
               className="min-h-28 w-full rounded border p-2"
               placeholder="Body"
@@ -615,6 +639,9 @@ export function ContentDetailScreen({ itemId }: { itemId: string }) {
           <section className="rounded-xl border bg-white p-5">
             <h2 className="font-medium">Tạo version mới</h2>
             <form className="mt-4 space-y-3" onSubmit={createVersion}>
+              {can('content.create') && can('content.edit') && item.brandId && (
+                <GrokCaption key={item.brandId} brandId={item.brandId} body={body} onChange={setBody} />
+              )}
               <textarea
                 className="min-h-32 w-full rounded border p-2"
                 value={body}

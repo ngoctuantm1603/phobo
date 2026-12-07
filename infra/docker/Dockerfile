@@ -10,6 +10,7 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY packages/auth/package.json packages/auth/package.json
+COPY packages/ai-adapter/package.json packages/ai-adapter/package.json
 COPY packages/database/package.json packages/database/package.json
 COPY packages/meta-adapter/package.json packages/meta-adapter/package.json
 COPY packages/permissions/package.json packages/permissions/package.json
