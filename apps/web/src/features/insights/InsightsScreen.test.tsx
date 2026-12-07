@@ -8,6 +8,7 @@ import {
   normalizeSummaryRows,
   sortComparisonRows,
   sortSummaryRows,
+  syncRunMessageClass,
 } from './InsightsScreen';
 
 const summary = normalizeSummaryRows({
@@ -75,6 +76,13 @@ describe('WEB-04 báo cáo insights', () => {
   it('lỗi quá giới hạn được giải thích', () => expect(localizeSyncError('RATE_LIMIT')).toMatch(/giới hạn/));
   it('lỗi không rõ giữ nguyên thông tin', () =>
     expect(localizeSyncError('UNEXPECTED_FAILURE')).toBe('UNEXPECTED_FAILURE'));
+  it('hiển thị chỉ số thiếu như cảnh báo tiếng Việt, không phải lỗi đỏ', () => {
+    expect(localizeSyncError('PARTIAL_METRICS')).toBe(
+      'Meta từ chối một số chỉ số; các chỉ số còn lại đã lưu.',
+    );
+    expect(syncRunMessageClass('ok', 'PARTIAL_METRICS')).toBe('text-amber-700');
+    expect(syncRunMessageClass('failed', 'FATAL')).toBe('text-red-700');
+  });
   it('bảng Page hỗ trợ sort phần trăm âm', () => {
     const rows = [
       { pageId: 'a', name: 'A', current: 4, previous: 10, changePercent: -60 },

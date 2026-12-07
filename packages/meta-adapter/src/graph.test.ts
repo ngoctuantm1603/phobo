@@ -167,6 +167,101 @@ describe('GraphMetaAdapter', () => {
     );
   });
 
+  it('never sends followers_count to insights, including a followers-only request', async () => {
+    const mock = queuedFetch(response({ data: [] }));
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
+    const range = { since: '2026-11-01', until: '2026-11-02' };
+    expect(await adapter.getPageInsights('token', '101', ['followers_count'], range)).toEqual([]);
+    await adapter.getPageInsights('token', '101', ['followers_count', 'media_views'], range);
+    expect(mock.calls).toHaveLength(1);
+    expect(new URL(mock.calls[0]!.url).searchParams.get('metric')).toBe('page_media_view');
+  });
+
+  it('isolates invalid metrics, preserves successful data and reports safe rejection metadata', async () => {
+    const invalid = () =>
+      response(
+        {
+          error: {
+            code: 100,
+            message: '(#100) The value must be a valid insights metric',
+            fbtrace_id: 'trace_123',
+          },
+        },
+        400,
+      );
+    const mock = queuedFetch(
+      invalid(),
+      response({ data: [{ name: 'page_post_engagements', period: 'day', values: [{ value: 7 }] }] }),
+      invalid(),
+      response({ data: [{ name: 'page_total_media_view_unique', period: 'day', values: [{ value: 12 }] }] }),
+    );
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    const rejected = vi.fn();
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch, logger });
+    const range = { since: '2026-11-01', until: '2026-11-02' };
+    const result = await adapter.getPageInsights(
+      'private-token',
+      '101',
+      ['post_engagements', 'media_views', 'media_views_unique'],
+      range,
+      undefined,
+      rejected,
+    );
+    expect(result).toEqual([
+      { metric: 'post_engagements', period: 'day', date: range.until, value: 7 },
+      { metric: 'media_views_unique', period: 'day', date: range.until, value: 12 },
+    ]);
+    expect(mock.calls.map(({ url }) => new URL(url).searchParams.get('metric'))).toEqual([
+      'page_post_engagements,page_media_view,page_total_media_view_unique',
+      'page_post_engagements',
+      'page_media_view',
+      'page_total_media_view_unique',
+    ]);
+    expect(rejected).toHaveBeenCalledExactlyOnceWith('media_views');
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith({
+      operation: 'getPageInsights',
+      metric: 'page_media_view',
+      code: 100,
+      fbtrace_id: 'trace_123',
+    });
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('private-token');
+  });
+
+  it.each([
+    { code: 190, message: 'Expired token' },
+    { code: 100, message: 'Invalid date' },
+  ])('does not split unrelated error $code $message', async (error) => {
+    const mock = queuedFetch(response({ error }, 400));
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
+    await expect(
+      adapter.getPageInsights('token', '101', ['post_engagements', 'media_views'], {
+        since: '2026-11-01',
+        until: '2026-11-02',
+      }),
+    ).rejects.toMatchObject({ code: error.code });
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it('reports a single rejected metric without retrying it', async () => {
+    const mock = queuedFetch(
+      response({ error: { code: 100, message: 'The value must be a valid insights metric' } }, 400),
+    );
+    const rejected = vi.fn();
+    const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });
+    expect(
+      await adapter.getPageInsights(
+        'token',
+        '101',
+        ['media_views'],
+        { since: '2026-11-01', until: '2026-11-02' },
+        undefined,
+        rejected,
+      ),
+    ).toEqual([]);
+    expect(mock.calls).toHaveLength(1);
+    expect(rejected).toHaveBeenCalledExactlyOnceWith('media_views');
+  });
+
   it('B7/B13 publish text/link; video requires streaming loader', async () => {
     const mock = queuedFetch(response({ id: '101_1' }), response({ id: '101_2' }));
     const adapter = new GraphMetaAdapter(config, { fetch: mock.fetch });

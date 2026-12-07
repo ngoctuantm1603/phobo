@@ -85,6 +85,9 @@ verify_manifest_media "$manifest" "$restored_media"
 
 log "starting isolated PostgreSQL restore container"
 docker run -d --name "$container" --network none -e POSTGRES_PASSWORD="$test_password" -e POSTGRES_DB=phobo_restore "$RESTORE_TEST_IMAGE" >/dev/null
+dump_version="$(docker exec "$container" pg_dump --version)" || die "cannot determine restore-test pg_dump version"
+restore_version="$(docker exec "$container" pg_restore --version)" || die "cannot determine restore-test pg_restore version"
+require_pg16_versions "$dump_version" "$restore_version"
 
 wait_for_postgres() {
   local ready=0

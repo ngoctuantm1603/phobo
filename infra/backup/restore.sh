@@ -66,6 +66,7 @@ require_cmd sha256sum
 [[ -f "$COMPOSE_FILE" ]] || die "compose file not found: $COMPOSE_FILE"
 [[ -f "$ENV_FILE" ]] || die "environment file not found: $ENV_FILE"
 [[ "$PG_DUMP_MODE" != "direct" ]] || die "restore.sh supports production compose mode only"
+require_pg16_clients
 
 if [[ -z "$manifest" ]]; then
   manifest="$(find_manifest_for_dump "$dump" 2>/dev/null || true)"

@@ -16,6 +16,7 @@ if [[ "$PG_DUMP_MODE" == "direct" ]]; then
 else
   require_cmd docker
 fi
+require_pg16_clients
 if [[ "$MEDIA_MODE" == "direct" ]]; then
   require_cmd rsync
 fi

@@ -219,43 +219,75 @@ export class GraphMetaAdapter implements MetaAdapter {
     metrics: InternalMetric[],
     range: { since: string; until: string },
     signal?: AbortSignal,
+    onMetricRejected?: (metric: InternalMetric) => void,
   ): Promise<MetricPoint[]> {
-    const providerMetrics = metrics.map((metric) => this.config.metricMap[metric]);
+    // followers_count is a Page field, not an /insights metric.
+    const insightMetrics = metrics.filter((metric) => metric !== 'followers_count');
+    if (insightMetrics.length === 0) return [];
+    const providerMetrics = insightMetrics.map((metric) => this.config.metricMap[metric]);
     const reverse = new Map(
-      providerMetrics.map((provider, index) => [provider, metrics[index] as InternalMetric]),
+      providerMetrics.map((provider, index) => [provider, insightMetrics[index] as InternalMetric]),
     );
-    const response = await this.requestJson<{
+    type InsightsResponse = {
       data?: Array<{
         name?: string;
         period?: string;
         values?: Array<{ value?: unknown; end_time?: string }>;
       }>;
-    }>('getPageInsights', `${pageId}/insights`, {
-      token: pageToken,
-      pageId,
-      query: {
-        metric: providerMetrics.join(','),
-        period: 'day',
-        since: range.since,
-        until: range.until,
-      },
-      signal,
-    });
-    const points: MetricPoint[] = [];
-    for (const series of response.data ?? []) {
-      const metric = series.name ? reverse.get(series.name) : undefined;
-      if (!metric) continue;
-      const period = series.period === 'lifetime' ? 'lifetime' : 'day';
-      for (const value of series.values ?? []) {
-        if (typeof value.value !== 'number' || !Number.isFinite(value.value)) continue;
-        points.push({
-          metric,
-          period,
-          date: value.end_time ?? range.until,
-          value: value.value,
-        });
+    };
+    const request = (names: string[]) =>
+      this.requestJson<InsightsResponse>('getPageInsights', `${pageId}/insights`, {
+        token: pageToken,
+        pageId,
+        query: { metric: names.join(','), period: 'day', since: range.since, until: range.until },
+        signal,
+      });
+    const isInvalidMetric = (error: unknown) =>
+      error instanceof MetaApiError &&
+      error.code === 100 &&
+      /valid insights metric/i.test(error.details?.metaMessage ?? error.message);
+    let responses: InsightsResponse[];
+    try {
+      responses = [await request(providerMetrics)];
+    } catch (error) {
+      if (!isInvalidMetric(error)) throw error;
+      responses = [];
+      for (const [index, provider] of providerMetrics.entries()) {
+        try {
+          if (providerMetrics.length === 1) throw error;
+          responses.push(await request([provider]));
+        } catch (singleError) {
+          if (!isInvalidMetric(singleError)) throw singleError;
+          const metric = insightMetrics[index]!;
+          const graphError = singleError as MetaApiError;
+          this.logger?.warn?.({
+            operation: 'getPageInsights',
+            metric: provider,
+            code: 100,
+            ...(graphError.details?.fbtrace_id
+              ? { fbtrace_id: graphError.details.fbtrace_id.replace(/[^a-zA-Z0-9_-]/g, '') }
+              : {}),
+          });
+          onMetricRejected?.(metric);
+        }
       }
     }
+    const points: MetricPoint[] = [];
+    for (const response of responses)
+      for (const series of response.data ?? []) {
+        const metric = series.name ? reverse.get(series.name) : undefined;
+        if (!metric) continue;
+        const period = series.period === 'lifetime' ? 'lifetime' : 'day';
+        for (const value of series.values ?? []) {
+          if (typeof value.value !== 'number' || !Number.isFinite(value.value)) continue;
+          points.push({
+            metric,
+            period,
+            date: value.end_time ?? range.until,
+            value: value.value,
+          });
+        }
+      }
     return points;
   }
 
