@@ -250,10 +250,11 @@ export class GraphMetaAdapter implements MetaAdapter {
     try {
       responses = [await request(providerMetrics)];
     } catch (error) {
-      if (!isInvalidMetric(error) || insightMetrics.length === 1) throw error;
+      if (!isInvalidMetric(error)) throw error;
       responses = [];
       for (const [index, provider] of providerMetrics.entries()) {
         try {
+          if (providerMetrics.length === 1) throw error;
           responses.push(await request([provider]));
         } catch (singleError) {
           if (!isInvalidMetric(singleError)) throw singleError;
