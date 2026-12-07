@@ -33,3 +33,4 @@ Sau smoke, xóa các bài/media test trên Facebook, giữ connection test chỉ
 - OAuth callback trả về `localhost:3000/meta/connections` gây 404 nếu frontend chạy riêng `:5173`: đặt `WEB_PUBLIC_URL=http://localhost:5173` trong env API ở dev; bỏ biến này trong triển khai Caddy cùng origin để giữ redirect tương đối.
 - `insights_sync` không được enqueue hay gọi Meta cho Page có provider id `seed-*` hoặc connection không active. Kiểm tra log worker sau cron để xác nhận không còn lỗi token giả.
 - Smoke lại với Meta thật thuộc trách nhiệm Claude sau khi merge; test trong PR chỉ dùng fake adapter, không gửi request thật.
+- Cron `insights_sync` 14/11 trả `#100 The value must be a valid insights metric` cho 6 Page: `followers_count` là Page field (`GET /{page}?fields=followers_count`), không được gửi vào `/{page}/insights`. Adapter tách từng metric khi Meta từ chối batch, lưu metric còn hợp lệ và đánh dấu run `partial`.

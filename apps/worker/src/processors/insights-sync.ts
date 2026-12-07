@@ -14,12 +14,7 @@ import { markConnectionNeedsReconnect } from '../meta-connection.js';
 import type { ProcessorContext } from './registry.js';
 import { scheduleInsightsDaily } from '../cron/insights-daily.js';
 
-const METRICS: InternalMetric[] = [
-  'followers_count',
-  'post_engagements',
-  'media_views',
-  'media_views_unique',
-];
+const METRICS: InternalMetric[] = ['post_engagements', 'media_views', 'media_views_unique'];
 const DAY_MS = 86_400_000;
 const BACKOFF_MS = [5, 15, 60].map((minutes) => minutes * 60_000);
 
@@ -131,8 +126,13 @@ export async function processInsightsSync(job: OutboxJob, ctx: ProcessorContext)
     const timezone = organization?.timezone ?? 'Asia/Ho_Chi_Minh';
     const followers = await ctx.adapter.getPageSnapshot(token, page.providerPageId);
     const collected: MetricPoint[] = [];
+    let partial = false;
     for (const range of chunkInsightRange(input.since, input.until)) {
-      collected.push(...(await ctx.adapter.getPageInsights(token, page.providerPageId, METRICS, range)));
+      collected.push(
+        ...(await ctx.adapter.getPageInsights(token, page.providerPageId, METRICS, range, undefined, () => {
+          partial = true;
+        })),
+      );
     }
     const today = new Date().toISOString().slice(0, 10);
     const snapshots = [
@@ -152,7 +152,7 @@ export async function processInsightsSync(job: OutboxJob, ctx: ProcessorContext)
       })),
     ];
     await new PageMetricSnapshotRepository(org).upsertMany(snapshots);
-    await runs.finish(runId, { status: 'ok' });
+    await runs.finish(runId, { status: partial ? 'partial' : 'ok' });
     ctx.logger.info({ pageId: page.id, metrics: snapshots.length }, 'insights sync complete');
   } catch (error) {
     const errorClass = error instanceof MetaApiError ? error.kind : 'FATAL';

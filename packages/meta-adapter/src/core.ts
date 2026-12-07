@@ -167,6 +167,7 @@ export interface MetaAdapterLogger {
     latencyMs: number;
     usage?: MetaUsageSnapshot;
   }): void;
+  warn?(fields: { operation: 'getPageInsights'; metric: string; code: number; fbtrace_id?: string }): void;
 }
 
 export interface MetaRateLimiter {
@@ -230,6 +231,7 @@ export interface MetaAdapter {
     metrics: InternalMetric[],
     range: { since: string; until: string },
     signal?: AbortSignal,
+    onMetricRejected?: (metric: InternalMetric) => void,
   ): Promise<MetricPoint[]>;
   publish(
     pageToken: string,
