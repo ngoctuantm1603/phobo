@@ -74,6 +74,17 @@ Ngay tại **Phiên đăng nhập**, dùng form **Đổi mật khẩu**: nhập 
 2. **Version** là một lần sửa của nội dung; version đã duyệt được giữ để truy vết.
 3. **Variant** là phiên bản nội dung riêng cho từng Page khi cần khác caption/media.
 
+### Gợi ý caption bằng Grok
+
+1. Mở **Nội dung → Tạo nội dung**, chọn thương hiệu, hoặc mở nội dung đã gắn thương hiệu để tạo version mới.
+2. Bấm **Gợi ý bằng Grok**, nhập ý chính (10–1.000 ký tự), chọn giọng văn và độ dài.
+3. Bỏ chọn **Dùng bài đã duyệt của brand làm mẫu** nếu không muốn gửi bài mẫu sang xAI. Tùy chọn này bị khóa với thương hiệu được cấu hình trong `AI_EXAMPLES_DISABLED_BRANDS`. Brief và tên thương hiệu vẫn được gửi khi dùng Grok thật.
+4. Bấm **Tạo** để nhận ba bản nháp. Chọn **Dùng bản này** (xác nhận nếu đang có nội dung) hoặc **Chèn thêm**. Kiểm tra dữ kiện, chỉnh sửa rồi lưu hoặc gửi duyệt như bình thường; AI không tự lưu, duyệt hoặc đăng bài.
+
+Giới hạn 20 lượt tạo mỗi giờ cho mỗi người dùng. Nếu không thấy nút, kiểm tra quyền tạo nội dung và cấu hình AI. Khi gặp 429, chờ hết thời gian giới hạn; nếu gặp 503, báo quản trị kiểm tra provider.
+
+Quản trị: cấu hình `XAI_API_KEY` chỉ ở máy chủ. Có key và không chỉ định provider sẽ gọi Grok thật, kể cả môi trường development, có thể phát sinh chi phí. Dùng `AI_PROVIDER=fake` để thử không gọi xAI hoặc `AI_PROVIDER=off` để tắt. Không đưa thông tin mật vào brief.
+
 ## Chiến dịch & lịch đăng
 
 ### 1. Wizard 4 bước
